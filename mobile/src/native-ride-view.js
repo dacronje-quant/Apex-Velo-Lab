@@ -57,6 +57,23 @@ export const LINES = { power: 'Power', target: 'Target', hr: 'Heart rate', caden
 /** Graph zoom: the whole ride, or a window of this many seconds that follows the ride. */
 export const ZOOMS = [{ id: 'all', label: 'All', secs: 0 }, { id: '10m', label: '10 min', secs: 600 }, { id: '3m', label: '3 min', secs: 180 }, { id: '1m', label: '1 min', secs: 60 }];
 
+/**
+ * The ERG part of the target line under the power number: whether the trainer holds the target and
+ * the ERG style it uses for this step (Steady on Zone 2, Responsive on HIIT, ...). Shown only with a
+ * trainer connected; a free ride says nothing while ERG is off, as that is what a free ride is.
+ */
+export function ergNote(app, free = false) {
+  const ble = app && app.ble;
+  if (!ble || !ble.isTrainerConnected || !ble.isTrainerConnected()) return null;
+  if (!app.ergModeEnabled) return free ? null : { text: 'ERG off', state: 'off' };
+  if (ble.slots && ble.slots.trainer && ble.slots.trainer.controlGranted === false) return { text: 'ERG blocked by another app', state: 'warn' };
+  const live = { 'soft-start': 'ERG soft start', stall: 'ERG eased', stand: 'ERG standing' }[app.erg && app.erg.mode];
+  if (live) return { text: live, state: 'on' };
+  if (free) return { text: 'ERG on', state: 'on' };
+  const profile = app.getErgProfile ? app.getErgProfile() : null;
+  return { text: profile ? `ERG ${profile.label}` : 'ERG on', state: 'on' };
+}
+
 /** Ride controls that can sit on the screen itself (they are always in the Controls sheet). */
 export const QUICK = { intensity: 'Intensity − / +', length: 'Interval length − / +' };
 /** The hero's power: now (1 s) or a rolling average. A tap on the number steps through them. */
@@ -176,7 +193,7 @@ export class RideView {
       <div class="av-ride-banner" id="avRideBanner" hidden role="status"></div>
       <div class="av-ride-grid" id="avRideGrid">
         <div class="av-ride-hero">
-          <small class="av-ride-target" id="avRideTarget"></small>
+          <small class="av-ride-target"><span id="avRideTarget"></span><span class="av-ride-erg" id="avRideErg" hidden></span></small>
           <b class="av-ride-power num" id="avRidePower" role="button" tabindex="0">--</b>
           <small class="av-ride-unit"><button type="button" class="av-power-view" id="avPowerView" aria-label="Power averaging. Tap to change.">3 s avg</button> <span id="avRideUnit">W</span> <span class="av-ride-dev" id="avRideDev"></span></small>
           <div class="av-devbar" id="avDevBar" aria-hidden="true"><i class="av-devbar-ok"></i><i class="av-devbar-mark" id="avDevMark"></i></div>
@@ -332,11 +349,15 @@ export class RideView {
       const hr = Number(this.text('valHeartRate')) || 0;
       const zh = M && M.hrZone ? M.hrZone(hr, (app.activeProfile && app.activeProfile.maxHr) || 0) : { idx: 0, label: '--', pct: 0 };
       this.setText('avRideTarget', 'Heart rate');
+      this.$('avRideErg').hidden = true;
       this.setText('avRidePower', hr ? String(hr) : '--');
       this.setText('avRideUnit', `bpm${zh.idx ? ` · ${zh.label} · ${zh.pct} % of max` : ''}`);
       [...hrz.children].forEach((n, k) => n.classList.toggle('on', k + 1 === zh.idx));
     } else {
       this.setText('avRideTarget', free ? 'Free ride · no target' : target ? `Target ${target} W${iv ? ` · ${Math.round(iv.pctFtp * (app.ergBiasMultiplier || 1))}% FTP` : ''}` : '');
+      const note = ergNote(app, free), erg = this.$('avRideErg');
+      erg.hidden = !note;
+      if (note) { this.setText2(erg, note.text); if (erg.dataset.state !== note.state) erg.dataset.state = note.state; }
       this.setText('avRidePower', started || running ? String(power) : '--');
       this.setText('avRideUnit', `W${z && !free ? ' · ' + z.name : ''}`);
     }
@@ -716,6 +737,7 @@ RideView.prototype.mountSummary = function (rideId) {
       <label class="av-field"><span>Name</span><input class="input-field" id="avSummaryName" maxlength="120"></label>
       <div class="card av-list" id="avSummarySync"></div>
       <button type="button" class="btn btn-start av-big" id="avSummaryDone">${icon('i-check')}Done</button>
+      ${app.canShareCard && app.canShareCard(ride) ? `<button type="button" class="btn btn-share-card av-big" id="avSummaryShare">${icon('i-share')}Share card</button>` : ''}
       <button type="button" class="btn av-big" id="avSummaryAnalysis">${icon('i-activity')}Full analysis</button>
       <button type="button" class="btn btn-ghost av-big av-discard" id="avSummaryDiscard">Discard ride</button>
     </div>`;
@@ -739,29 +761,59 @@ RideView.prototype.mountSummary = function (rideId) {
   });
   const sync = el.querySelector('#avSummarySync');
   const S = this.shell, N = this.win.ApexNative || {};
+  let syncToken = 0;
   const renderSync = async () => {
-    sync.innerHTML = '';
+    const token = ++syncToken;
     const st = ride.strava && ride.strava.state;
     const can = app.canSendToStrava ? app.canSendToStrava(ride) : false;
-    let end = null;
-    if (can && !['sent', 'duplicate', 'sending', 'queued'].includes(st)) {
+    const hasHc = !!(N.healthConnect && N.uploads);
+    const [stravaConnected, hcRow, hcCanWrite] = await Promise.all([
+      N.strava && N.strava.status
+        ? N.strava.status().then((s) => !!(s && s.connected)).catch(() => !!(app.strava && app.strava.connected))
+        : Promise.resolve(!!(app.strava && app.strava.connected)),
+      hasHc ? N.uploads.state(ride.id, 'healthconnect').catch(() => null) : Promise.resolve(null),
+      hasHc && N.healthConnect.canWrite ? N.healthConnect.canWrite().catch(() => false) : Promise.resolve(false)
+    ]);
+    if (token !== syncToken) return;
+    const rows = [];
+    const where = app.settingsLabel('strava', 'You > Connections');
+    let end = null, stravaSub = '';
+    if (st === 'sent' || st === 'duplicate') stravaSub = 'On Strava';
+    else if (st === 'queued' || st === 'sending') stravaSub = 'Sending…';
+    else if (!can) stravaSub = ride.source === 'Strava' ? 'Already from Strava' : 'Rides under 60 s cannot be uploaded to Strava';
+    else if (!stravaConnected) {
+      stravaSub = `Connect Strava in ${where} to send rides`;
+      end = this.doc.createElement('button'); end.type = 'button'; end.className = 'btn btn-sm'; end.id = 'avConnectStrava'; end.textContent = 'Connect';
+      end.addEventListener('click', () => S.go('you/connections/strava'));
+    } else {
+      stravaSub = st === 'failed' ? 'Not sent - tap Send to try again' : `Not sent (auto-upload is in ${where})`;
       end = this.doc.createElement('button'); end.type = 'button'; end.className = 'btn btn-sm'; end.id = 'avSendStrava'; end.textContent = 'Send';
       end.addEventListener('click', async () => { end.disabled = true; await app.sendRideToStrava(ride.id); renderSync(); });
     }
-    const where = app.settingsLabel('strava', 'You > Connections');
-    sync.appendChild(S.row({ icon: 'i-upload', title: 'Strava', sub: st === 'sent' || st === 'duplicate' ? 'On Strava' : st === 'queued' || st === 'sending' ? 'Sending…' : st === 'failed' ? 'Not sent - tap Send to try again' : can ? `Not sent (auto-upload is in ${where})` : `Connect Strava in ${where} to send rides`, end }));
-    if (N.healthConnect && N.uploads) {
-      const row = await N.uploads.state(ride.id, 'healthconnect').catch(() => null);
-      let hcEnd = null;
-      if (!row || !['sent', 'queued'].includes(row.status)) {
+    rows.push(S.row({ icon: 'i-upload', title: 'Strava', sub: stravaSub, end }));
+    if (hasHc) {
+      let hcEnd = null, hcSub = 'Not saved';
+      if (hcRow && hcRow.status === 'sent') hcSub = 'Saved as a cycling session';
+      else if (!hcCanWrite) {
+        hcSub = 'Enable saving rides in You > Connections > Health Connect';
+        hcEnd = this.doc.createElement('button'); hcEnd.type = 'button'; hcEnd.className = 'btn btn-sm'; hcEnd.id = 'avSetupHc'; hcEnd.textContent = 'Set up';
+        hcEnd.addEventListener('click', () => S.go('you/connections/healthconnect'));
+      } else if (hcRow && hcRow.status === 'queued') {
+        hcSub = 'Saving…';
+      } else {
+        hcSub = hcRow && hcRow.status === 'failed' ? 'Not saved - tap Save to try again' : 'Not saved';
         hcEnd = this.doc.createElement('button'); hcEnd.type = 'button'; hcEnd.className = 'btn btn-sm'; hcEnd.id = 'avSaveHc'; hcEnd.textContent = 'Save';
-        hcEnd.addEventListener('click', async () => { hcEnd.disabled = true; await N.uploads.enqueue(ride, 'healthconnect').then(() => N.uploads.run()).catch(() => {}); renderSync(); });
+        hcEnd.addEventListener('click', async () => { hcEnd.disabled = true; await N.uploads.enqueue(ride, 'healthconnect', { retry: true }).then(() => N.uploads.run()).catch(() => {}); renderSync(); });
       }
-      sync.appendChild(S.row({ icon: 'i-heart', title: 'Health Connect', sub: row && row.status === 'sent' ? 'Saved as a cycling session' : row && row.status === 'queued' ? 'Saving…' : 'Not saved', end: hcEnd }));
+      rows.push(S.row({ icon: 'i-heart', title: 'Health Connect', sub: hcSub, end: hcEnd }));
     }
+    sync.innerHTML = '';
+    for (const r of rows) sync.appendChild(r);
   };
   renderSync();
   el.querySelector('#avSummaryDone').addEventListener('click', () => this.shell.go('ride'));
+  const shareBtn = el.querySelector('#avSummaryShare');
+  if (shareBtn) shareBtn.addEventListener('click', () => app.openShareCard && app.openShareCard(ride));
   el.querySelector('#avSummaryAnalysis').addEventListener('click', () => this.shell.go('history/' + encodeURIComponent(ride.id)));
   el.querySelector('#avSummaryDiscard').addEventListener('click', async () => {
     const before = app.completedWorkouts.length;
