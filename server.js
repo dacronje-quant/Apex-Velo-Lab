@@ -1217,6 +1217,14 @@ async function handleStorage(req, res, urlPath) {
       if (urlPath === '/api/storage/db-settings') return sendJson(res, 200, { ok: true, settings: store.dbSettings(), revision: store.revision });
       if (urlPath === '/api/storage/backups') return sendJson(res, 200, store.backups());
       if (urlPath === '/api/storage/analytics-status') return sendJson(res, 200, { ok: true, ...store.analyticsStatus() });
+      if (urlPath === '/api/storage/health-metrics') {
+        const q = new URL(req.url, 'http://localhost').searchParams;
+        const dayOk = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+        return sendJson(res, 200, {
+          ok: true,
+          ...store.healthMetricsView({ from: dayOk(q.get('from')), to: dayOk(q.get('to')), metric: q.get('metric') || null })
+        });
+      }
       return sendJson(res, 404, { error: 'Not found' });
     }
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });

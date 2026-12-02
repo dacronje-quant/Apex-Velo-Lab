@@ -520,6 +520,7 @@ class LocalStore {
     }
     return this.analytics.ingestRawHealth(parsed, { transactional: true });
   }
+  healthMetricsView(opts = {}) { return this.analytics.healthMetricsView(opts); }
   analyticsStatus() { return this.analytics.status(); }
   close() { clearTimeout(this.backupTimer); clearInterval(this.dailyTimer); this.db.close(); }
 }

@@ -389,7 +389,7 @@
     return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
   }
 
-  const VeloHealth = { parsePayload, merge, daily, sleepSegments, compact, readiness, dayFlags, periodAverages, baselines, emptyStore, fmtH, addDays, MIN_NIGHTS };
+  const VeloHealth = { parsePayload, merge, summarizeDay, daily, sleepSegments, compact, readiness, dayFlags, periodAverages, baselines, emptyStore, fmtH, addDays, MIN_NIGHTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = VeloHealth;
   if (root) root.VeloHealth = VeloHealth;
 })(typeof window !== 'undefined' ? window : null);

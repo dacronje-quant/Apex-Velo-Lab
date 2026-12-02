@@ -334,4 +334,111 @@ test('POST /api/health persists incoming raw metrics directly to SQLite while ke
   assert.equal(st.schemaVersion, 4);
   assert.equal(st.totalHealthReadings, 3);
   assert.equal(st.healthMetricCount, 3);
+
+  // Verify GET /api/storage/health-metrics exposes catalog and daily series
+  const hmRes = await fetch(`${base}/api/storage/health-metrics`);
+  assert.equal(hmRes.status, 200);
+  const hm = await hmRes.json();
+  assert.equal(hm.ok, true);
+  assert.equal(hm.totalReadings, 3);
+  const catalogNames = new Set((hm.catalog || []).map(c => c.metric));
+  assert.ok(catalogNames.has('step_count'));
+  assert.ok(catalogNames.has('apple_sleeping_wrist_temperature'));
+  assert.equal(hm.series.step_count[0].sum, 10500);
+});
+
+test('app-health pullHealthInbox + syncAppleWellnessToStore syncs Apple readings alongside icu summary and acks inbox', async () => {
+  const vm = require('node:vm');
+  const VeloHealth = require('../js/velo-health.js');
+  const src = fs.readFileSync(path.join(ROOT, 'js', 'app-health.js'), 'utf8');
+
+  const wellnessPosts = [];
+  const ackedNames = [];
+  let flushed = 0;
+  let storedJson = null;
+
+  const inboxPayloads = [
+    {
+      name: '2026-11-27-export.json',
+      body: {
+        data: {
+          metrics: [
+            { name: 'resting_heart_rate', units: 'count/min', data: [{ date: '2026-11-27 06:00:00 +0100', qty: 47 }] },
+            { name: 'heart_rate_variability', units: 'ms', data: [{ date: '2026-11-27 04:00:00 +0100', qty: 72 }] },
+            { name: 'sleep_analysis', units: 'hr', data: [{ totalSleep: 7.8, deep: 1.3, rem: 1.9, core: 4.6, sleepStart: '2026-11-26 23:00:00 +0100', sleepEnd: '2026-11-27 06:50:00 +0100' }] }
+          ]
+        }
+      }
+    }
+  ];
+
+  function VeloApp() {}
+  const ctx = {
+    VeloApp,
+    VeloHealth,
+    window: {
+      __APEX_TEST_MODE__: false,
+      VeloStorage: {
+        enabled: true,
+        async flush() { flushed++; },
+        async request(endpoint, body) { wellnessPosts.push({ endpoint, body }); return { ok: true }; }
+      }
+    },
+    localStorage: {
+      getItem() { return storedJson; },
+      setItem(_k, v) { storedJson = v; }
+    },
+    fetch: async (url, opts) => {
+      if (url === 'api/health/inbox') {
+        const files = inboxPayloads.splice(0, inboxPayloads.length);
+        return { ok: true, status: 200, async json() { return { files, remaining: 0 }; } };
+      }
+      if (url === 'api/health/ack') {
+        const body = JSON.parse(opts.body);
+        ackedNames.push(...(body.names || []));
+        return { ok: true, status: 200, async json() { return { ok: true }; } };
+      }
+      throw new Error('Unexpected fetch ' + url);
+    },
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval
+  };
+  ctx.VeloStorage = ctx.window.VeloStorage;
+  vm.runInNewContext(src, ctx);
+
+  const app = new VeloApp();
+  // Pre-seed 2026-11-27 with an icu summary to verify raw Apple readings fold into it and still sync to /wellness
+  app.healthStore = {
+    v: 1,
+    days: {
+      '2026-11-27': {
+        src: 'icu',
+        summary: { rhr: 51, hrv: 60, sleepH: 7.0, sleepScore: 88, icuReadiness: 91, spo2: 98.1 }
+      }
+    }
+  };
+  app.renderReadinessChips = () => {};
+  app.refreshAnalytics = () => {};
+
+  const res = await app.pullHealthInbox({ force: true });
+  assert.equal(res.ok, true);
+  assert.equal(app._healthError, null);
+  assert.equal(res.files, 1);
+  assert.equal(flushed, 1);
+  assert.deepEqual(ackedNames, ['2026-11-27-export.json']);
+  assert.equal(wellnessPosts.length, 1);
+  assert.equal(wellnessPosts[0].endpoint, '/wellness');
+  assert.equal(wellnessPosts[0].body.source, 'apple');
+  const appleDay = wellnessPosts[0].body.days['2026-11-27'];
+  assert.ok(appleDay);
+  assert.equal(appleDay.summary.rhr, 47);
+  assert.equal(appleDay.summary.hrv, 72);
+  assert.equal(appleDay.summary.hrvKind, 'sdnn');
+  assert.equal(appleDay.summary.sleepH, 7.8);
+  // Preserves extra icu summary fields on the merged local record
+  assert.equal(app.healthStore.days['2026-11-27'].summary.sleepScore, 88);
+  assert.equal(app.healthStore.days['2026-11-27'].summary.icuReadiness, 91);
+  assert.equal(app.healthStore.days['2026-11-27'].summary.rhr, 47);
 });

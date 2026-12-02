@@ -88,6 +88,17 @@
       for (const r of parsed.hrv || []) touched.add(r.day);
       for (const r of parsed.hr || []) touched.add(r.day);
       for (const r of parsed.sleep || []) touched.add(r.day);
+      // If a touched day already had a compacted/icu summary, fold the fresh Apple raw readings into it.
+      for (const day of touched) {
+        const rec = this.healthStore && this.healthStore.days && this.healthStore.days[day];
+        if (!rec || !rec.summary || !(rec.hr || rec.hrv || rec.rhr || rec.sleep)) continue;
+        const rawOnly = { hr: rec.hr, hrv: rec.hrv, rhr: rec.rhr, sleep: rec.sleep };
+        const s = VeloHealth.summarizeDay(day, rawOnly);
+        for (const k of ['rhr', 'rhrSrc', 'hrv', 'hrvSrc', 'sleepH', 'deepH', 'remH', 'coreH', 'awakeH', 'bed', 'wake']) {
+          if (s[k] !== null && s[k] !== undefined) rec.summary[k] = s[k];
+        }
+        if (s.hrv !== null && s.hrv !== undefined) rec.summary.hrvKind = 'sdnn';
+      }
       return { added, ignored: parsed.ignored, found: parsed.rhr.length + parsed.hrv.length + parsed.hr.length + parsed.sleep.length, touched: [...touched] };
     },
 
@@ -97,8 +108,12 @@
       const list = Array.isArray(touchedDays) && touchedDays.length ? touchedDays : Object.keys((this.healthStore && this.healthStore.days) || {});
       for (const day of list) {
         const rec = this.healthStore && this.healthStore.days && this.healthStore.days[day];
-        if (!rec || (rec.src && rec.src !== 'apple')) continue;
-        const summary = rec.summary ? { ...rec.summary } : (() => { const s = VeloHealth.summarizeDay(day, rec); delete s.day; return s; })();
+        const hasRaw = !!(rec && (rec.hr || rec.hrv || rec.rhr || rec.sleep));
+        if (!rec || (!hasRaw && rec.src && rec.src !== 'apple')) continue;
+        const summary = hasRaw
+          ? (() => { const s = VeloHealth.summarizeDay(day, { hr: rec.hr, hrv: rec.hrv, rhr: rec.rhr, sleep: rec.sleep }); delete s.day; return s; })()
+          : (rec.summary ? { ...rec.summary } : (() => { const s = VeloHealth.summarizeDay(day, rec); delete s.day; return s; })());
+        if (summary.rhr === null && summary.hrv === null && summary.sleepH === null) continue;
         if (summary.rhr !== null && summary.rhr !== undefined && !summary.rhrSrc) summary.rhrSrc = 'apple';
         if (summary.hrv !== null && summary.hrv !== undefined) {
           if (!summary.hrvSrc) summary.hrvSrc = 'apple';
@@ -151,7 +166,7 @@
       } finally {
         this._healthBusy = false;
       }
-      if (added) {
+      if (added || files) {
         this.refreshHealthDerived();
         this.afterHealthChange();
         if (this.scheduleAutoBackup) this.scheduleAutoBackup();
@@ -162,6 +177,7 @@
 
     /** Redraws the views that show recovery data. */
     afterHealthChange() {
+      this._rawHealthCache = null;
       if (this.activeTab === 'calendar' && this.renderCalendarView) this.renderCalendarView();
       if (this.activeTab === 'analytics' && this.refreshAnalytics) this.refreshAnalytics();
       if (this.activeTab === 'ai-coach' && this.updateAiCoachTelemetry) this.updateAiCoachTelemetry();

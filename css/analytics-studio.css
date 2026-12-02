@@ -241,6 +241,8 @@ html.ana-zoom-lock { overflow: hidden; }
 .hl-tile[data-hl-color="violet"] { color: var(--violet); }
 .hl-tile[data-hl-color="lime"] { color: var(--lime); }
 .hl-tile[data-hl-color="cyan"] { color: var(--cyan); }
+.hl-raw-tiles { margin: 4px 0 14px; }
+.hl-raw-tiles .hl-tile.is-active { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; background: rgba(255, 255, 255, 0.05); }
 .hl-legend { margin: -2px 0 8px; }
 .hl-legend[hidden] { display: none; }
 .hl-sleepmix { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 2px 0 12px; }

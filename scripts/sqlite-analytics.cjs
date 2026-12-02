@@ -1151,6 +1151,72 @@ class RideAnalyticsIndex {
     return { indexed: staleOrMissing.length, deleted: orphanIds.length };
   }
 
+  healthMetricsView({ from = null, to = null, metric = null } = {}) {
+    const where = ['1=1'];
+    const params = [];
+    if (from && DAY_RE.test(from)) { where.push('day >= ?'); params.push(from); }
+    if (to && DAY_RE.test(to)) { where.push('day <= ?'); params.push(to); }
+    if (metric) { where.push('metric = ?'); params.push(String(metric)); }
+
+    const rows = this.db.prepare(`
+      SELECT day, metric, sample_count, val_sum, val_avg, val_min, val_max, val_p10, val_last, unit
+      FROM health_metric_daily
+      WHERE ${where.join(' AND ')}
+      ORDER BY metric ASC, day ASC
+    `).all(...params);
+
+    const byMetric = new Map();
+    for (const r of rows) {
+      let arr = byMetric.get(r.metric);
+      if (!arr) { arr = []; byMetric.set(r.metric, arr); }
+      arr.push(r);
+    }
+
+    const catalog = [];
+    const series = {};
+    for (const [m, list] of byMetric.entries()) {
+      const trimmed = list.length > 800 ? list.slice(-800) : list;
+      let totalSamples = 0;
+      let unit = '';
+      for (const r of list) {
+        totalSamples += r.sample_count || 0;
+        if (!unit && r.unit) unit = r.unit;
+      }
+      const first = list[0];
+      const latest = list[list.length - 1];
+      catalog.push({
+        metric: m,
+        unit,
+        days: list.length,
+        totalSamples,
+        firstDay: first.day,
+        lastDay: latest.day,
+        latestDay: latest.day,
+        latestSum: latest.val_sum,
+        latestAvg: latest.val_avg,
+        latestMin: latest.val_min,
+        latestMax: latest.val_max,
+        latestP10: latest.val_p10,
+        latestLast: latest.val_last,
+        latestSamples: latest.sample_count
+      });
+      series[m] = trimmed.map(r => ({
+        day: r.day,
+        n: r.sample_count,
+        sum: r.val_sum,
+        avg: r.val_avg,
+        min: r.val_min,
+        max: r.val_max,
+        p10: r.val_p10,
+        last: r.val_last
+      }));
+    }
+
+    const totalReadings = this.db.prepare('SELECT COUNT(*) AS n FROM health_readings').get().n;
+    const totalSleepNights = this.db.prepare("SELECT COUNT(*) AS n FROM health_sleep_sessions WHERE kind='night'").get().n;
+    return { catalog, series, totalReadings, totalSleepNights };
+  }
+
   status() {
     const count = (t) => this.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
     const withSamples = this.db.prepare('SELECT COUNT(*) AS n FROM ride_metrics WHERE sample_count > 0').get().n;

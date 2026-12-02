@@ -84,4 +84,18 @@ check('bedtime, wake-up and stage segments for the hypnogram', () => {
   assert.deepStrictEqual(H.sleepSegments(store, '2026-09-28'), [], 'segments only while the raw readings are kept');
 });
 
+check('summarizeDay is exported and returns expected rhr, hrv, sleepH, bed and wake', () => {
+  assert.strictEqual(typeof H.summarizeDay, 'function');
+  const { store } = H.merge(H.emptyStore(), H.parsePayload(night()));
+  const s = H.summarizeDay('2026-09-28', store.days['2026-09-28']);
+  assert.strictEqual(s.day, '2026-09-28');
+  assert.strictEqual(s.rhrSrc, 'sleep');
+  assert.ok(s.rhr >= 50 && s.rhr <= 51, `rhr ${s.rhr}`);
+  assert.strictEqual(s.hrv, 65);
+  assert.strictEqual(s.hrvSrc, 'sleep');
+  assert.ok(s.sleepH > 7.2 && s.sleepH < 7.4, `sleepH ${s.sleepH}`);
+  assert.strictEqual(s.bed, 23 * 60);
+  assert.strictEqual(s.wake, 6 * 60 + 30);
+});
+
 console.log(`\n${n} checks passed`);
