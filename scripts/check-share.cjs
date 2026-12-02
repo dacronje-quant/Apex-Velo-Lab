@@ -8,7 +8,7 @@ for (const relative of files) {
   if (/^(?:\.env(?!\.example$)|\.strava-tokens|\.private-review\/|data\/(?!README\.md$|sample_sweetspot_ride\.tcx$)|test-output\/|node_modules\/)/.test(relative)) findings.push(relative + ': private runtime file');
   if (/\.(?:js|cjs|html|md|ps1|json|bat|yml|yaml)$/.test(relative) || relative === '.env.example') {
     const s = fs.readFileSync(file, 'utf8');
-    if (/(?:sk-ant-[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(s)) findings.push(relative + ': possible credential');
+    if (/(?:sk-ant-[A-Za-z0-9_-]{24,}|sk-proj-[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(s)) findings.push(relative + ': possible credential');
     if (/C:[/\\]Users[/\\]dacro/i.test(s)) findings.push(relative + ': maintainer-specific path');
     if (relative === '.env.example' && /^(?:ANTHROPIC_API_KEY|GEMINI_API_KEY|OPENAI_API_KEY|STRAVA_CLIENT_ID|STRAVA_CLIENT_SECRET|HEVY_API_KEY)=\S+/m.test(s)) findings.push(relative + ': populated credential template');
   }
