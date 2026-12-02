@@ -184,7 +184,10 @@
 
     syncOptions() {
       const p = this.activeProfile || {};
-      return { ftp: p.ftp || 185, maxHr: p.maxHr || 175, lthr: p.lthr || 0, profileName: p.name || '' };
+      return {
+        ftp: p.ftp || 185, maxHr: p.maxHr || 175, lthr: p.lthr || 0, profileName: p.name || '',
+        skipStrength: !!(this.hevySkipStravaStrength && this.hevySkipStravaStrength())
+      };
     },
 
     // ------------------------------------------------------------- preview --
@@ -653,7 +656,7 @@
     /** Count badge on the History tab and the Sync button (none when plan is null or has nothing). */
     setStravaSyncBadge(plan) {
       const n = plan ? (plan.changeCount || 0) + (plan.review ? plan.review.length : 0) : 0;
-      const targets = [document.querySelector('.nav-btn[data-tab="history"]'), document.getElementById('btnStravaSync')];
+      const targets = [document.querySelector('.nav-btn[data-tab="history"]'), document.getElementById('btnStravaSync'), document.getElementById('histTab-sync')];
       targets.forEach(el => {
         if (!el) return;
         let b = el.querySelector('.sync-badge');

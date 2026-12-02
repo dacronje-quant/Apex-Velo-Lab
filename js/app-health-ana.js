@@ -35,6 +35,72 @@
   const TILE_COLOR = { rhr: 'rose', sleepHr: 'amber', hrvRmssd: 'violet', hrvSdnn: 'cyan', sleepH: 'violet', deepH: 'violet', remH: 'amber', coreH: 'cyan', sleepScore: 'cyan', icuReadiness: 'lime', baevsky: 'amber', resp: 'cyan', spo2: 'rose', weight: 'cyan', bpSys: 'rose', glucose: 'amber' };
   const STAGES = [['deepH', 'Deep', 'violet'], ['coreH', 'Light (core)', 'cyan'], ['remH', 'REM', 'amber'], ['awakeH', 'Awake', 'grey']];
 
+  const RAW_META = {
+    step_count: { label: 'Steps', mode: 'sum', dec: 0, color: 'lime', unit: 'steps' },
+    active_energy: { label: 'Active energy', mode: 'sum', dec: 0, color: 'amber' },
+    basal_energy_burned: { label: 'Basal energy', mode: 'sum', dec: 0, color: 'amber' },
+    walking_heart_rate_average: { label: 'Walking HR', mode: 'avg', dec: 0, color: 'rose', unit: 'bpm' },
+    walking_speed: { label: 'Walking speed', mode: 'avg', dec: 2, color: 'cyan' },
+    walking_step_length: { label: 'Step length', mode: 'avg', dec: 1, color: 'cyan' },
+    stair_speed_up: { label: 'Stair speed up', mode: 'avg', dec: 2, color: 'violet' },
+    stair_speed_down: { label: 'Stair speed down', mode: 'avg', dec: 2, color: 'violet' },
+    flights_climbed: { label: 'Flights climbed', mode: 'sum', dec: 0, color: 'lime' },
+    walking_running_distance: { label: 'Walk / run dist', mode: 'sum', dec: 2, color: 'lime' },
+    apple_exercise_time: { label: 'Exercise time', mode: 'sum', dec: 0, color: 'lime' },
+    apple_stand_time: { label: 'Stand time', mode: 'sum', dec: 0, color: 'cyan' },
+    time_in_daylight: { label: 'Daylight', mode: 'sum', dec: 0, color: 'amber' },
+    apple_sleeping_wrist_temperature: { label: 'Wrist temp', mode: 'avg', dec: 2, color: 'amber' },
+    vo2_max: { label: 'VO2 max', mode: 'last', dec: 1, color: 'lime' },
+    weight_body_mass: { label: 'Weight (raw)', mode: 'last', dec: 1, color: 'cyan' },
+    body_fat_percentage: { label: 'Body fat', mode: 'last', dec: 1, color: 'amber' },
+    lean_body_mass: { label: 'Lean mass', mode: 'last', dec: 1, color: 'cyan' },
+    respiratory_rate: { label: 'Resp rate (raw)', mode: 'avg', dec: 1, color: 'cyan' },
+    blood_oxygen_saturation: { label: 'SpO2 (raw)', mode: 'avg', dec: 1, color: 'rose' },
+    blood_pressure_systolic: { label: 'Systolic BP', mode: 'avg', dec: 0, color: 'rose' },
+    blood_pressure_diastolic: { label: 'Diastolic BP', mode: 'avg', dec: 0, color: 'violet' },
+    blood_glucose: { label: 'Blood glucose', mode: 'avg', dec: 1, color: 'amber' },
+    dietary_energy: { label: 'Dietary energy', mode: 'sum', dec: 0, color: 'lime' },
+    dietary_protein: { label: 'Protein', mode: 'sum', dec: 0, color: 'lime' },
+    dietary_carbohydrates: { label: 'Carbs', mode: 'sum', dec: 0, color: 'amber' },
+    dietary_fat_total: { label: 'Total fat', mode: 'sum', dec: 0, color: 'amber' },
+    dietary_water: { label: 'Water', mode: 'sum', dec: 0, color: 'cyan' },
+    heart_rate: { label: 'Heart rate (24h)', mode: 'avg', dec: 0, color: 'rose', unit: 'bpm' },
+    heart_rate_variability: { label: 'HRV (all readings)', mode: 'avg', dec: 0, color: 'violet', unit: 'ms' },
+    resting_heart_rate: { label: 'Resting HR (raw)', mode: 'avg', dec: 0, color: 'rose', unit: 'bpm' }
+  };
+  const RAW_PRIORITY = [
+    'step_count', 'active_energy', 'basal_energy_burned', 'walking_heart_rate_average',
+    'walking_speed', 'walking_step_length', 'stair_speed_up', 'stair_speed_down',
+    'flights_climbed', 'walking_running_distance', 'apple_exercise_time', 'apple_stand_time',
+    'time_in_daylight', 'apple_sleeping_wrist_temperature', 'vo2_max', 'weight_body_mass',
+    'body_fat_percentage', 'respiratory_rate', 'blood_oxygen_saturation'
+  ];
+  const RAW_CORE_LAST = ['heart_rate', 'heart_rate_variability', 'resting_heart_rate'];
+
+  function rawMetaOf(metric, unit) {
+    const known = RAW_META[metric];
+    if (known) return { ...known, unit: known.unit || unit || '' };
+    const label = String(metric || '').split('_').filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    const isSum = /^dietary_|_count$|_energy|_distance$|_time$|_climbed$/i.test(metric);
+    return { label: label || metric, mode: isSum ? 'sum' : 'avg', dec: isSum ? 0 : 1, color: 'cyan', unit: unit || '' };
+  }
+  function rawValOf(row, mode) {
+    if (!row) return null;
+    const v = mode === 'sum' ? row.sum : mode === 'last' ? row.last : row.avg;
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  }
+  function fmtRawVal(v, dec) {
+    if (v === null || v === undefined || !Number.isFinite(v)) return '--';
+    return dec === 0 ? Math.round(v).toLocaleString('en-GB') : Number(v).toFixed(dec);
+  }
+  function rawSortRank(metric) {
+    const p = RAW_PRIORITY.indexOf(metric);
+    if (p >= 0) return p;
+    const c = RAW_CORE_LAST.indexOf(metric);
+    if (c >= 0) return 1000 + c;
+    return 500;
+  }
+
   const base = VeloApp.prototype.renderDashboard;
 
   Object.assign(VeloApp.prototype, {
@@ -70,6 +136,7 @@
       for (const spec of LINE_CARDS) this.renderHealthLineCard(spec, all, days, range);
       this.renderHealthHrvCard(all, days, range);
       this.renderHealthSleepCard(days, range);
+      this.renderRawHealthCard(range);
       this.renderHealthLoadCard(all, range);
     },
 
@@ -367,6 +434,173 @@
       this.setText('anaCardHealthLoadChip', `${res.mornings} mornings`);
       const few = groups.some(g => g.n < 5);
       this.setText('anaCardHealthLoadNote', `Each morning is grouped by the TSS you rode the day before and compared with the average of all mornings in this period. Only mornings after your first recorded ride count.${few ? ' Groups with fewer than 5 mornings are a rough guide only.' : ''}`);
+    },
+
+    /** Fetches daily raw Apple Health metric rollups from the local PC SQLite server (cached 60 s). */
+    loadRawHealthMetrics() {
+      const now = Date.now();
+      if (this._rawHealthCache && (now - this._rawHealthCache.at) < 60000) {
+        return Promise.resolve(this._rawHealthCache.data);
+      }
+      if (this._rawHealthPromise) return this._rawHealthPromise;
+      this._rawHealthPromise = fetch('api/storage/health-metrics', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data && data.ok && Array.isArray(data.catalog)) {
+            this._rawHealthCache = { at: Date.now(), data };
+            return data;
+          }
+          return null;
+        })
+        .catch(() => null)
+        .finally(() => { this._rawHealthPromise = null; });
+      return this._rawHealthPromise;
+    },
+
+    /** Raw Apple Health metrics card: clickable tiles for every SQLite metric + trend chart for the selected one. */
+    renderRawHealthCard(range) {
+      const card = document.getElementById('anaCardRawHealth');
+      const tilesBox = document.getElementById('rawHealthTiles');
+      if (!card || !tilesBox) return;
+      if (!window.VeloStorage?.enabled || document.documentElement.classList.contains('apex-native') || window.__APEX_TEST_MODE__ || window.__APEX_DEMO_MODE__) {
+        card.hidden = true;
+        return;
+      }
+      const draw = (data) => {
+        if (!data || !Array.isArray(data.catalog) || !data.catalog.length) {
+          card.hidden = true;
+          return;
+        }
+        const catalog = data.catalog.slice().sort((a, b) => rawSortRank(a.metric) - rawSortRank(b.metric) || a.metric.localeCompare(b.metric));
+        if (!this._rawHealthSelected || !catalog.some(c => c.metric === this._rawHealthSelected)) {
+          this._rawHealthSelected = catalog[0].metric;
+        }
+        card.hidden = false;
+        const empty = document.getElementById('anaHealthEmpty');
+        if (empty) empty.hidden = true;
+
+        this.setText('anaCardRawHealthChip', `${catalog.length} metric${catalog.length === 1 ? '' : 's'} · ${Number(data.totalReadings || 0).toLocaleString('en-GB')} readings`);
+
+        if (!tilesBox._rawBound) {
+          tilesBox._rawBound = true;
+          const selectFrom = (el) => {
+            const tile = el && el.closest && el.closest('[data-raw-metric]');
+            if (!tile) return;
+            this._rawHealthSelected = tile.dataset.rawMetric;
+            tilesBox.querySelectorAll('[data-raw-metric]').forEach(t => {
+              const on = t.dataset.rawMetric === this._rawHealthSelected;
+              t.classList.toggle('is-active', on);
+              t.setAttribute('aria-pressed', String(on));
+            });
+            this.renderRawHealthChart(data, this._rawHealthSelected, this._healthRange || range);
+          };
+          this.on(tilesBox, 'click', (e) => selectFrom(e.target));
+          this.on(tilesBox, 'keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectFrom(e.target); }
+          });
+        }
+
+        const r = this._healthRange || range;
+        tilesBox.innerHTML = catalog.map(c => {
+          const meta = rawMetaOf(c.metric, c.unit);
+          const rows = (data.series && data.series[c.metric]) || [];
+          const inRange = rows.filter(x => x.day >= r.from && x.day <= r.to);
+          const srcRows = inRange.length ? inRange : rows.slice(-30);
+          const vals = srcRows.map(x => rawValOf(x, meta.mode)).filter(v => v !== null);
+          const avg = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
+          const latestRow = rows[rows.length - 1];
+          const latestVal = rawValOf(latestRow, meta.mode);
+          const spark = rows.slice(-30).map(x => rawValOf(x, meta.mode)).filter(v => v !== null);
+          const active = c.metric === this._rawHealthSelected;
+          const unitInline = meta.unit && meta.unit.length <= 6 ? `<small>${esc(meta.unit)}</small>` : '';
+          const unitSub = meta.unit ? ' ' + esc(meta.unit) : '';
+          const aggWord = meta.mode === 'sum' ? 'daily avg' : meta.mode === 'last' ? 'avg latest' : 'period avg';
+          return `<div class="tile hl-tile${active ? ' is-active' : ''}" data-hl-color="${esc(meta.color)}" data-raw-metric="${esc(c.metric)}" role="button" tabindex="0" aria-pressed="${active}">
+            <div class="tile-lbl">${esc(meta.label)}</div>
+            <div class="tile-row"><div class="tile-val num">${fmtRawVal(avg, meta.dec)}${unitInline}</div>${spark.length > 1 && typeof VeloTrends !== 'undefined' ? VeloTrends.sparkline(spark, { color: 'currentColor' }) : ''}</div>
+            <div class="tile-sub">${aggWord} · latest ${fmtRawVal(latestVal, meta.dec)}${unitSub}${latestRow ? ` · ${esc(shortDay(latestRow.day))}` : ''}</div>
+          </div>`;
+        }).join('');
+
+        this.renderRawHealthChart(data, this._rawHealthSelected, r);
+      };
+
+      if (this._rawHealthCache && (Date.now() - this._rawHealthCache.at) < 60000) {
+        draw(this._rawHealthCache.data);
+      } else {
+        this.loadRawHealthMetrics().then(draw);
+      }
+    },
+
+    /** Draws the trend chart for the selected raw Apple Health metric. */
+    renderRawHealthChart(data, metric, range) {
+      const chart = this.healthChart('rawHealthCanvas', 'line');
+      if (!chart || !data) return;
+      const cat = (data.catalog || []).find(c => c.metric === metric);
+      const meta = rawMetaOf(metric, cat && cat.unit);
+      const rows = (data.series && data.series[metric]) || [];
+      const Wl = W(), { VIZ, INK, axis } = VeloApp.CHART;
+      const color = VIZ[meta.color] || VIZ.cyan;
+      const pts = rows.map(r => ({ t: new Date(r.day + 'T12:00:00').getTime(), day: r.day, v: rawValOf(r, meta.mode), row: r })).filter(p => p.v !== null);
+      const inRange = pts.filter(p => p.t >= range.x0 && p.t <= range.x1);
+      const plotPts = inRange.length ? inRange : pts;
+      const avg = Wl.trailing(pts, 7).filter(p => (inRange.length ? p.t >= range.x0 && p.t <= range.x1 : true));
+      const unitStr = meta.unit ? ' ' + meta.unit : '';
+
+      chart.data.datasets = [
+        {
+          hlKey: metric,
+          label: meta.label,
+          data: plotPts.map(p => ({ x: p.t, y: p.v, row: p.row })),
+          showLine: plotPts.length <= 14,
+          borderColor: alpha(color, 0.55),
+          borderWidth: 1.5,
+          pointRadius: range.days > 200 ? 2 : 3.5,
+          pointHoverRadius: 5.5,
+          pointBackgroundColor: alpha(color, 0.7),
+          pointBorderWidth: 0,
+          hlLabel: (cx) => {
+            const r = cx.raw && cx.raw.row;
+            const extra = r && meta.mode !== 'sum' && r.min !== null && r.max !== null && r.min !== r.max
+              ? ` (${fmtRawVal(r.min, meta.dec)}–${fmtRawVal(r.max, meta.dec)}, ${r.n} readings)`
+              : (r ? ` (${r.n} readings)` : '');
+            return ` ${meta.label} ${fmtRawVal(cx.parsed.y, meta.dec)}${unitStr}${extra}`;
+          }
+        },
+        {
+          hlKey: metric + '_avg',
+          label: `${meta.label} (7-day)`,
+          data: avg.map(p => ({ x: p.t, y: Math.round(p.v * 100) / 100 })),
+          borderColor: color,
+          backgroundColor: color,
+          borderWidth: 2.2,
+          tension: 0.3,
+          pointRadius: 0,
+          spanGaps: 8 * DAY,
+          hlLabel: (cx) => ` ${meta.label} 7-day ${fmtRawVal(cx.parsed.y, meta.dec)}${unitStr}`
+        }
+      ];
+
+      const vals = plotPts.map(p => p.v);
+      const lo = vals.length ? Math.min(...vals) : 0;
+      const hi = vals.length ? Math.max(...vals) : 1;
+      const pad = Math.max((hi - lo) * 0.14, Math.abs(hi) * 0.03, 0.1);
+      const xRange = plotPts.length && !inRange.length
+        ? { x0: plotPts[0].t - DAY, x1: plotPts[plotPts.length - 1].t + DAY }
+        : range;
+      chart.options.scales = {
+        x: this.healthTimeAxis(xRange),
+        y: axis({
+          suggestedMin: meta.mode === 'sum' ? 0 : lo - pad,
+          suggestedMax: hi + pad,
+          title: { display: !!meta.unit, text: meta.unit || '', color: INK.muted }
+        })
+      };
+      chart.update();
+
+      const modeText = meta.mode === 'sum' ? 'daily totals' : meta.mode === 'last' ? 'latest daily readings' : 'daily averages';
+      const spanText = cat ? `${cat.days} day${cat.days === 1 ? '' : 's'} (${shortDay(cat.firstDay)} – ${shortDay(cat.lastDay)}, ${Number(cat.totalSamples || 0).toLocaleString('en-GB')} raw readings)` : '';
+      this.setText('anaCardRawHealthNote', `${meta.label}: ${modeText} with 7-day trailing average. Stored in SQLite across ${spanText}.`);
     }
   });
 })();

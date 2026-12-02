@@ -14,9 +14,144 @@
     other: { label: 'Activity', icon: 'i-activity', color: '#94a3b8' }
   };
   const actOf = (r) => ACT[r.activityType] || ACT.other;
+  const fmtHoursMin = (sec) => {
+    const m = Math.max(0, Math.round((Number(sec) || 0) / 60));
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return h > 0 ? `${h}h ${String(rem).padStart(2, '0')}m` : `${rem}m`;
+  };
+  const HISTORY_PAGE_SIZE = 50;
 
   Object.assign(VeloApp.prototype, {
     initHistoryDom() {
+      this.historyPanel = 'rides';
+      this.historyQuery = '';
+      this.historyFilter = 'all';
+      this.historyRange = 'all';
+      this.historyLimit = HISTORY_PAGE_SIZE;
+      this.strengthQuery = '';
+      this.strengthRange = 'all';
+      this.strengthLimit = HISTORY_PAGE_SIZE;
+
+      const histNav = document.getElementById('histSectionNav');
+      if (histNav) {
+        const tabs = [...histNav.querySelectorAll('.hist-mod')];
+        tabs.forEach(t => this.on(t, 'click', () => this.showHistoryPanel(t.dataset.histPanel, { focusTab: false })));
+        this.on(histNav, 'keydown', (e) => {
+          const i = tabs.indexOf(document.activeElement);
+          if (i < 0) return;
+          const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+          if (to === undefined) return;
+          e.preventDefault();
+          const t = tabs[(to + tabs.length) % tabs.length];
+          this.showHistoryPanel(t.dataset.histPanel, { focusTab: true });
+        });
+      }
+
+      const histView = document.getElementById('view-history');
+      if (histView) {
+        this.on(histView, 'click', (e) => {
+          const go = e.target.closest('[data-hist-goto]');
+          if (go) { this.showHistoryPanel(go.dataset.histGoto, { focusTab: false }); return; }
+          const clr = e.target.closest('[data-hist-clear]');
+          if (clr) {
+            if (clr.dataset.histClear === 'strength') this.clearStrengthFilters();
+            else this.clearHistoryFilters();
+          }
+        });
+      }
+
+      // Rides search, filter pills, range select, and pager
+      const searchIn = document.getElementById('histSearchInput');
+      const searchClr = document.getElementById('histSearchClear');
+      if (searchIn) {
+        this.on(searchIn, 'input', () => {
+          this.historyQuery = searchIn.value || '';
+          this.historyLimit = HISTORY_PAGE_SIZE;
+          if (searchClr) searchClr.hidden = !this.historyQuery;
+          this.renderHistoryTable();
+        });
+      }
+      if (searchClr) {
+        this.on(searchClr, 'click', () => {
+          this.historyQuery = '';
+          this.historyLimit = HISTORY_PAGE_SIZE;
+          if (searchIn) { searchIn.value = ''; searchIn.focus(); }
+          searchClr.hidden = true;
+          this.renderHistoryTable();
+        });
+      }
+      const pills = document.getElementById('histFilterPills');
+      if (pills) {
+        this.on(pills, 'click', (e) => {
+          const b = e.target.closest('[data-hist-filter]');
+          if (!b) return;
+          this.historyFilter = b.dataset.histFilter || 'all';
+          this.historyLimit = HISTORY_PAGE_SIZE;
+          pills.querySelectorAll('[data-hist-filter]').forEach(p => {
+            const on = p === b;
+            p.classList.toggle('active', on);
+            p.setAttribute('aria-pressed', String(on));
+          });
+          this.renderHistoryTable();
+        });
+      }
+      const rangeSel = document.getElementById('histRangeSelect');
+      if (rangeSel) {
+        this.on(rangeSel, 'change', () => {
+          this.historyRange = rangeSel.value || 'all';
+          this.historyLimit = HISTORY_PAGE_SIZE;
+          this.renderHistoryTable();
+        });
+      }
+      const ridePager = document.getElementById('histRidePager');
+      if (ridePager) {
+        this.on(ridePager, 'click', (e) => {
+          const b = e.target.closest('[data-pager]');
+          if (!b) return;
+          this.historyLimit = b.dataset.pager === 'all' ? Infinity : (this.historyLimit || HISTORY_PAGE_SIZE) + 100;
+          this.renderHistoryTable();
+        });
+      }
+
+      // Strength search, range select, and pager
+      const strIn = document.getElementById('histStrengthSearch');
+      const strClr = document.getElementById('histStrengthSearchClear');
+      if (strIn) {
+        this.on(strIn, 'input', () => {
+          this.strengthQuery = strIn.value || '';
+          this.strengthLimit = HISTORY_PAGE_SIZE;
+          if (strClr) strClr.hidden = !this.strengthQuery;
+          this.renderStrengthTable();
+        });
+      }
+      if (strClr) {
+        this.on(strClr, 'click', () => {
+          this.strengthQuery = '';
+          this.strengthLimit = HISTORY_PAGE_SIZE;
+          if (strIn) { strIn.value = ''; strIn.focus(); }
+          strClr.hidden = true;
+          this.renderStrengthTable();
+        });
+      }
+      const strRange = document.getElementById('histStrengthRange');
+      if (strRange) {
+        this.on(strRange, 'change', () => {
+          this.strengthRange = strRange.value || 'all';
+          this.strengthLimit = HISTORY_PAGE_SIZE;
+          this.renderStrengthTable();
+        });
+      }
+      const strPager = document.getElementById('histStrengthPager');
+      if (strPager) {
+        this.on(strPager, 'click', (e) => {
+          const b = e.target.closest('[data-pager]');
+          if (!b) return;
+          this.strengthLimit = b.dataset.pager === 'all' ? Infinity : (this.strengthLimit || HISTORY_PAGE_SIZE) + 100;
+          this.renderStrengthTable();
+        });
+      }
+
       const fileInput = document.getElementById('fileInputTcx');
       this.on(fileInput, 'change', (e) => { this.handleIncomingFiles(e.target.files); e.target.value = ''; });
       this.on(document.getElementById('btnChooseImportFiles'), 'click', () => fileInput && fileInput.click());
@@ -35,9 +170,11 @@
       document.querySelectorAll('details.menu').forEach(d => this.on(d, 'click', (e) => { if (e.target.closest('.menu-item')) d.open = false; }));
       this.on(document, 'click', (e) => document.querySelectorAll('details.menu[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; }));
       document.querySelectorAll('.history-table th.sortable-th').forEach(th => this.on(th, 'click', () => th.dataset.sort && this.sortHistory(th.dataset.sort)));
+      document.querySelectorAll('.strength-table th.sortable-th').forEach(th => this.on(th, 'click', () => th.dataset.sortStrength && this.sortStrengthHistory(th.dataset.sortStrength)));
 
       const tbody = document.getElementById('historyTableBody');
       this.on(tbody, 'click', (e) => {
+        if (e.target.closest('a')) return;
         const act = e.target.closest('[data-act]');
         const tr = e.target.closest('tr[data-id]');
         if (!tr) return;
@@ -47,6 +184,19 @@
           if (act.dataset.act === 'fit') this.exportFitForRide(id);
           else if (act.dataset.act === 'tcx') this.exportTcxForRide(id);
           else if (act.dataset.act === 'delete') this.deleteCompletedRide(id);
+          return;
+        }
+        this.showRideSummaryById(tr.dataset.id);
+      });
+
+      const strengthBody = document.getElementById('strengthTableBody');
+      this.on(strengthBody, 'click', (e) => {
+        const act = e.target.closest('[data-act]');
+        const tr = e.target.closest('tr[data-id]');
+        if (!tr) return;
+        if (act) {
+          e.stopPropagation();
+          if (act.dataset.act === 'delete') this.deleteCompletedRide(tr.dataset.id);
           return;
         }
         this.showRideSummaryById(tr.dataset.id);
@@ -210,13 +360,125 @@
         if: r => parseFloat(r.if || 0),
         kj: r => r.kj || 0
       }[this.historySortColumn];
-      const sorted = [...this.completedWorkouts];
+      const sorted = this.completedWorkouts.filter(r => r && r.activityType !== 'strength');
       if (this.historySortColumn === 'title' || this.historySortColumn === 'profile') {
         const f = this.historySortColumn === 'title' ? (r => (r.title || '').toLowerCase()) : (r => (r.profileName || '').toLowerCase());
         return sorted.sort((a, b) => f(a).localeCompare(f(b)) * dir);
       }
       const k = key || (r => new Date(r.date || 0).getTime());
       return sorted.sort((a, b) => (k(a) - k(b)) * dir);
+    },
+
+    sortStrengthHistory(column) {
+      const curCol = this.strengthSortColumn || 'date';
+      const curDir = this.strengthSortDirection || 'desc';
+      if (curCol === column) {
+        this.strengthSortDirection = curDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        this.strengthSortColumn = column;
+        this.strengthSortDirection = column === 'title' ? 'asc' : 'desc';
+      }
+      this.renderStrengthTable();
+    },
+
+    getSortedStrengthWorkouts() {
+      const col = this.strengthSortColumn || 'date';
+      const dir = (this.strengthSortDirection || 'desc') === 'asc' ? 1 : -1;
+      const list = (this.completedWorkouts || []).filter(r => r && r.activityType === 'strength');
+      if (col === 'title') {
+        return list.sort((a, b) => String(a.title || '').toLowerCase().localeCompare(String(b.title || '').toLowerCase()) * dir);
+      }
+      const key = {
+        date: r => new Date(r.date || 0).getTime(),
+        duration: r => Number(r.duration) || 0,
+        exercises: r => (Array.isArray(r.exercises) ? r.exercises.length : 0),
+        sets: r => (r.hevy && (Number(r.hevy.workingSetCount) || Number(r.hevy.setCount))) || 0,
+        volume: r => (r.hevy && Number(r.hevy.volumeKg)) || 0,
+        hr: r => Number(r.avgHr) || 0,
+        load: r => Number(r.strengthTss) || 0
+      }[col] || (r => new Date(r.date || 0).getTime());
+      return list.sort((a, b) => (key(a) - key(b)) * dir);
+    },
+
+    showHistoryPanel(panel, { focusTab = false } = {}) {
+      const key = ['rides', 'strength', 'sync'].includes(panel) ? panel : 'rides';
+      this.historyPanel = key;
+      document.querySelectorAll('#histSectionNav .hist-mod').forEach(btn => {
+        const on = btn.dataset.histPanel === key;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', String(on));
+        btn.tabIndex = on ? 0 : -1;
+        if (on && focusTab) btn.focus();
+      });
+      document.querySelectorAll('#view-history .hist-panel').forEach(p => {
+        p.hidden = p.dataset.histPanel !== key;
+      });
+    },
+
+    clearHistoryFilters() {
+      this.historyQuery = '';
+      this.historyFilter = 'all';
+      this.historyRange = 'all';
+      this.historyLimit = HISTORY_PAGE_SIZE;
+      const searchIn = document.getElementById('histSearchInput');
+      if (searchIn) searchIn.value = '';
+      const searchClr = document.getElementById('histSearchClear');
+      if (searchClr) searchClr.hidden = true;
+      const rangeSel = document.getElementById('histRangeSelect');
+      if (rangeSel) rangeSel.value = 'all';
+      document.querySelectorAll('#histFilterPills [data-hist-filter]').forEach(p => {
+        const on = p.dataset.histFilter === 'all';
+        p.classList.toggle('active', on);
+        p.setAttribute('aria-pressed', String(on));
+      });
+      this.renderHistoryTable();
+    },
+
+    clearStrengthFilters() {
+      this.strengthQuery = '';
+      this.strengthRange = 'all';
+      this.strengthLimit = HISTORY_PAGE_SIZE;
+      const strIn = document.getElementById('histStrengthSearch');
+      if (strIn) strIn.value = '';
+      const strClr = document.getElementById('histStrengthSearchClear');
+      if (strClr) strClr.hidden = true;
+      const strRange = document.getElementById('histStrengthRange');
+      if (strRange) strRange.value = 'all';
+      this.renderStrengthTable();
+    },
+
+    historyRangeCutoff(rangeKey) {
+      if (!rangeKey || rangeKey === 'all') return 0;
+      const now = new Date();
+      if (rangeKey === '30d') return now.getTime() - 30 * 86400000;
+      if (rangeKey === '90d') return now.getTime() - 90 * 86400000;
+      if (rangeKey === 'ytd') return new Date(now.getFullYear(), 0, 1).getTime();
+      return 0;
+    },
+
+    getFilteredWorkouts(medalHist) {
+      const all = this.getSortedWorkouts();
+      const q = String(this.historyQuery || '').trim().toLowerCase();
+      const filter = this.historyFilter || 'all';
+      const cutoff = this.historyRangeCutoff(this.historyRange);
+      return all.filter(r => {
+        if (cutoff > 0) {
+          const t = new Date(r.date || 0).getTime();
+          if (!Number.isFinite(t) || t < cutoff) return false;
+        }
+        if (filter === 'cycling' && !VeloMetrics.isCycling(r)) return false;
+        if (filter === 'power' && !(pos(r.np) || pos(r.avgWatts))) return false;
+        if (filter === 'prs') {
+          const medals = this.rideMedals && medalHist ? this.rideMedals(r, medalHist) : [];
+          if (!medals.length) return false;
+        }
+        if (q) {
+          const hit = [r.title, r.notes, r.source, r.profileName, r.activityType]
+            .some(v => v && String(v).toLowerCase().includes(q));
+          if (!hit) return false;
+        }
+        return true;
+      });
     },
 
     renderHistoryTable() {
@@ -229,43 +491,189 @@
         const icon = th.querySelector('.sort-icon');
         if (icon) icon.textContent = sorted ? (this.historySortDirection === 'asc' ? '▲' : '▼') : '⇅';
       });
-      if (!this.completedWorkouts.length) {
-        tbody.innerHTML = `<tr><td colspan="12" class="empty-cell">No completed workouts in database.<br>Import FIT/TCX/CSV files above, ride a workout, or try <b>Explore a demo</b>.</td></tr>`;
-        this.updateHeroStats();
-        return;
+
+      const allRides = this.getSortedWorkouts();
+      this.setText('histCountRides', allRides.length);
+
+      // Hide repetitive Rider column when there is only one rider profile
+      const tbl = document.getElementById('historyTable');
+      if (tbl) {
+        tbl.classList.toggle('hide-rider', !this.profiles || this.profiles.length <= 1);
       }
-      tbody.innerHTML = this.getSortedWorkouts().map(r => {
-        const d = new Date(r.date);
-        const dateStr = isNaN(d) ? '--' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const dist = this.getRideDistanceKm(r);
-        const spd = this.getRideAvgSpeedKmh(r);
-        const np = r.np || r.avgWatts || 0;
-        const bal = Number(r.leftBal) > 0 && Number(r.rightBal) > 0 ? `${r.leftBal} / ${r.rightBal}` : '--';
-        const tss = pos(r.tss) ? r.tss : (np > 0 ? '0' : '--');
-        const ifv = pos(r.if) ? Number(r.if).toFixed(2) : (np > 0 ? '0.00' : '--');
-        const z = pos(r.if) ? VeloProgress.ifBand(parseFloat(r.if)) : null;
-        const hasSamples = VeloRideSummary.count(r) >= 5;
-        return `
+
+      const rides = this.getFilteredWorkouts(medalHist);
+      const hasFilter = !!(String(this.historyQuery || '').trim() || (this.historyFilter && this.historyFilter !== 'all') || (this.historyRange && this.historyRange !== 'all'));
+
+      // Summary strip for the filtered rides
+      let totSec = 0, totKm = 0, totTss = 0;
+      for (const r of rides) {
+        totSec += Number(r.duration) || 0;
+        totKm += this.getRideDistanceKm(r);
+        totTss += pos(r.tss) ? Number(r.tss) : 0;
+      }
+      this.setText('histStatSessions', rides.length.toLocaleString('en-US'));
+      this.setText('histStatDuration', fmtHoursMin(totSec));
+      this.setText('histStatDistance', `${Math.round(totKm).toLocaleString('en-US')} km`);
+      this.setText('histStatTss', Math.round(totTss).toLocaleString('en-US'));
+
+      const limit = Number.isFinite(this.historyLimit) ? this.historyLimit : rides.length;
+      const shown = rides.slice(0, limit);
+      const showingEl = document.getElementById('histShowingCount');
+      if (showingEl) {
+        showingEl.textContent = !rides.length ? ''
+          : shown.length < rides.length ? `Showing ${shown.length} of ${rides.length}`
+            : hasFilter ? `${rides.length} of ${allRides.length}` : `${rides.length} rides`;
+      }
+
+      if (!rides.length) {
+        tbody.innerHTML = allRides.length
+          ? `<tr><td colspan="9" class="empty-cell">No workouts match your filters.<br><button type="button" class="btn btn-sm" data-hist-clear="rides" style="margin-top:10px;">Clear filters</button></td></tr>`
+          : `<tr><td colspan="9" class="empty-cell">No cycling rides in history yet.<br><button type="button" class="btn btn-sm btn-primary" data-hist-goto="sync" style="margin-top:10px;">Open Import &amp; Sync</button></td></tr>`;
+      } else {
+        tbody.innerHTML = shown.map(r => {
+          const d = new Date(r.date);
+          const dateMain = isNaN(d) ? '--' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
+          const dateTime = isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const dist = this.getRideDistanceKm(r);
+          const spd = this.getRideAvgSpeedKmh(r);
+          const np = r.np || r.avgWatts || 0;
+          const bal = Number(r.leftBal) > 0 && Number(r.rightBal) > 0 ? `${r.leftBal}/${r.rightBal} L/R` : '';
+          const tss = pos(r.tss) ? r.tss : (np > 0 ? '0' : '--');
+          const ifv = pos(r.if) ? Number(r.if).toFixed(2) : (np > 0 ? '0.00' : '--');
+          const z = pos(r.if) ? VeloProgress.ifBand(parseFloat(r.if)) : null;
+          const hasSamples = VeloRideSummary.count(r) >= 5;
+          const medals = this.rideMedals && medalHist ? this.rideMedals(r, medalHist) : [];
+          const metaParts = [
+            VeloMetrics.isCycling(r) ? '' : `<span class="chip chip-xs act-chip act-${esc(r.activityType)}">${actOf(r).label}</span>`,
+            hasSamples ? '<span class="hist-meta-tag" title="Second-by-second 1 Hz telemetry">1 Hz</span>' : '',
+            medals.length && this.medalChips ? this.medalChips(medals.slice(0, 2), r.date, true) + (medals.length > 2 ? `<span class="hist-meta-tag">+${medals.length - 2} PR</span>` : '') : '',
+            this.stravaChip ? this.stravaChip(r) : ''
+          ].filter(Boolean);
+          const tssSub = [pos(r.kj) ? `${r.kj} kJ` : '', r.tssEstimated ? 'est.' : ''].filter(Boolean).join(' · ');
+          return `
           <tr data-id="${esc(r.id)}">
-            <td class="num nowrap">${dateStr}</td>
-            <td class="muted">${esc(r.profileName || 'Imported rider')}</td>
-            <td><div class="cell-title">${z ? `<i class="zone-dot" style="--zc:${z.color}" title="${z.label}"></i>` : ''}<b>${esc(r.title)}</b>${hasSamples ? '<span class="chip chip-ghost chip-xs">1 Hz</span>' : ''}${VeloMetrics.isCycling(r) ? '' : `<span class="chip chip-xs act-chip act-${esc(r.activityType)}">${actOf(r).label}</span>`}${r.tssEstimated ? `<span class="chip chip-ghost chip-xs" title="TSS estimated from ${esc(r.tssMethod)}">est.</span>` : ''}${this.medalChips && medalHist ? this.medalChips(this.rideMedals(r, medalHist), r.date, true) : ''}${this.stravaChip ? this.stravaChip(r) : ''}</div></td>
-            <td class="num">${this.fmtTime(r.duration)}</td>
-            <td class="num">${dist > 0 ? dist + ' km' : '--'}</td>
-            <td class="num">${spd > 0 ? spd + ' km/h' : '--'}</td>
-            <td class="num strong">${np > 0 ? np + ' W' : '--'}</td>
-            <td class="num">${bal}</td>
-            <td class="num strong">${tss}</td>
-            <td class="num">${ifv}</td>
-            <td class="num">${pos(r.kj) ? r.kj + ' kJ' : '--'}</td>
-            <td><div class="btn-row btn-row-tight nowrap">
-              <button type="button" class="btn btn-xs" data-act="fit" title="Export FIT">FIT</button>
-              <button type="button" class="btn btn-xs" data-act="tcx" title="Export TCX">TCX</button>
+            <td class="num nowrap"><div class="hist-date-main">${dateMain}</div>${dateTime ? `<div class="hist-sub-val">${dateTime}</div>` : ''}</td>
+            <td class="muted col-rider">${esc(r.profileName || 'Imported rider')}</td>
+            <td><div class="hist-title-line">${z ? `<i class="zone-dot" style="--zc:${z.color}" title="${z.label}"></i>` : ''}<b>${esc(r.title)}</b></div>${metaParts.length ? `<div class="hist-row-meta">${metaParts.join('')}</div>` : ''}</td>
+            <td class="num num-col">${this.fmtTime(r.duration)}</td>
+            <td class="num num-col"><div>${dist > 0 ? `${dist} km` : '--'}</div>${spd > 0 ? `<div class="hist-sub-val">${spd} km/h</div>` : ''}</td>
+            <td class="num num-col strong"><div>${np > 0 ? `${np} W` : '--'}</div>${bal ? `<div class="hist-sub-val">${bal}</div>` : ''}</td>
+            <td class="num num-col strong"><div>${tss}</div>${tssSub ? `<div class="hist-sub-val" title="${r.tssEstimated ? `TSS estimated from ${esc(r.tssMethod)}` : ''}">${tssSub}</div>` : ''}</td>
+            <td class="num num-col">${ifv}</td>
+            <td class="col-actions"><div class="hist-row-actions nowrap">
+              <button type="button" class="btn btn-xs btn-ghost" data-act="fit" title="Export FIT">FIT</button>
+              <button type="button" class="btn btn-xs btn-ghost" data-act="tcx" title="Export TCX">TCX</button>
               <button type="button" class="icon-btn icon-btn-danger btn-delete-workout" data-act="delete" title="Delete from history"><svg class="ic"><use href="#i-trash"/></svg></button>
             </div></td>
           </tr>`;
-      }).join('');
+        }).join('');
+      }
+
+      const pager = document.getElementById('histRidePager');
+      if (pager) {
+        const rem = rides.length - shown.length;
+        pager.hidden = rem <= 0;
+        if (rem > 0) {
+          pager.innerHTML = `<span class="dim num">Showing ${shown.length} of ${rides.length}</span><div class="btn-row btn-row-tight"><button type="button" class="btn btn-sm" data-pager="more">Show ${Math.min(100, rem)} more</button><button type="button" class="btn btn-sm btn-ghost" data-pager="all">Show all</button></div>`;
+        }
+      }
+
+      this.renderStrengthTable();
       this.updateHeroStats();
+    },
+
+    renderStrengthTable() {
+      const tbody = document.getElementById('strengthTableBody');
+      if (!tbody) return;
+      const curCol = this.strengthSortColumn || 'date';
+      const curDir = this.strengthSortDirection || 'desc';
+      document.querySelectorAll('.strength-table th.sortable-th').forEach(th => {
+        const sorted = th.dataset.sortStrength === curCol;
+        th.classList.toggle('sorted-th', sorted);
+        const icon = th.querySelector('.sort-icon');
+        if (icon) icon.textContent = sorted ? (curDir === 'asc' ? '▲' : '▼') : '⇅';
+      });
+      const allList = this.getSortedStrengthWorkouts();
+      const countEl = document.getElementById('strengthLogCount');
+      if (countEl) countEl.textContent = String(allList.length);
+
+      const q = String(this.strengthQuery || '').trim().toLowerCase();
+      const cutoff = this.historyRangeCutoff(this.strengthRange);
+      const list = allList.filter(r => {
+        if (cutoff > 0) {
+          const t = new Date(r.date || 0).getTime();
+          if (!Number.isFinite(t) || t < cutoff) return false;
+        }
+        if (q) {
+          const exHit = Array.isArray(r.exercises) && r.exercises.some(ex => String(typeof ex === 'string' ? ex : (ex && ex.title) || '').toLowerCase().includes(q));
+          const hit = exHit || [r.title, r.notes, r.source].some(v => v && String(v).toLowerCase().includes(q));
+          if (!hit) return false;
+        }
+        return true;
+      });
+
+      // Summary strip for strength
+      let totSec = 0, totVol = 0, totSets = 0;
+      for (const r of list) {
+        totSec += Number(r.duration) || 0;
+        totVol += (r.hevy && pos(r.hevy.volumeKg)) ? Number(r.hevy.volumeKg) : 0;
+        totSets += (r.hevy && pos(r.hevy.workingSetCount || r.hevy.setCount)) ? Number(r.hevy.workingSetCount || r.hevy.setCount) : 0;
+      }
+      this.setText('histStrSessions', list.length.toLocaleString('en-US'));
+      this.setText('histStrVolume', totVol > 0 ? `${Math.round(totVol).toLocaleString('en-US')} kg` : '0 kg');
+      this.setText('histStrSets', totSets.toLocaleString('en-US'));
+      this.setText('histStrDuration', fmtHoursMin(totSec));
+
+      const limit = Number.isFinite(this.strengthLimit) ? this.strengthLimit : list.length;
+      const shown = list.slice(0, limit);
+      const showEl = document.getElementById('histStrengthShowing');
+      if (showEl) {
+        showEl.textContent = !list.length ? ''
+          : shown.length < list.length ? `Showing ${shown.length} of ${list.length}`
+            : list.length !== allList.length ? `${list.length} of ${allList.length}` : `${list.length} sessions`;
+      }
+
+      if (!list.length) {
+        tbody.innerHTML = allList.length
+          ? `<tr><td colspan="8" class="empty-cell">No strength workouts match your filters.<br><button type="button" class="btn btn-sm" data-hist-clear="strength" style="margin-top:10px;">Clear filters</button></td></tr>`
+          : `<tr><td colspan="8" class="empty-cell">No strength workouts yet.<br><button type="button" class="btn btn-sm btn-primary" data-hist-goto="sync" style="margin-top:10px;">Open Import &amp; Sync</button></td></tr>`;
+      } else {
+        tbody.innerHTML = shown.map(r => {
+          const d = new Date(r.date);
+          const dateMain = isNaN(d) ? '--' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
+          const dateTime = isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const exCount = Array.isArray(r.exercises) ? r.exercises.length : 0;
+          const sets = r.hevy && pos(r.hevy.workingSetCount || r.hevy.setCount) ? (r.hevy.workingSetCount || r.hevy.setCount) : 0;
+          const vol = r.hevy && pos(r.hevy.volumeKg) ? `${Number(r.hevy.volumeKg).toLocaleString('en-US')} kg` : '--';
+          const hrMain = pos(r.avgHr) ? `${r.avgHr} bpm` : '--';
+          const hrSub = pos(r.avgHr) && pos(r.maxHr) ? `max ${r.maxHr}` : '';
+          const loadMain = pos(r.strengthTss) ? String(r.strengthTss) : '--';
+          const loadSub = pos(r.strengthTss) && r.strengthTssMethod ? esc(r.strengthTssMethod) : '';
+          const lifts = typeof VeloStravaSync !== 'undefined' ? VeloStravaSync.mainLifts(r).slice(0, 3).join(', ') : '';
+          const src = r.source ? `<span class="hist-meta-tag">${esc(r.source)}</span>` : '';
+          const heavy = r.heavyLegs ? '<span class="chip chip-xs act-heavy">heavy legs</span>' : '';
+          return `
+            <tr data-id="${esc(r.id)}">
+              <td class="num nowrap"><div class="hist-date-main">${dateMain}</div>${dateTime ? `<div class="hist-sub-val">${dateTime}</div>` : ''}</td>
+              <td><div class="hist-title-line"><b>${esc(r.title)}</b>${src}${heavy}</div>${lifts ? `<div class="strength-lifts-sub">${esc(lifts)}</div>` : ''}</td>
+              <td class="num num-col">${this.fmtTime(r.duration)}</td>
+              <td class="num num-col"><div>${sets > 0 ? sets : '--'}</div>${exCount > 0 ? `<div class="hist-sub-val">${exCount} ex</div>` : ''}</td>
+              <td class="num num-col strong">${vol}</td>
+              <td class="num num-col"><div>${hrMain}</div>${hrSub ? `<div class="hist-sub-val">${hrSub}</div>` : ''}</td>
+              <td class="num num-col strong"><div>${loadMain}</div>${loadSub ? `<div class="hist-sub-val">${loadSub}</div>` : ''}</td>
+              <td class="col-actions"><div class="hist-row-actions nowrap"><button type="button" class="icon-btn icon-btn-danger btn-delete-workout" data-act="delete" title="Delete from history"><svg class="ic"><use href="#i-trash"/></svg></button></div></td>
+            </tr>`;
+        }).join('');
+      }
+
+      const pager = document.getElementById('histStrengthPager');
+      if (pager) {
+        const rem = list.length - shown.length;
+        pager.hidden = rem <= 0;
+        if (rem > 0) {
+          pager.innerHTML = `<span class="dim num">Showing ${shown.length} of ${list.length}</span><div class="btn-row btn-row-tight"><button type="button" class="btn btn-sm" data-pager="more">Show ${Math.min(100, rem)} more</button><button type="button" class="btn btn-sm btn-ghost" data-pager="all">Show all</button></div>`;
+        }
+      }
     },
 
     async deleteCompletedRide(rideId) {
@@ -586,12 +994,14 @@
           ${cell('Calories', pos(r.totalCalories) ? `${r.totalCalories} kcal` : '--', 'amber')}
           ${cell('Relative effort', pos(r.sufferScore) ? r.sufferScore : '--', 'violet')}
           ${r.activityType === 'strength' ? cell('Strength load', pos(r.strengthTss) ? `${r.strengthTss}<small class="num"> ${esc(r.strengthTssMethod || '')}</small>` : '--', 'lime') : ''}
+          ${r.activityType === 'strength' && r.hevy && pos(r.hevy.workingSetCount || r.hevy.setCount) ? cell('Sets', `${r.hevy.workingSetCount || r.hevy.setCount}${r.hevy.setCount && r.hevy.workingSetCount && r.hevy.setCount !== r.hevy.workingSetCount ? `<small class="num"> / ${r.hevy.setCount} total</small>` : ''}`, 'cyan') : ''}
+          ${r.activityType === 'strength' && r.hevy && pos(r.hevy.volumeKg) ? cell('Volume', `${Number(r.hevy.volumeKg).toLocaleString('en-US')} kg`, 'amber') : ''}
           ${pos(r.distanceKm) ? cell('Distance', `${r.distanceKm} km`, 'cyan') : ''}
         </div>
         <div class="review-block">
           <div class="sub-title"><span>${r.activityType === 'strength' ? 'Exercises' : 'Notes'}</span><span class="hint">${r.heavyLegs ? 'Heavy leg day - counts like a hard day for the training block' : 'Not counted in cycling power, MMP or FTP analytics'}</span></div>
           ${lifts.length ? `<div class="btn-row btn-row-tight">${lifts.map(l => `<span class="chip chip-xs act-chip act-strength">${esc(l)}</span>`).join('')}</div>` : ''}
-          ${ex.length ? `<ol class="exercise-list">${ex.map(l => `<li>${esc(l)}</li>`).join('')}</ol>` : `<div class="dim">${r.description ? esc(r.description) : 'No exercise list on Strava for this session.'}</div>`}
+          ${ex.length ? `<ol class="exercise-list">${ex.map(l => `<li>${esc(l)}</li>`).join('')}</ol>` : `<div class="dim">${r.description ? esc(r.description) : 'No exercise list for this session.'}</div>`}
         </div>
         <div class="modal-actions">
           <div class="btn-row"><button type="button" class="btn btn-danger" data-act="delete"><svg class="ic"><use href="#i-trash"/></svg>Delete</button></div>

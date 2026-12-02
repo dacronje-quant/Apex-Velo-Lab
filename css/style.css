@@ -610,7 +610,13 @@ main { padding: 18px clamp(12px, 2vw, 28px) 48px; max-width: 1760px; margin: 0 a
 .data-table td { padding: 9px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.07); color: var(--text-2); vertical-align: middle; }
 .data-table tbody tr { transition: background .12s; }
 .data-table tbody tr:hover { background: rgba(148, 163, 184, 0.05); }
-.history-table tbody tr { cursor: pointer; }
+.history-table tbody tr, .strength-table tbody tr { cursor: pointer; }
+.strength-lifts-sub { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+.str-lift-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; margin-bottom: 12px; }
+.str-lift-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.str-lift-bar .input-field { width: auto; min-width: 220px; max-width: 100%; }
+.str-lift-head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.str-muscle-mix .mix-row { grid-template-columns: 118px minmax(0, 1fr) max-content; }
 .row-active td { background: rgba(124, 200, 255, 0.06); }
 .sortable-th { cursor: pointer; user-select: none; }
 .sortable-th:hover { color: var(--text-1); }
@@ -1114,7 +1120,7 @@ body.focus-mode #valInstantPower { font-size: clamp(120px, 14vw, 220px); }
 }
 
 /* Long tables scroll inside their card with a sticky header */
-.table-scroll:has(> .history-table), .table-scroll:has(> .ai-coach-table) { max-height: 70vh; overflow: auto; }
+.table-scroll:has(> .history-table), .table-scroll:has(> .strength-table), .table-scroll:has(> .ai-coach-table) { max-height: 70vh; overflow: auto; }
 
 /* Short laptop / tablet screens: keep the power hero above the fold */
 @media (max-height: 860px) and (min-width: 861px) {
@@ -1232,6 +1238,7 @@ body.focus-mode #valInstantPower { font-size: clamp(120px, 14vw, 220px); }
 
 /* ------------------------------------------------------------ Strava sync -- */
 .strava-sync-card { border-color: rgba(252, 76, 2, 0.28); }
+.hevy-sync-card { border-color: rgba(56, 189, 248, 0.28); }
 .strava-sync-title { display: inline-flex; align-items: center; gap: 8px; }
 .strava-glyph { width: 18px; height: 18px; fill: #fc4c02; stroke: none; }
 .strava-sync-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
@@ -2422,4 +2429,171 @@ a.btn, a.btn:hover { text-decoration: none; }
   .coach-enter, .coach-tray, .coach-flash { animation: none; }
   .coach-cta:hover { transform: none; }
   .coach-opt-caret { transition: none; }
+}
+
+/* --------------------------------------------------- History Studio overhaul */
+#view-history .hist-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 16px;
+  margin-bottom: 18px;
+}
+#view-history .hist-head .section-sub b { color: var(--text-1); }
+.hist-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* 3-tab Studio dock (mirrors Analytics dock) */
+#view-history .hist-dock {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin: 0 0 18px; padding: 5px;
+  border-radius: 999px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  background: rgba(10, 14, 30, 0.55); border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.hist-dock::-webkit-scrollbar { display: none; }
+.hist-mod {
+  position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 40px;
+  padding: 0 18px; border: 0; border-radius: 999px; background: transparent; color: var(--text-2);
+  font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  transition: color .2s, background .2s, box-shadow .2s;
+}
+.hist-mod:hover { color: var(--text-1); background: rgba(255, 255, 255, 0.045); }
+.hist-mod.active {
+  color: var(--text-1);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--zone-a) 30%, transparent), color-mix(in srgb, var(--zone-b) 16%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zone-a) 55%, transparent);
+}
+.hist-mod:focus-visible { outline-offset: -2px; }
+.hist-mod .ic { width: 15px; height: 15px; opacity: .75; }
+.hist-mod.active .ic { opacity: 1; color: var(--zone-b); }
+.hist-tab-count {
+  font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08); color: var(--text-2);
+}
+.hist-mod.active .hist-tab-count { background: rgba(255, 255, 255, 0.14); color: var(--text-1); }
+.hist-mod .sync-badge { position: static; margin-left: 2px; box-shadow: none; }
+
+.hist-panel { min-width: 0; }
+.hist-panel[hidden] { display: none !important; }
+
+/* Compact 4-stat summary strip */
+.hist-summary-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px;
+}
+.hist-stat {
+  display: flex; flex-direction: column; gap: 3px; padding: 13px 16px; border-radius: 20px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.085);
+}
+.hist-stat-lbl {
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.11em; text-transform: uppercase;
+  color: rgba(241, 244, 255, 0.56);
+}
+.hist-stat-val {
+  font-family: var(--font-display); font-size: clamp(20px, 2vw, 26px); font-weight: 500;
+  letter-spacing: -0.035em; line-height: 1.15; color: var(--text-1);
+}
+
+/* Log card & integrated toolbar */
+.hist-log-card { padding: 16px 18px; }
+.hist-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 14px;
+}
+.hist-search-wrap {
+  min-width: 0; flex: 1 1 200px; max-width: 340px; height: 36px; padding: 0 12px;
+}
+.hist-search-clear {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0;
+  border-radius: 50%; background: rgba(255, 255, 255, 0.08); color: var(--text-2); cursor: pointer;
+}
+.hist-search-clear:hover { background: rgba(255, 255, 255, 0.16); color: var(--text-1); }
+.hist-search-clear .ic { width: 12px; height: 12px; }
+.hist-search-clear[hidden] { display: none; }
+
+.hist-filter-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hist-pill {
+  height: 32px; padding: 0 13px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.09); background: rgba(255, 255, 255, 0.035);
+  color: var(--text-2); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.hist-pill:hover { color: var(--text-1); border-color: rgba(255, 255, 255, 0.2); }
+.hist-pill.active {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--zone-a) 22%, transparent);
+  border-color: color-mix(in srgb, var(--zone-a) 55%, transparent);
+}
+.hist-toolbar-end {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto;
+}
+.hist-range-select { height: 34px; width: auto; min-width: 0; padding: 0 28px 0 12px; font-size: 12.5px; }
+.hist-showing { font-size: 12px; white-space: nowrap; }
+
+/* Decluttered high-signal tables */
+#view-history .history-table.hide-rider .col-rider { display: none; }
+#view-history .history-table th, #view-history .strength-table th { padding: 10px 12px; }
+#view-history .history-table td, #view-history .strength-table td { padding: 11px 12px; }
+#view-history .num-col { text-align: right; }
+#view-history .col-actions { width: 1%; white-space: nowrap; text-align: right; }
+
+.hist-date-main { font-weight: 600; color: var(--text-1); line-height: 1.25; }
+.hist-sub-val { font-size: 11px; color: var(--text-3); line-height: 1.3; margin-top: 2px; font-weight: 400; }
+.hist-title-line {
+  display: flex; align-items: center; gap: 6px; min-width: 170px; line-height: 1.35;
+}
+.hist-title-line b { color: var(--text-1); font-weight: 600; }
+.hist-row-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 4px;
+}
+.hist-meta-tag {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 600; color: var(--text-3);
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08);
+}
+#view-history .history-table .chip-strava {
+  background: rgba(252, 76, 2, 0.08); border-color: rgba(252, 76, 2, 0.25); color: rgba(255, 168, 128, 0.9);
+}
+#view-history .history-table .chip-strava:hover {
+  background: rgba(252, 76, 2, 0.18); border-color: rgba(252, 76, 2, 0.5); color: #fff;
+}
+
+.hist-row-actions {
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px;
+  transition: opacity .15s var(--ease);
+}
+@media (hover: hover) {
+  .hist-row-actions { opacity: 0.36; }
+  .history-table tbody tr:hover .hist-row-actions,
+  .history-table tbody tr:focus-within .hist-row-actions,
+  .strength-table tbody tr:hover .hist-row-actions,
+  .strength-table tbody tr:focus-within .hist-row-actions { opacity: 1; }
+}
+
+.hist-table-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12.5px;
+}
+.hist-table-foot[hidden] { display: none; }
+
+/* Import & Sync panel */
+.hist-sync-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: var(--gap);
+}
+.hist-sync-grid > .card { margin-bottom: 0; display: flex; flex-direction: column; }
+.hist-sync-grid .strava-sync-strength { gap: 8px 16px; }
+.hist-import-head { margin-bottom: 12px !important; }
+.hist-card-h { font-family: var(--font-display); font-size: 17px; font-weight: 500; letter-spacing: -0.02em; margin: 0 0 4px; color: var(--text-1); }
+#hist-panel-sync .import-dropzone { padding: 18px 20px; }
+
+@media (max-width: 960px) {
+  .hist-sync-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .hist-summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .hist-toolbar-end { margin-left: 0; width: 100%; justify-content: space-between; }
+  .hist-search-wrap { max-width: none; flex-basis: 100%; }
+}
+@media (max-width: 560px) {
+  #view-history .hist-dock { display: flex; }
+  .hist-mod { flex: 1 1 auto; justify-content: center; padding: 0 12px; font-size: 13px; gap: 6px; }
+  .hist-mod .ic { display: none; }
+  .hist-log-card { padding: 14px; }
+  .hist-stat { padding: 11px 13px; border-radius: 16px; }
 }

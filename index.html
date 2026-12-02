@@ -732,6 +732,9 @@
         <button type="button" class="ana-mod" role="tab" id="anaTab-health" data-panel="health" aria-controls="ana-panel-health" aria-selected="false" tabindex="-1">
           <svg class="ic"><use href="#i-heart"/></svg><span class="ana-mod-name">Health</span>
         </button>
+        <button type="button" class="ana-mod" role="tab" id="anaTab-strength" data-panel="strength" aria-controls="ana-panel-strength" aria-selected="false" tabindex="-1">
+          <svg class="ic"><use href="#i-dumbbell"/></svg><span class="ana-mod-name">Strength</span>
+        </button>
       </nav>
 
       <div class="ana-stage" id="anaStage">
@@ -975,6 +978,12 @@
             <div class="chart-box" style="height:260px;"><canvas id="healthSleepCanvas"></canvas></div>
             <p class="footnote" id="anaCardHealthSleepNote">--</p>
           </div>
+          <div class="card hl-card" id="anaCardRawHealth" data-expandable hidden>
+            <div class="card-title"><span>Apple Health metrics<span class="plain">All raw metrics saved to SQLite from Health Auto Export - tap any tile to inspect its trend</span></span><span class="chip chip-ghost num" id="anaCardRawHealthChip">--</span></div>
+            <div class="tile-grid hl-tiles hl-raw-tiles" id="rawHealthTiles"></div>
+            <div class="chart-box" style="height:240px;"><canvas id="rawHealthCanvas"></canvas></div>
+            <p class="footnote" id="anaCardRawHealthNote">--</p>
+          </div>
           <details class="ana-more" id="anaMore-health" data-more="health">
             <summary><span class="ana-more-txt"><b>More detail</b><small>Sleep timeline, scores, stress, breathing, weight and a compare-two-measures explorer</small></span><svg class="ic"><use href="#i-right"/></svg></summary>
             <div class="ana-more-body">
@@ -1039,6 +1048,72 @@
             </div>
           </details>
         </div>
+
+        <!-- STRENGTH (Hevy lifting volume, e1RM progression, muscle balance & PRs: js/app-strength-ana.js) -->
+        <div class="ana-panel" id="ana-panel-strength" data-panel="strength" role="tabpanel" aria-labelledby="anaTab-strength" tabindex="-1" hidden>
+          <div class="ana-panel-head"><h3 class="ana-section" id="ana-strength">Strength</h3><p>Lifting volume, estimated 1RM progression, muscle balance and personal records from Hevy.</p></div>
+          <div class="card hl-empty" id="anaStrengthEmpty" hidden>
+            <div class="cp-empty"><svg class="ic ic-lg"><use href="#i-dumbbell"/></svg><div><b>No strength workouts yet</b><p>Add <code>HEVY_API_KEY</code> to <code>.env</code> and sync in <b>History &rarr; Sync from Hevy</b> to see lifting progression, estimated 1RMs and muscle balance.</p></div></div>
+          </div>
+          <div class="kpi-grid" id="strAnaKpis"></div>
+          <div class="card" id="anaCardStrWeekly" data-expandable>
+            <div class="card-title">
+              <span id="strWeeklyTitle">Weekly lifting volume (kg)</span>
+              <div class="segmented segmented-sm" id="strWeeklyPills" role="group" aria-label="Strength weekly metric">
+                <button type="button" class="preset-pill active" data-str-metric="volume" aria-pressed="true">Volume</button>
+                <button type="button" class="preset-pill" data-str-metric="sets" aria-pressed="false">Sets</button>
+                <button type="button" class="preset-pill" data-str-metric="load" aria-pressed="false">Load</button>
+                <button type="button" class="preset-pill" data-str-metric="sessions" aria-pressed="false">Sessions</button>
+              </div>
+            </div>
+            <div class="chart-box" style="height:260px;"><canvas id="strWeeklyCanvas" aria-label="Weekly strength training progression"></canvas></div>
+            <div class="week-rides" id="strWeekSessions"></div>
+            <p class="footnote">Bars show weekly totals and the white line shows the 4-week rolling average. Click any week bar to inspect its sessions.</p>
+          </div>
+          <div class="card" id="anaCardStrLift" data-expandable>
+            <div class="card-title">
+              <span>Exercise progression <span class="plain">Estimated 1RM (Epley), top weight and session volume</span></span>
+              <span class="chip chip-ghost num" id="strLiftChip">--</span>
+            </div>
+            <div class="str-lift-bar">
+              <div class="str-lift-pills" id="strLiftPills"></div>
+              <select id="strLiftSelect" class="input-field" aria-label="Select exercise"></select>
+            </div>
+            <div class="chart-box" style="height:270px;"><canvas id="strLiftCanvas" aria-label="Exercise e1RM, top weight and volume progression"></canvas></div>
+            <p class="footnote">Solid pink = Epley estimated 1RM (kg, sets &le; 15 reps); dashed amber = heaviest set; blue bars = session volume. Click any point to open the workout.</p>
+          </div>
+          <div class="ana-grid" id="strAnaSplitRow">
+            <div class="card ana-w-6" id="anaCardStrMuscle">
+              <div class="card-title">
+                <span>Muscle group split</span>
+                <div class="segmented segmented-sm" id="strMusclePills" role="group" aria-label="Muscle split measure">
+                  <button type="button" class="preset-pill active" data-str-muscle="sets" aria-pressed="true">Sets</button>
+                  <button type="button" class="preset-pill" data-str-muscle="volume" aria-pressed="false">Volume</button>
+                </div>
+              </div>
+              <div class="intensity-mix" id="strMuscleMix"></div>
+            </div>
+            <div class="card ana-w-6" id="anaCardStrRecords">
+              <div class="card-title"><span>Strength personal records<span class="plain">All-time bests - tap a lift to open the session</span></span><svg class="ic ana-title-ic"><use href="#i-trophy"/></svg></div>
+              <div class="records-list" id="strRecordsList"></div>
+            </div>
+          </div>
+          <details class="ana-more" id="anaMore-strength" data-more="strength">
+            <summary><span class="ana-more-txt"><b>Exercise leaderboard</b><small>Every exercise logged in this period with sets, total volume, best set and e1RM trend</small></span><svg class="ic"><use href="#i-right"/></svg></summary>
+            <div class="ana-more-body">
+              <div class="card">
+                <div class="table-scroll">
+                  <table class="data-table strength-table">
+                    <thead>
+                      <tr><th>Exercise</th><th>Muscle</th><th>Sessions</th><th>Sets</th><th>Volume</th><th>Best set</th><th>Best e1RM</th><th>Trend</th></tr>
+                    </thead>
+                    <tbody id="strExerciseTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
       </div>
 
       <!-- Expanded chart: a card is moved in here (top layer) and put back on close. -->
@@ -1050,143 +1125,279 @@
 
     <!-- ============================== HISTORY ============================== -->
     <section class="tab-view" id="view-history">
-      <div class="card import-card" id="importSyncCard">
-        <div class="section-head">
-          <div>
-            <span class="eyebrow eyebrow-lime">History</span>
-            <h2 class="section-title" id="hfArchiveTitle">Import &amp; sync</h2>
-            <p class="section-sub"><b class="num" id="hfTotalRides">0</b> rides in history &middot; <span id="hfArchiveSub">--</span></p>
-          </div>
+      <div class="section-head hist-head">
+        <div>
+          <span class="eyebrow eyebrow-lime">History</span>
+          <h2 class="section-title" id="hfArchiveTitle">Training log</h2>
+          <p class="section-sub"><b class="num" id="hfTotalRides">0</b> rides &middot; <span id="hfArchiveSub">--</span></p>
         </div>
-        <div class="import-rows">
-          <div class="import-dropzone" id="historyDropzone">
-            <svg class="ic ic-lg"><use href="#i-download"/></svg>
-            <h4>Ride files &middot; .fit .tcx .csv .json</h4>
-            <p>Drop files from Garmin, Wahoo, Strava, Apple Watch or HealthFit, or a backup (.json / .json.gz) to restore.</p>
-            <input type="file" id="fileInputTcx" accept=".fit,.tcx,.json,.gz,.csv" multiple hidden>
-            <button type="button" class="btn" id="btnChooseImportFiles"><svg class="ic"><use href="#i-download"/></svg>Choose files</button>
+        <div class="hist-head-actions btn-row btn-row-tight">
+          <details class="menu">
+            <summary class="btn btn-sm"><svg class="ic"><use href="#i-download"/></svg>Export</summary>
+            <div class="menu-pop menu-pop-right">
+              <button type="button" class="menu-item" id="btnExportFitActive">Current session &middot; FIT</button>
+              <button type="button" class="menu-item" id="btnExportTcxActive">Current session &middot; TCX</button>
+              <button type="button" class="menu-item" id="btnExportCsvRide">Current session &middot; CSV</button>
+              <button type="button" class="menu-item" id="btnExportJsonHistory">Full backup &middot; JSON</button>
+            </div>
+          </details>
+          <details class="menu">
+            <summary class="btn btn-sm btn-ghost" title="History actions">&middot;&middot;&middot;</summary>
+            <div class="menu-pop menu-pop-right">
+              <button type="button" class="menu-item" id="btnStravaCheckAll" title="Mark rides that already exist on your Strava account">Check rides on Strava</button>
+              <button type="button" class="menu-item" id="btnWipeAndSyncHealthFitFolder" title="Replace history with the folder contents">Replace history from HealthFit folder&hellip;</button>
+              <button type="button" class="menu-item menu-danger" id="btnClearAllWorkoutsTable">Clear all history&hellip;</button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <nav class="hist-dock" id="histSectionNav" role="tablist" aria-label="History sections">
+        <button type="button" class="hist-mod active" role="tab" id="histTab-rides" data-hist-panel="rides" aria-controls="hist-panel-rides" aria-selected="true">
+          <svg class="ic"><use href="#i-activity"/></svg><span>Rides</span><span class="hist-tab-count num" id="histCountRides">0</span>
+        </button>
+        <button type="button" class="hist-mod" role="tab" id="histTab-strength" data-hist-panel="strength" aria-controls="hist-panel-strength" aria-selected="false" tabindex="-1">
+          <svg class="ic"><use href="#i-dumbbell"/></svg><span>Strength</span><span class="hist-tab-count num" id="strengthLogCount">0</span>
+        </button>
+        <button type="button" class="hist-mod" role="tab" id="histTab-sync" data-hist-panel="sync" aria-controls="hist-panel-sync" aria-selected="false" tabindex="-1">
+          <svg class="ic"><use href="#i-refresh"/></svg><span>Import &amp; Sync</span>
+        </button>
+      </nav>
+
+      <!-- Panel 1: Rides -->
+      <div class="hist-panel" id="hist-panel-rides" data-hist-panel="rides" role="tabpanel" aria-labelledby="histTab-rides">
+        <div class="hist-summary-strip" aria-label="Filtered rides summary">
+          <div class="hist-stat"><span class="hist-stat-lbl">Sessions</span><span class="hist-stat-val num" id="histStatSessions">0</span></div>
+          <div class="hist-stat"><span class="hist-stat-lbl">Total time</span><span class="hist-stat-val num" id="histStatDuration">0h 00m</span></div>
+          <div class="hist-stat"><span class="hist-stat-lbl">Distance</span><span class="hist-stat-val num" id="histStatDistance">0 km</span></div>
+          <div class="hist-stat"><span class="hist-stat-lbl">Total TSS</span><span class="hist-stat-val num" id="histStatTss">0</span></div>
+        </div>
+
+        <div class="card hist-log-card">
+          <div class="hist-toolbar">
+            <div class="search-wrap hist-search-wrap">
+              <svg class="ic"><use href="#i-search"/></svg>
+              <input type="search" id="histSearchInput" class="search-input" placeholder="Search workouts..." aria-label="Search rides">
+              <button type="button" class="hist-search-clear" id="histSearchClear" aria-label="Clear search" hidden><svg class="ic"><use href="#i-x"/></svg></button>
+            </div>
+            <div class="hist-filter-pills" id="histFilterPills" role="group" aria-label="Filter rides">
+              <button type="button" class="hist-pill active" data-hist-filter="all" aria-pressed="true">All</button>
+              <button type="button" class="hist-pill" data-hist-filter="cycling" aria-pressed="false">Cycling</button>
+              <button type="button" class="hist-pill" data-hist-filter="power" aria-pressed="false">With power</button>
+              <button type="button" class="hist-pill" data-hist-filter="prs" aria-pressed="false">PRs</button>
+            </div>
+            <div class="hist-toolbar-end">
+              <select id="histRangeSelect" class="input-field hist-range-select" aria-label="Date range">
+                <option value="all" selected>All time</option>
+                <option value="30d">Last 30 days</option>
+                <option value="90d">Last 90 days</option>
+                <option value="ytd">This year</option>
+              </select>
+              <span class="hist-showing dim num" id="histShowingCount"></span>
+            </div>
           </div>
-          <div class="import-row bulk-import-row">
-            <div><h4>Import history</h4><p class="dim">Many files at once: .fit .tcx .gpx .csv (also .gz) and .zip archives, including a Garmin data export or Strava's &ldquo;Download your data&rdquo; zip. Duplicates are skipped.</p></div>
-            <div class="btn-row btn-row-tight">
-              <label class="field bulk-mode-field"><span class="sr-only">Activities to import</span>
-                <select id="bulkImportMode" class="input-field" title="Which activities to import, from the sport recorded in each file">
-                  <option value="cycling" selected>All cycling (incl. indoor/virtual)</option>
-                  <option value="outdoor">Outdoor cycling only</option>
-                  <option value="all">Everything</option>
+          <div class="table-scroll">
+            <table class="history-table data-table" id="historyTable">
+              <thead>
+                <tr>
+                  <th class="sortable-th sorted-th" data-sort="date">Date <span class="sort-icon" id="sortIcon-date">&#9660;</span></th>
+                  <th class="sortable-th col-rider" data-sort="profile">Rider <span class="sort-icon" id="sortIcon-profile">&#8645;</span></th>
+                  <th class="sortable-th" data-sort="title">Workout <span class="sort-icon" id="sortIcon-title">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort="duration">Duration <span class="sort-icon" id="sortIcon-duration">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort="distance">Distance <span class="sort-icon" id="sortIcon-distance">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort="np" data-term-short="np">NP <span class="sort-icon" id="sortIcon-np">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort="tss" data-term-short="tss">TSS <span class="sort-icon" id="sortIcon-tss">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort="if" data-term-short="if">IF <span class="sort-icon" id="sortIcon-if">&#8645;</span></th>
+                  <th class="col-actions"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="historyTableBody"></tbody>
+            </table>
+          </div>
+          <div class="hist-table-foot" id="histRidePager" hidden></div>
+        </div>
+      </div>
+
+      <!-- Panel 2: Strength -->
+      <div class="hist-panel" id="hist-panel-strength" data-hist-panel="strength" role="tabpanel" aria-labelledby="histTab-strength" hidden>
+        <div class="hist-summary-strip" aria-label="Filtered strength summary">
+          <div class="hist-stat"><span class="hist-stat-lbl">Sessions</span><span class="hist-stat-val num" id="histStrSessions">0</span></div>
+          <div class="hist-stat"><span class="hist-stat-lbl">Total volume</span><span class="hist-stat-val num" id="histStrVolume">0 kg</span></div>
+          <div class="hist-stat"><span class="hist-stat-lbl">Working sets</span><span class="hist-stat-val num" id="histStrSets">0</span></div>
+          <div class="hist-stat"><span class="hist-stat-lbl">Total time</span><span class="hist-stat-val num" id="histStrDuration">0h 00m</span></div>
+        </div>
+
+        <div class="card hist-log-card" id="strengthLogCard">
+          <div class="hist-toolbar">
+            <div class="search-wrap hist-search-wrap">
+              <svg class="ic"><use href="#i-search"/></svg>
+              <input type="search" id="histStrengthSearch" class="search-input" placeholder="Search workouts or exercises..." aria-label="Search strength workouts">
+              <button type="button" class="hist-search-clear" id="histStrengthSearchClear" aria-label="Clear strength search" hidden><svg class="ic"><use href="#i-x"/></svg></button>
+            </div>
+            <div class="hist-toolbar-end">
+              <select id="histStrengthRange" class="input-field hist-range-select" aria-label="Strength date range">
+                <option value="all" selected>All time</option>
+                <option value="30d">Last 30 days</option>
+                <option value="90d">Last 90 days</option>
+                <option value="ytd">This year</option>
+              </select>
+              <span class="hist-showing dim num" id="histStrengthShowing"></span>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="strength-table data-table">
+              <thead>
+                <tr>
+                  <th class="sortable-th sorted-th" data-sort-strength="date">Date <span class="sort-icon">&#9660;</span></th>
+                  <th class="sortable-th" data-sort-strength="title">Workout <span class="sort-icon">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort-strength="duration">Duration <span class="sort-icon">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort-strength="sets">Sets <span class="sort-icon">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort-strength="volume">Volume <span class="sort-icon">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort-strength="hr">Avg HR <span class="sort-icon">&#8645;</span></th>
+                  <th class="sortable-th num-col" data-sort-strength="load">Load <span class="sort-icon">&#8645;</span></th>
+                  <th class="col-actions"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="strengthTableBody"></tbody>
+            </table>
+          </div>
+          <div class="hist-table-foot" id="histStrengthPager" hidden></div>
+        </div>
+      </div>
+
+      <!-- Panel 3: Import & Sync -->
+      <div class="hist-panel" id="hist-panel-sync" data-hist-panel="sync" role="tabpanel" aria-labelledby="histTab-sync" hidden>
+        <div class="hist-sync-grid">
+          <div class="card strava-sync-card" id="stravaSyncCard">
+            <div class="card-title">
+              <span class="strava-sync-title"><svg class="ic strava-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 17.9 13.3 13.7h-3.1l5.2 10.3 5.2-10.3h-3.1M10.4 5.1l2.8 5.5h4.2L10.4 0 3.5 13.7h4.2"/></svg>Sync from Strava</span>
+              <span class="chip chip-ghost chip-xs" title="The sync only reads from Strava - it never uploads, edits or deletes anything there">read-only</span>
+            </div>
+            <p class="field-help">Imports Strava activities with a preview and restore point first. Recorded rides are only linked, never altered.</p>
+            <div class="strava-sync-row">
+              <label class="field"><span>Range</span>
+                <select id="stravaSyncRange" class="input-field">
+                  <option value="2">Last 2 weeks</option>
+                  <option value="4">Last 4 weeks</option>
+                  <option value="8" selected>Last 8 weeks</option>
+                  <option value="12">Last 12 weeks</option>
+                  <option value="26">Last 26 weeks</option>
+                  <option value="custom">Custom dates...</option>
                 </select>
               </label>
-              <input type="file" id="fileInputBulk" accept=".fit,.tcx,.gpx,.csv,.gz,.zip" multiple hidden>
-              <button type="button" class="btn btn-sm btn-primary" id="btnImportHistory"><svg class="ic"><use href="#i-download"/></svg>Import history</button>
-            </div>
-          </div>
-          <div class="bulk-import-panel" id="bulkImportPanel" role="status" aria-live="polite" hidden>
-            <div class="bulk-counts">
-              <div><b class="num" data-count="found">0</b><span>found</span></div>
-              <div><b class="num" data-count="imported">0</b><span>imported</span></div>
-              <div><b class="num" data-count="duplicates">0</b><span>duplicates</span></div>
-              <div><b class="num" data-count="skipped">0</b><span>skipped</span></div>
-              <div><b class="num" data-count="errors">0</b><span>errors</span></div>
-            </div>
-            <div class="bulk-foot">
-              <span class="bulk-status dim"></span>
-              <button type="button" class="btn btn-sm" id="btnBulkImportCancel">Cancel</button>
-              <button type="button" class="btn btn-sm btn-ghost" id="btnBulkImportClose" hidden>Close</button>
-            </div>
-          </div>
-          <div class="import-row">
-            <div><h4>HealthFit folder</h4><p class="dim">Reads the HealthFit export folder on this PC and adds new rides.</p></div>
-            <div class="btn-row btn-row-tight">
-              <button type="button" class="btn btn-sm btn-primary" id="btnConnectHealthFitFolder" title="Read a HealthFit folder with the File System Access API"><svg class="ic"><use href="#i-folder"/></svg>Connect folder</button>
-              <button type="button" class="btn btn-sm" id="btnSyncHealthFitHistory">Merge local archive</button>
-            </div>
-            <div id="folderSyncStatus" class="folder-sync-pill" hidden></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card strava-sync-card" id="stravaSyncCard">
-        <div class="card-title">
-          <span class="strava-sync-title"><svg class="ic strava-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 17.9 13.3 13.7h-3.1l5.2 10.3 5.2-10.3h-3.1M10.4 5.1l2.8 5.5h4.2L10.4 0 3.5 13.7h4.2"/></svg>Sync from Strava</span>
-          <span class="chip chip-ghost chip-xs" title="The sync only reads from Strava - it never uploads, edits or deletes anything there">read-only</span>
-        </div>
-        <p class="field-help">Imports your Strava activities for a date range into history and the calendar. Rides recorded in this app are never changed (only linked). You see a preview first; a restore point is saved before anything is applied.</p>
-        <div class="strava-sync-row">
-          <label class="field"><span>Range</span>
-            <select id="stravaSyncRange" class="input-field">
-              <option value="2">Last 2 weeks</option>
-              <option value="4">Last 4 weeks</option>
-              <option value="8" selected>Last 8 weeks</option>
-              <option value="12">Last 12 weeks</option>
-              <option value="26">Last 26 weeks</option>
-              <option value="custom">Custom dates...</option>
-            </select>
-          </label>
-          <div class="strava-sync-custom" id="stravaSyncCustom" hidden>
-            <label class="field"><span>From</span><input type="date" id="stravaSyncFrom" class="input-field"></label>
-            <label class="field"><span>To</span><input type="date" id="stravaSyncTo" class="input-field"></label>
-          </div>
-          <div class="btn-row">
-            <button type="button" class="btn btn-strava" id="btnStravaSync"><svg class="ic"><use href="#i-refresh"/></svg>Sync from Strava</button>
-            <button type="button" class="btn btn-sm btn-ghost" id="btnStravaUndo" disabled title="Restore history exactly as it was before the last sync">Undo last sync</button>
-          </div>
-        </div>
-        <div class="strava-sync-meta">
-          <span class="dim" id="stravaSyncRangeLabel"></span>
-          <span class="strava-sync-progress" id="stravaSyncProgress" aria-live="polite"></span>
-          <span class="dim" id="stravaSyncUndoInfo"></span>
-        </div>
-        <div class="strava-sync-strength">
-          <label class="toggle"><input type="checkbox" id="chkStrengthInFatigue" checked><span class="toggle-ui"></span><span>Count strength sessions in fatigue (ATL)</span></label>
-          <label class="toggle"><input type="checkbox" id="chkStrengthInFitness"><span class="toggle-ui"></span><span>Also count them in cycling fitness (CTL)</span></label>
-          <label class="toggle"><input type="checkbox" id="chkStravaAutoCheck" checked><span class="toggle-ui"></span><span>Check Strava for changes when the app opens</span></label>
-          <label class="toggle"><input type="checkbox" id="chkStravaAutoSync" checked><span class="toggle-ui"></span><span>Import new activities automatically (anything deleted on Strava or needing a decision still waits for you)</span></label>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>Ride log</span>
-          <div class="btn-row btn-row-tight">
-            <button type="button" class="btn btn-sm btn-strava-link" id="btnStravaCheckAll" title="Mark rides that already exist on your Strava account">Check Strava</button>
-            <details class="menu">
-              <summary class="btn btn-sm"><svg class="ic"><use href="#i-download"/></svg>Export</summary>
-              <div class="menu-pop">
-                <button type="button" class="menu-item" id="btnExportFitActive">Current session &middot; FIT</button>
-                <button type="button" class="menu-item" id="btnExportTcxActive">Current session &middot; TCX</button>
-                <button type="button" class="menu-item" id="btnExportCsvRide">Current session &middot; CSV</button>
-                <button type="button" class="menu-item" id="btnExportJsonHistory">Full backup &middot; JSON</button>
+              <div class="strava-sync-custom" id="stravaSyncCustom" hidden>
+                <label class="field"><span>From</span><input type="date" id="stravaSyncFrom" class="input-field"></label>
+                <label class="field"><span>To</span><input type="date" id="stravaSyncTo" class="input-field"></label>
               </div>
-            </details>
-            <details class="menu">
-              <summary class="btn btn-sm btn-ghost" title="Destructive actions">&middot;&middot;&middot;</summary>
-              <div class="menu-pop menu-pop-right">
-                <button type="button" class="menu-item" id="btnWipeAndSyncHealthFitFolder" title="Replace history with the folder contents">Replace history from HealthFit folder&hellip;</button>
-                <button type="button" class="menu-item menu-danger" id="btnClearAllWorkoutsTable">Clear all history&hellip;</button>
+              <div class="btn-row">
+                <button type="button" class="btn btn-strava" id="btnStravaSync"><svg class="ic"><use href="#i-refresh"/></svg>Sync from Strava</button>
+                <button type="button" class="btn btn-sm btn-ghost" id="btnStravaUndo" disabled title="Restore history exactly as it was before the last sync">Undo last sync</button>
               </div>
-            </details>
+            </div>
+            <div class="strava-sync-meta">
+              <span class="dim" id="stravaSyncRangeLabel"></span>
+              <span class="strava-sync-progress" id="stravaSyncProgress" aria-live="polite"></span>
+              <span class="dim" id="stravaSyncUndoInfo"></span>
+            </div>
+            <div class="strava-sync-strength">
+              <label class="toggle"><input type="checkbox" id="chkStrengthInFatigue" checked><span class="toggle-ui"></span><span>Count strength in fatigue (ATL)</span></label>
+              <label class="toggle"><input type="checkbox" id="chkStrengthInFitness"><span class="toggle-ui"></span><span>Also count in cycling fitness (CTL)</span></label>
+              <label class="toggle"><input type="checkbox" id="chkStravaAutoCheck" checked><span class="toggle-ui"></span><span>Check Strava on startup</span></label>
+              <label class="toggle"><input type="checkbox" id="chkStravaAutoSync" checked><span class="toggle-ui"></span><span>Auto-import new activities</span></label>
+            </div>
+          </div>
+
+          <div class="card hevy-sync-card" id="hevySyncCard">
+            <div class="card-title">
+              <span class="strava-sync-title"><svg class="ic"><use href="#i-dumbbell"/></svg>Sync from Hevy</span>
+              <div class="btn-row btn-row-tight">
+                <span class="chip chip-ghost chip-xs" id="hevyKeyChip">Checking...</span>
+                <span class="chip chip-ghost chip-xs" title="Read-only import of your Hevy strength workouts">read-only</span>
+              </div>
+            </div>
+            <p class="field-help">Imports strength exercises, sets, reps, weights and RPE via <code>HEVY_API_KEY</code> (<a href="https://hevy.com/settings?developer" target="_blank" rel="noopener">developer settings</a>). Replaces matching Strava strength duplicates.</p>
+            <div class="strava-sync-row">
+              <label class="field"><span>Range</span>
+                <select id="hevySyncRange" class="input-field">
+                  <option value="2">Last 2 weeks</option>
+                  <option value="4">Last 4 weeks</option>
+                  <option value="8" selected>Last 8 weeks</option>
+                  <option value="12">Last 12 weeks</option>
+                  <option value="26">Last 26 weeks</option>
+                  <option value="custom">Custom dates...</option>
+                </select>
+              </label>
+              <div class="strava-sync-custom" id="hevySyncCustom" hidden>
+                <label class="field"><span>From</span><input type="date" id="hevySyncFrom" class="input-field"></label>
+                <label class="field"><span>To</span><input type="date" id="hevySyncTo" class="input-field"></label>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary" id="btnHevySync"><svg class="ic"><use href="#i-refresh"/></svg>Sync from Hevy</button>
+              </div>
+            </div>
+            <div class="strava-sync-meta">
+              <span class="dim" id="hevySyncRangeLabel"></span>
+              <span class="strava-sync-progress" id="hevySyncProgress" aria-live="polite"></span>
+              <span class="dim" id="hevySyncStatus"></span>
+            </div>
+            <div class="strava-sync-strength">
+              <label class="toggle"><input type="checkbox" id="chkHevySkipStravaStrength" checked><span class="toggle-ui"></span><span>Skip Strava strength sessions (use Hevy instead)</span></label>
+            </div>
           </div>
         </div>
-        <div class="table-scroll">
-          <table class="history-table data-table">
-            <thead>
-              <tr>
-                <th class="sortable-th sorted-th" data-sort="date">Date <span class="sort-icon" id="sortIcon-date">&#9660;</span></th>
-                <th class="sortable-th" data-sort="profile">Rider <span class="sort-icon" id="sortIcon-profile">&#8645;</span></th>
-                <th class="sortable-th" data-sort="title">Workout <span class="sort-icon" id="sortIcon-title">&#8645;</span></th>
-                <th class="sortable-th" data-sort="duration">Duration <span class="sort-icon" id="sortIcon-duration">&#8645;</span></th>
-                <th class="sortable-th" data-sort="distance">Distance <span class="sort-icon" id="sortIcon-distance">&#8645;</span></th>
-                <th class="sortable-th" data-sort="speed">Avg Speed <span class="sort-icon" id="sortIcon-speed">&#8645;</span></th>
-                <th class="sortable-th" data-sort="np" data-term-short="np">NP <span class="sort-icon" id="sortIcon-np">&#8645;</span></th>
-                <th class="sortable-th" data-sort="balance" data-term-short="lr">L/R <span class="sort-icon" id="sortIcon-balance">&#8645;</span></th>
-                <th class="sortable-th" data-sort="tss" data-term-short="tss">TSS <span class="sort-icon" id="sortIcon-tss">&#8645;</span></th>
-                <th class="sortable-th" data-sort="if" data-term-short="if">IF <span class="sort-icon" id="sortIcon-if">&#8645;</span></th>
-                <th class="sortable-th" data-sort="kj" data-term-short="kj">Work <span class="sort-icon" id="sortIcon-kj">&#8645;</span></th>
-                <th>Export</th>
-              </tr>
-            </thead>
-            <tbody id="historyTableBody"></tbody>
-          </table>
+
+        <div class="card import-card" id="importSyncCard">
+          <div class="section-head hist-import-head">
+            <div>
+              <h3 class="hist-card-h">Files &amp; local archives</h3>
+              <p class="field-help">Drop ride files, import Garmin or Strava ZIP archives, or connect a local HealthFit folder.</p>
+            </div>
+          </div>
+          <div class="import-rows">
+            <div class="import-dropzone" id="historyDropzone">
+              <svg class="ic ic-lg"><use href="#i-download"/></svg>
+              <h4>Ride files &middot; .fit .tcx .csv .json</h4>
+              <p>Drop files from Garmin, Wahoo, Strava, Apple Watch or HealthFit, or a backup (.json / .json.gz) to restore.</p>
+              <input type="file" id="fileInputTcx" accept=".fit,.tcx,.json,.gz,.csv" multiple hidden>
+              <button type="button" class="btn" id="btnChooseImportFiles"><svg class="ic"><use href="#i-download"/></svg>Choose files</button>
+            </div>
+            <div class="import-row">
+              <div><h4>HealthFit folder</h4><p class="dim">Reads the HealthFit export folder on this PC and adds new rides.</p></div>
+              <div class="btn-row btn-row-tight">
+                <button type="button" class="btn btn-sm btn-primary" id="btnConnectHealthFitFolder" title="Read a HealthFit folder with the File System Access API"><svg class="ic"><use href="#i-folder"/></svg>Connect folder</button>
+                <button type="button" class="btn btn-sm" id="btnSyncHealthFitHistory">Merge local archive</button>
+              </div>
+              <div id="folderSyncStatus" class="folder-sync-pill" hidden></div>
+            </div>
+            <div class="import-row bulk-import-row">
+              <div><h4>Import history</h4><p class="dim">Many files at once: .fit .tcx .gpx .csv (also .gz) and .zip archives, including a Garmin or Strava export zip. Duplicates are skipped.</p></div>
+              <div class="btn-row btn-row-tight">
+                <label class="field bulk-mode-field"><span class="sr-only">Activities to import</span>
+                  <select id="bulkImportMode" class="input-field" title="Which activities to import, from the sport recorded in each file">
+                    <option value="cycling" selected>All cycling (incl. indoor/virtual)</option>
+                    <option value="outdoor">Outdoor cycling only</option>
+                    <option value="all">Everything</option>
+                  </select>
+                </label>
+                <input type="file" id="fileInputBulk" accept=".fit,.tcx,.gpx,.csv,.gz,.zip" multiple hidden>
+                <button type="button" class="btn btn-sm btn-primary" id="btnImportHistory"><svg class="ic"><use href="#i-download"/></svg>Import history</button>
+              </div>
+            </div>
+            <div class="bulk-import-panel" id="bulkImportPanel" role="status" aria-live="polite" hidden>
+              <div class="bulk-counts">
+                <div><b class="num" data-count="found">0</b><span>found</span></div>
+                <div><b class="num" data-count="imported">0</b><span>imported</span></div>
+                <div><b class="num" data-count="duplicates">0</b><span>duplicates</span></div>
+                <div><b class="num" data-count="skipped">0</b><span>skipped</span></div>
+                <div><b class="num" data-count="errors">0</b><span>errors</span></div>
+              </div>
+              <div class="bulk-foot">
+                <span class="bulk-status dim"></span>
+                <button type="button" class="btn btn-sm" id="btnBulkImportCancel">Cancel</button>
+                <button type="button" class="btn btn-sm btn-ghost" id="btnBulkImportClose" hidden>Close</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1251,6 +1462,7 @@
         <button type="button" class="cat-pill" data-sec="ai">AI engine</button>
         <button type="button" class="cat-pill" data-sec="health">Apple Health</button>
         <button type="button" class="cat-pill" data-sec="backups">Backups</button>
+        <button type="button" class="cat-pill" data-sec="sync">Sync</button>
         <button type="button" class="cat-pill" data-sec="phone">Phone view</button>
         <button type="button" class="cat-pill" data-sec="guide">Training guide</button>
       </nav>
@@ -1390,6 +1602,19 @@
           <input type="file" id="localBackupFile" accept=".json,.gz" hidden>
         </div>
         <div id="localBackupList" hidden></div>
+      </section>
+
+      <section class="settings-section" data-sec="sync" id="syncSettings">
+        <p class="field-help">Keep this server, your desktop browsers and the Android APK in sync over your private Tailscale network or home Wi-Fi.</p>
+        <div class="settings-kv" id="syncStatusBox"><span class="dim">Checking sync status...</span></div>
+        <div id="syncQrWrap" class="phone-qr-wrap"></div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="btnSyncCopyLink">Copy pairing link</button>
+          <button type="button" class="btn" id="btnSyncCopyUrl">Copy URL</button>
+          <button type="button" class="btn" id="btnSyncCopyToken">Copy token</button>
+          <button type="button" class="btn btn-ghost" id="btnSyncNewToken" title="Makes a new sync token - paired Android apps must re-pair">Rotate token</button>
+        </div>
+        <p class="field-help">Moving to an always-on Mac mini later? See <code>docs/MAC-MINI-SETUP.md</code>.</p>
       </section>
 
       <section class="settings-section" data-sec="phone">
@@ -1762,13 +1987,16 @@
   <script src="js/velo-clock.js"></script>
   <script src="js/velo-progress.js"></script>
   <script src="js/velo-dedupe.js"></script>
+  <script src="js/velo-sync.js"></script>
   <script src="vendor/fflate.min.js"></script>
   <script src="js/velo-bulk-import.js"></script>
   <script src="js/velo-import-jobs.js"></script>
   <script src="js/velo-strava-sync.js"></script>
+  <script src="js/velo-hevy-sync.js"></script>
   <script src="js/velo-health.js"></script>
   <script src="js/velo-wellness.js"></script>
   <script src="js/velo-trends.js"></script>
+  <script src="js/velo-strength-ana.js"></script>
   <script src="js/velo-power.js"></script>
   <script src="js/velo-ftp-history.js"></script>
   <script src="js/velo-ftp-model.js"></script>
@@ -1782,6 +2010,7 @@
   <script src="js/app-ask.js"></script>
   <script src="js/app-dashboard.js"></script>
   <script src="js/app-health-ana.js"></script>
+  <script src="js/app-strength-ana.js"></script>
   <script src="js/app-ana-studio.js"></script>
   <script src="js/app-ana-plus.js"></script>
   <script src="js/app-ftp-history.js"></script>
@@ -1793,6 +2022,7 @@
   <script src="js/app-block.js"></script>
   <script src="js/app-strava.js"></script>
   <script src="js/app-strava-sync.js"></script>
+  <script src="js/app-hevy-sync.js"></script>
   <script src="js/app-insight.js"></script>
   <script src="js/app-backup.js"></script>
   <script src="js/app-devices.js"></script>
@@ -1800,6 +2030,7 @@
   <script src="js/app-health.js"></script>
   <script src="vendor/qrcode.js"></script>
   <script src="js/app-settings.js"></script>
+  <script src="js/app-sync.js"></script>
   <script src="js/app-slipstream.js"></script>
 </body>
 </html>

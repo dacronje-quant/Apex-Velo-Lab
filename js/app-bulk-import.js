@@ -276,6 +276,9 @@
         const st = this._bulk || this._lastBulk;
         if (!st) return;
         const s = this.bulkSummary(st);
+        if (!panel.closest('.av-sheet') && this.showHistoryPanel) {
+          this.showHistoryPanel('sync', { focusTab: false });
+        }
         panel.hidden = false;
         panel.dataset.state = st.done ? (st.error ? 'failed' : st.cancelled ? 'cancelled' : 'done') : st.finishing ? 'saving' : st.cancelled ? 'cancelling' : 'running';
         for (const k of ['found', 'imported', 'duplicates', 'skipped', 'errors']) {
