@@ -250,19 +250,41 @@ function isTrustedTailscaleHost(host) {
   if (!tailscaleAllowed()) return false;
   return /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net$/.test(hostOnly) || isTailscaleIp(hostOnly);
 }
-/** Only pages served by this server (from this PC or another device on the same LAN) may call the API. */
-/**
- * The real client address (not a header a client can set) must be this PC or a private home
- * network address - so even on a cafe Wi-Fi nothing outside answers. IPv4-mapped IPv6 is unwrapped.
- */
-function isAllowedClient(req) {
-  let ip = String((req.socket && req.socket.remoteAddress) || '');
-  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
-  if (ip === '::1' || /^127\./.test(ip)) return true;
-  if (/^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) || /^(f[cd][0-9a-f]{2}|fe80):/i.test(ip)) return true;
+/** This PC, a private home network address or, when enabled, a Tailscale device. IPv4-mapped IPv6 is unwrapped. */
+function isHomeAddress(address) {
+  const ip = String(address || '').replace(/^::ffff:/i, '');
+  if (ip === '::1' || /^127\.\d{1,3}(\.\d{1,3}){2}$/.test(ip)) return true;
+  if (/^(10\.\d{1,3}|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2}$/.test(ip) || /^(f[cd][0-9a-f]{2}|fe80):/i.test(ip)) return true;
   return (tailscaleAllowed() || tailscaleHosts().length > 0) && isTailscaleIp(ip);
 }
 
+/**
+ * Behind a proxy on this PC (Tailscale Serve) every connection comes from 127.0.0.1. Tailscale marks
+ * visitors from the public internet (Funnel) and passes on where each visitor came from.
+ */
+function isPublicVisitor(req) {
+  if (req.headers['tailscale-funnel-request']) return true;
+  const via = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+  return via.some(a => !isHomeAddress(a.replace(/^\[(.*)\](:\d+)?$/, '$1').replace(/^(\d+(?:\.\d+){3}):\d+$/, '$1')));
+}
+
+let publicVisitorWarned = false;
+/**
+ * The real client address (not a header a client can set) must be this PC or a private home
+ * network address - so even on a cafe Wi-Fi nothing outside answers. The app has no login, so
+ * a visitor from the public internet is refused even when a proxy on this PC lets them in.
+ */
+function isAllowedClient(req) {
+  if (!isHomeAddress(req.socket && req.socket.remoteAddress)) return false;
+  if (!isPublicVisitor(req)) return true;
+  if (!publicVisitorWarned) {
+    publicVisitorWarned = true;
+    console.warn('Refused a visitor from the public internet. If you turned on Tailscale Funnel for this app, turn it off: use "tailscale serve", which only your own devices can reach.');
+  }
+  return false;
+}
+
+/** Only pages served by this server (from this PC or another device on the same LAN) may call the API. */
 function isLocalRequest(req) {
   const host = req.headers.host || '';
   const tsHost = isTrustedTailscaleHost(host);
@@ -1413,6 +1435,14 @@ function healthInboxFiles() {
   try { return fs.readdirSync(HEALTH_INBOX).filter(n => HEALTH_NAME_RE.test(n)).sort(); } catch (e) { return []; }
 }
 
+/** HTTPS addresses of this server on the Tailscale network: the one in use first, then the configured ones. */
+function tailscaleOrigins(req = null) {
+  const host = String((req && req.headers.host) || '').toLowerCase();
+  const out = host && isTrustedTailscaleHost(host) && !isTailscaleIp(host.replace(/:\d+$/, '')) ? [host] : [];
+  for (const h of tailscaleHosts()) if (!out.includes(h)) out.push(h);
+  return out.map(h => `https://${h}`);
+}
+
 function lanAddresses() {
   const out = [];
   try {
@@ -1427,18 +1457,12 @@ function healthStatus(req = null) {
   try { meta = JSON.parse(fs.readFileSync(HEALTH_META_FILE, 'utf8')) || {}; } catch (e) { /* none yet */ }
   const ips = lanAddresses();
   const pair = phoneToken();
-  const tsList = [];
-  const reqHost = req && String(req.headers.host || '');
-  if (reqHost && isTrustedTailscaleHost(reqHost)) tsList.push(`https://${reqHost}`);
-  for (const h of tailscaleHosts()) {
-    const u = `https://${h}`;
-    if (!tsList.includes(u)) tsList.push(u);
-  }
+  const origins = [...tailscaleOrigins(req), ...ips.map(ip => `http://${ip}:${PORT}`)];
   return {
     token: healthToken(),
     port: PORT,
-    urls: [...tsList.map(u => `${u}/api/health`), ...ips.map(ip => `http://${ip}:${PORT}/api/health`)],
-    phoneUrls: ips.map(ip => `http://${ip}:${PORT}/live.html#pair=${pair}`),
+    urls: origins.map(u => `${u}/api/health`),
+    phoneUrls: origins.map(u => `${u}/live.html#pair=${pair}`),
     inbox: healthInboxFiles().length,
     lastReceived: meta.lastReceived || null,
     lastBytes: meta.lastBytes || 0,
@@ -1674,9 +1698,7 @@ function tailscaleIps() {
 function syncServerUrls(req) {
   const urls = [];
   const add = (u) => { if (u && !urls.includes(u)) urls.push(u); };
-  const reqHost = req && String(req.headers.host || '');
-  if (reqHost && isTrustedTailscaleHost(reqHost)) add(`https://${reqHost}`);
-  for (const h of tailscaleHosts()) add(`https://${h}`);
+  tailscaleOrigins(req).forEach(add);
   for (const ip of tailscaleIps()) add(`http://${ip}:${PORT}`);
   for (const ip of lanAddresses()) add(`http://${ip}:${PORT}`);
   if (!urls.length) add(`http://localhost:${PORT}`);
@@ -1809,12 +1831,18 @@ async function handleSync(req, res, urlPath) {
     const serverWellness = store.listWellnessDays();
     const allTombs = [...serverManifest.tombstones, ...(Array.isArray(input.tombstones) ? input.tombstones : [])];
 
-    const mergedRides = VeloSync.mergeRides(serverRides, Array.isArray(input.rides) ? input.rides : [], allTombs, VeloDedupe, now);
+    // A ride without a usable ID or date is left out and reported; it must not stop the other rides from syncing.
+    const pushedRides = Array.isArray(input.rides) ? input.rides : [];
+    const goodRides = pushedRides.filter((w) => w && VeloSync.isValidRide(w.ride));
+    const skippedRides = pushedRides.length - goodRides.length;
+    if (skippedRides) console.warn(`[Sync] ${skippedRides} ride(s) from the phone have no valid ID or date and were skipped.`);
+    const mergedRides = VeloSync.mergeRides(serverRides, goodRides, allTombs, VeloDedupe, now);
     const mergedWellness = VeloSync.mergeWellnessRows(serverWellness, Array.isArray(input.wellness) ? input.wellness : [], mergedRides.tombstones);
     const mergedSettings = VeloSync.mergeSettings(serverSettings, input.settings && typeof input.settings === 'object' ? input.settings : {}, mergedWellness.tombstones);
     if (mergedWellness.rows.length) {
-      const rebuiltJson = JSON.stringify(VeloSync.buildHealthStore(mergedWellness.rows, {}, VeloHealth));
       const prevHealth = mergedSettings.settings.apex_health_v1;
+      const rebuiltJson = JSON.stringify(VeloSync.keepUnsourcedDays(
+        VeloSync.buildHealthStore(mergedWellness.rows, {}, VeloHealth), prevHealth?.value, mergedWellness.rows, mergedWellness.tombstones));
       const maxWellAt = mergedWellness.rows.reduce((m, r) => Math.max(m, Number(r.updatedAt) || 0), 0);
       mergedSettings.settings.apex_health_v1 = {
         value: rebuiltJson,
@@ -1854,6 +1882,7 @@ async function handleSync(req, res, urlPath) {
       revision: batch.revision,
       storeId: batch.storeId,
       serverTime: now,
+      ...(skippedRides ? { skippedRides } : {}),
       rides: store.ridesByIds(sendRideIds),
       settings: store.settingsWithMeta(),
       wellness: store.wellnessByKeys(sendWellnessKeys),
@@ -1961,6 +1990,8 @@ if (require.main === module) {
       if (lanIps.length) {
         console.log(`Phone view (same Wi-Fi as this PC): pair the phone from the app's Settings > Phone view (${lanIps.map(ip => `http://${ip}:${PORT}/live.html`).join(', ')}).`);
       }
+      const tsOrigins = tailscaleOrigins();
+      if (tsOrigins.length) console.log(`Tailscale (your own devices only): ${tsOrigins.join(', ')}. Use "tailscale serve", never "tailscale funnel".`);
     } catch { /* ignore - LAN IP display is best-effort */ }
     const keySrc = (fromEnv, name) => (fromEnv ? `the ${name} environment variable` : '.env');
     console.log(API_KEY ? `AI Coach - Claude: ready, key from ${keySrc(KEY_FROM_ENVIRONMENT, 'ANTHROPIC_API_KEY')}` : 'AI Coach - Claude: no ANTHROPIC_API_KEY in .env');

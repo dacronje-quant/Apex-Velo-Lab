@@ -108,7 +108,6 @@ body.av-shell[data-av-route="ride/live"] main { padding: 0; }
 .av-steps { display: flex; gap: 4px; flex: none; }
 .av-steps .btn { min-width: 44px; min-height: 44px; padding: 0 8px; justify-content: center; }
 .av-row-sub { padding-left: 40px; flex-wrap: wrap; }
-.av-row-sub .power-smoothing-pills { flex-wrap: wrap; }
 .av-row-sub .erg-response-control { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .av-row-sub select { min-height: 44px; width: 100%; }
 .av-confirm { display: flex; flex-direction: column; gap: 10px; }
@@ -127,7 +126,7 @@ body.av-shell[data-av-route="ride/live"] main { padding: 0; }
 
 /* --- Zen cockpit (PC view; not offered on the phone, kept sized in case a keyboard shortcut opens it) --- */
 .apex-native .zen-cockpit-overlay { z-index: 300; overflow-y: auto; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px)); }
-.apex-native .zen-cockpit-overlay :is(.btn, .segmented > button, .smooth-pill) { min-height: 44px; min-width: 44px; }
+.apex-native .zen-cockpit-overlay :is(.btn, .segmented > button) { min-height: 44px; min-width: 44px; }
 .apex-native .zen-top-strip, .apex-native .zen-top-right, .apex-native .zen-bottom-bar { flex-wrap: wrap; gap: 8px; }
 .apex-native .zen-cockpit-overlay .zen-mini-canvas-wrap { display: block; width: 100%; height: 44px; }
 

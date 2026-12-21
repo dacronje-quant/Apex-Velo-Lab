@@ -8,6 +8,8 @@ const VeloHealth = require('../js/velo-health.js');
 const { RideAnalyticsIndex } = require('./sqlite-analytics.cjs');
 const RawHealth = require('./raw-health.cjs');
 const MAX_BYTES = 200 * 1024 * 1024;
+/** How many saves change_log looks back; a tab older than that must reload before it can save. */
+const CHANGE_LOG_REVISIONS = 2000;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const sha256 = text => crypto.createHash('sha256').update(String(text)).digest('hex');
 function computeRideHash(ride) {
@@ -40,6 +42,12 @@ function validateSettings(settings) {
 function validateDbSettings(settings) {
   if (!Array.isArray(settings) || settings.some(s => !s || typeof s.key !== 'string' || !s.key.length || s.key.length > 250)) fail('Invalid restore points.');
 }
+/** A day of the health setting as the row the sync keeps for Apple Health. */
+function appleRow(day, rec) {
+  const summary = rec.summary ? { ...rec.summary } : (() => { const s = VeloHealth.summarizeDay(day, rec); delete s.day; return s; })();
+  if (!summary.hrvKind && summary.hrv !== null && summary.hrv !== undefined) summary.hrvKind = 'sdnn';
+  return { summary, src: 'apple' };
+}
 class LocalStore {
   constructor({ dir = dataDirectory(), legacyDir = null, mirrorDir = process.env.APEX_BACKUP_MIRROR_DIR || null, clock = () => new Date() } = {}) {
     this.dir = path.resolve(dir); this.legacyDir = legacyDir; this.clock = clock;
@@ -64,7 +72,9 @@ class LocalStore {
         CREATE TABLE IF NOT EXISTS db_settings (key TEXT PRIMARY KEY, json TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS sync_tombstones (kind TEXT NOT NULL, id TEXT NOT NULL, deleted_at INTEGER NOT NULL, PRIMARY KEY(kind, id));
-        CREATE TABLE IF NOT EXISTS wellness_days (day TEXT NOT NULL, source TEXT NOT NULL, json TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, source));`);
+        CREATE TABLE IF NOT EXISTS wellness_days (day TEXT NOT NULL, source TEXT NOT NULL, json TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, source));
+        CREATE TABLE IF NOT EXISTS change_log (revision INTEGER NOT NULL, tab TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS change_log_revision ON change_log(revision);`);
       for (const [table, col, def] of [
         ['rides', 'updated_at', 'INTEGER NOT NULL DEFAULT 0'],
         ['rides', 'content_hash', 'TEXT'],
@@ -97,15 +107,64 @@ class LocalStore {
   checkRevision(input) {
     if (!Number.isSafeInteger(input.revision) || input.revision !== this.revision) fail('Another tab changed the saved data. Reload this tab before saving again; its recovery copy is retained.', 409);
   }
-  mutate(input, fn) {
+  /** The items a save writes, as [kind, id]. Clearing counts as touching every ride there is. */
+  touchedBy(input) {
+    const items = [];
+    if (input.clear) for (const r of this.db.prepare('SELECT id FROM rides').all()) items.push(['ride', r.id]);
+    if (Array.isArray(input.put)) for (const r of input.put) if (r) items.push(['ride', String(r.id)]);
+    if (Array.isArray(input.del)) for (const id of input.del) items.push(['ride', String(id)]);
+    if (input.settings && typeof input.settings === 'object') for (const k of Object.keys(input.settings)) items.push(['setting', k]);
+    if (Array.isArray(input.dbPut)) for (const s of input.dbPut) if (s) items.push(['db', String(s.key)]);
+    if (Array.isArray(input.dbDelete)) for (const k of input.dbDelete) items.push(['db', String(k)]);
+    return items;
+  }
+  /**
+   * Whether a save from a tab that has not seen every later change may still go through.
+   *
+   * A tab sends `base` (the revision it last loaded in full) and `tab` (its own ID). Everything changed after
+   * `base` by someone else - a phone sync, another tab - is in change_log, so only a save of the *same* item is
+   * a conflict (409); a finished ride is saved even if a phone synced while it was being ridden. Settings the
+   * phone sync merges anyway are merged here too (`merge`). A save without base/tab, or one from before the log
+   * reaches back, needs the exact current revision, as before.
+   */
+  checkConcurrent(input, touched) {
+    const base = input.base, current = this.revision, clean = { behind: false, merge: new Set() };
+    const known = Number.isSafeInteger(base) && base >= 0 && base <= current && /^[a-zA-Z0-9_-]{8,100}$/.test(input.tab || '')
+      && this.db.prepare('SELECT COUNT(DISTINCT revision) AS n FROM change_log WHERE revision>?').get(base).n === current - base;
+    if (!known) { this.checkRevision(input); return clean; }
+    const others = new Set(this.db.prepare('SELECT DISTINCT kind, id FROM change_log WHERE revision>? AND tab<>?').all(base, input.tab).map(r => `${r.kind}|${r.id}`));
+    if (!others.size) return clean;
+    const conflict = () => fail('Another tab changed the saved data. Reload this tab before saving again; its recovery copy is retained.', 409);
+    if (others.has('*|*')) conflict();
+    // Clearing the history would also remove rides this tab has not shown yet.
+    if (input.clear && [...others].some(k => k.startsWith('ride|'))) conflict();
+    const merge = new Set();
+    for (const [kind, id] of touched) {
+      if (!others.has(`${kind}|${id}`)) continue;
+      if (kind === 'setting' && VeloSync.isSyncedSetting(id) && input.settings[id] !== null) merge.add(id); else conflict();
+    }
+    return { behind: true, merge };
+  }
+  logChange(revision, tab, items) {
+    const add = this.db.prepare('INSERT INTO change_log (revision, tab, kind, id) VALUES (?,?,?,?)');
+    // Every revision gets a row, so a gap in the log is recognisable.
+    for (const [kind, id] of items.length ? items : [['none', '']]) add.run(revision, tab, kind, id);
+    this.db.prepare('DELETE FROM change_log WHERE revision<=?').run(revision - CHANGE_LOG_REVISIONS);
+  }
+  mutate(input, fn, { everything = false } = {}) {
     if (!input || !/^[a-zA-Z0-9_-]{12,100}$/.test(input.operationId || '')) fail('Missing save operation ID.');
     const previous = this.db.prepare('SELECT result FROM operations WHERE id=?').get(input.operationId);
     if (previous) return JSON.parse(previous.result);
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.checkRevision(input); fn();
+      const touched = everything ? [['*', '*']] : this.touchedBy(input);
+      let concurrent = { behind: false, merge: new Set() };
+      if (everything) this.checkRevision(input); else concurrent = this.checkConcurrent(input, touched);
+      fn(concurrent);
       this.setMeta('revision', this.revision + 1);
-      const result = { ok: true, revision: this.revision, storeId: this.meta('storeId') };
+      this.logChange(this.revision, String(input.tab || ''), touched);
+      // `behind`: the tab still shows older data somewhere and should load the current state when it can.
+      const result = { ok: true, revision: this.revision, storeId: this.meta('storeId'), ...(concurrent.behind ? { behind: true } : {}) };
       this.db.prepare('INSERT INTO operations VALUES (?,?,?)').run(input.operationId, JSON.stringify(result), this.clock().getTime());
       this.db.exec('DELETE FROM operations WHERE rowid NOT IN (SELECT rowid FROM operations ORDER BY rowid DESC LIMIT 1000); COMMIT;');
       this.scheduleBackup(); return result;
@@ -134,20 +193,39 @@ class LocalStore {
           const at = rawHealth.updated_at || now;
           for (const [day, rec] of Object.entries(days)) {
             if (!DAY_RE.test(day) || !rec || typeof rec !== 'object') continue;
-            const summary = rec.summary ? rec.summary : (() => { const s = VeloHealth.summarizeDay(day, rec); delete s.day; return s; })();
-            if (!summary.hrvKind && summary.hrv !== null && summary.hrv !== undefined) summary.hrvKind = 'sdnn';
             this.db.prepare('INSERT OR IGNORE INTO wellness_days (day, source, json, updated_at) VALUES (?,?,?,?)')
-              .run(day, 'apple', JSON.stringify({ summary, src: 'apple' }), at);
+              .run(day, 'apple', JSON.stringify(appleRow(day, rec)), at);
           }
         } catch { /* ignore unreadable legacy health blob */ }
       }
       this.db.exec('COMMIT');
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
+  putTombstones(list) {
+    for (const t of list) this.db.prepare('INSERT INTO sync_tombstones (kind, id, deleted_at) VALUES (?,?,?) ON CONFLICT(kind, id) DO UPDATE SET deleted_at=MAX(deleted_at, excluded.deleted_at)').run(t.kind, t.id, t.deletedAt);
+  }
+  hasTombstone(kind, id) { return !!this.db.prepare('SELECT 1 FROM sync_tombstones WHERE kind=? AND id=?').get(kind, id); }
+  /**
+   * Settings of a tab that has not seen a sync: the values it saves are merged into the current ones exactly as
+   * the sync itself would. `removed` lists what the tab deleted from a list, which a merge could not tell apart
+   * from something it has not seen.
+   */
+  mergeStaleSettings(settings, keys, removed, ts) {
+    const out = { ...settings };
+    for (const k of keys) {
+      const gone = Array.isArray(removed?.[k]) ? removed[k].filter(id => typeof id === 'string' && id.length <= 500) : [];
+      this.putTombstones(VeloSync.listTombstones(k, JSON.stringify(gone.map(id => ({ id }))), '[]', ts));
+      const now = this.settingsWithMeta([k]);
+      const { settings: merged } = VeloSync.mergeSettings(now, { [k]: { value: settings[k], updatedAt: Math.max(ts, (now[k]?.updatedAt || 0) + 1) } }, this.syncTombstones());
+      if (merged[k]) out[k] = merged[k].value;
+    }
+    return out;
+  }
   applySettings(settings, { now } = {}) {
     validateSettings(settings);
     const ts = Number.isFinite(now) ? now : this.clock().getTime();
     for (const [k, v] of Object.entries(settings)) {
+      if (v !== null && VeloSync.LIST_SETTINGS.includes(k)) this.putTombstones(VeloSync.listTombstones(k, this.db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value, v, ts, (kind, id) => this.hasTombstone(kind, id)));
       if (v === null) {
         this.db.prepare('DELETE FROM settings WHERE key=?').run(k);
         if (VeloSync.isSyncedSetting(k)) this.db.prepare('INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) VALUES (?,?,?)').run('setting', k, ts);
@@ -160,11 +238,13 @@ class LocalStore {
     }
     if (own(settings, 'apex_health_v1')) this.analytics.syncWellness();
   }
-  applyRides(put, del = [], { exact = false, replace = false, now } = {}) {
+  /** `replace` removes every ride first; with `clear` that is a deletion the user asked for, which syncs like one. */
+  applyRides(put, del = [], { exact = false, replace = false, clear = false, now } = {}) {
     validateRides(put);
     if (!Array.isArray(del) || del.some(id => !['number', 'string'].includes(typeof id))) fail('Invalid deleted IDs.');
     const ts = Number.isFinite(now) ? now : this.clock().getTime();
-    if (replace) { this.db.exec('DELETE FROM rides'); this.analytics.clearRides(); }
+    if (clear) this.db.prepare("INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) SELECT 'ride', id, ? FROM rides").run(ts);
+    if (replace || clear) { this.db.exec('DELETE FROM rides'); this.analytics.clearRides(); }
     for (const id of del) {
       this.db.prepare('DELETE FROM rides WHERE id=?').run(String(id));
       this.db.prepare('INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) VALUES (?,?,?)').run('ride', String(id), ts);
@@ -182,6 +262,23 @@ class LocalStore {
       this.db.prepare('DELETE FROM sync_tombstones WHERE kind=? AND id=?').run('ride', String(ride.id));
       this.analytics.indexRide(value, hash);
     }
+  }
+  /** After a restore: the Apple Health days of the backup, as rows too, or the next phone sync would rebuild without them. */
+  restoreAppleDays() {
+    let days = {};
+    try { days = JSON.parse(this.db.prepare("SELECT value FROM settings WHERE key='apex_health_v1'").get()?.value || '{}')?.days || {}; } catch { /* unreadable health data has no days */ }
+    const ts = this.clock().getTime();
+    for (const [day, rec] of Object.entries(days)) {
+      if (!DAY_RE.test(day) || !rec || typeof rec !== 'object' || !VeloSync.isAppleDay(rec)) continue;
+      const row = appleRow(day, rec);
+      if (['rhr', 'hrv', 'sleepH'].every(k => row.summary[k] === null || row.summary[k] === undefined)) continue;
+      const text = JSON.stringify(row);
+      if (this.db.prepare("SELECT json FROM wellness_days WHERE day=? AND source='apple'").get(day)?.json !== text) {
+        this.db.prepare("INSERT OR REPLACE INTO wellness_days (day, source, json, updated_at) VALUES (?,'apple',?,?)").run(day, text, ts);
+      }
+      this.db.prepare("DELETE FROM sync_tombstones WHERE kind='wellness' AND id=?").run(`apple:${day}`);
+    }
+    this.analytics.syncWellness();
   }
   putWellnessDays(source, days, { now } = {}) {
     if (typeof source !== 'string' || !source.length || source.length > 100) fail('Invalid wellness source.');
@@ -214,6 +311,10 @@ class LocalStore {
     return this.db.prepare(`SELECT day, source, json, updated_at FROM wellness_days${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY day, source`)
       .all(...params).map(r => ({ day: r.day, source: r.source, data: JSON.parse(r.json), updatedAt: r.updated_at || 0 }));
   }
+  syncTombstones() {
+    return this.db.prepare('SELECT kind, id, deleted_at FROM sync_tombstones ORDER BY kind, id').all()
+      .map(r => ({ kind: r.kind, id: r.id, deletedAt: r.deleted_at || 0 }));
+  }
   syncManifest() {
     const rides = this.db.prepare('SELECT id, updated_at, content_hash FROM rides ORDER BY position, id').all()
       .map(r => ({ id: r.id, updatedAt: r.updated_at || 0, contentHash: r.content_hash || '' }));
@@ -223,8 +324,7 @@ class LocalStore {
     }
     const wellness = this.db.prepare('SELECT day, source, json, updated_at FROM wellness_days ORDER BY day, source').all()
       .map(r => ({ day: r.day, source: r.source, updatedAt: r.updated_at || 0, hash: sha256(r.json) }));
-    const tombstones = this.db.prepare('SELECT kind, id, deleted_at FROM sync_tombstones ORDER BY kind, id').all()
-      .map(r => ({ kind: r.kind, id: r.id, deletedAt: r.deleted_at || 0 }));
+    const tombstones = this.syncTombstones();
     return { storeId: this.meta('storeId'), revision: this.revision, rides, settings, wellness, tombstones };
   }
   ridesByIds(ids = []) {
@@ -257,11 +357,13 @@ class LocalStore {
   applySyncBatch({ putRides = [], delRideIds = [], putSettings = {}, delSettingKeys = [], putWellness = [], tombstones = [], now } = {}) {
     const ts = Number.isFinite(now) ? now : this.clock().getTime();
     let changed = false;
+    const touched = [];
+    const mark = (kind, id) => { changed = true; touched.push([kind, String(id)]); };
     this.db.exec('BEGIN IMMEDIATE');
     try {
       for (const id of delRideIds) {
         const res = this.db.prepare('DELETE FROM rides WHERE id=?').run(String(id));
-        if (res.changes > 0) changed = true;
+        if (res.changes > 0) mark('ride', id);
         this.analytics.deleteRide(String(id));
       }
       let position = Number(this.db.prepare('SELECT COALESCE(MAX(position),-1) AS n FROM rides').get().n) + 1;
@@ -276,7 +378,7 @@ class LocalStore {
         const hash = computeRideHash(value);
         const at = Number(wrap.updatedAt) || ts;
         if (!previous || previous.content_hash !== hash || at > (previous.updated_at || 0)) {
-          if (!previous || previous.content_hash !== hash) changed = true;
+          if (!previous || previous.content_hash !== hash) mark('ride', id);
           this.db.prepare('INSERT OR REPLACE INTO rides (id, json, position, updated_at, content_hash) VALUES (?,?,?,?,?)')
             .run(id, JSON.stringify(value), previous?.position ?? position++, Math.max(at, previous?.updated_at || 0), hash);
           this.analytics.indexRide(value, hash);
@@ -286,14 +388,14 @@ class LocalStore {
       for (const k of delSettingKeys) {
         if (!VeloSync.isSyncedSetting(k)) continue;
         const res = this.db.prepare('DELETE FROM settings WHERE key=?').run(k);
-        if (res.changes > 0) changed = true;
+        if (res.changes > 0) mark('setting', k);
       }
       for (const [k, entry] of Object.entries(putSettings)) {
         if (!VeloSync.isSyncedSetting(k) || !entry || entry.value === null || entry.value === undefined) continue;
         const val = String(entry.value), at = Number(entry.updatedAt) || ts;
         const prev = this.db.prepare('SELECT value, updated_at FROM settings WHERE key=?').get(k);
         if (!prev || prev.value !== val || at > (prev.updated_at || 0)) {
-          if (!prev || prev.value !== val) changed = true;
+          if (!prev || prev.value !== val) mark('setting', k);
           this.db.prepare('INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?,?,?)').run(k, val, Math.max(at, prev?.updated_at || 0));
         }
         this.db.prepare('DELETE FROM sync_tombstones WHERE kind=? AND id=?').run('setting', k);
@@ -328,7 +430,7 @@ class LocalStore {
         this.setMeta('initialized', 1);
         changed = true;
       }
-      if (changed) this.setMeta('revision', this.revision + 1);
+      if (changed) { this.setMeta('revision', this.revision + 1); this.logChange(this.revision, '', touched); }
       this.analytics.syncWellness();
       this.db.exec('COMMIT');
       if (changed) this.scheduleBackup();
@@ -356,17 +458,20 @@ class LocalStore {
       if (JSON.stringify(actual) !== JSON.stringify(input.rides) || Object.keys(savedSettings).length !== wantedSettings.length
         || wantedSettings.some(([k,v]) => savedSettings[k] !== v) || restorePoints.size !== (input.dbSettings || []).length
         || (input.dbSettings || []).some(s => restorePoints.get(s.key) !== JSON.stringify(s))) fail('Migration verification failed.', 500);
-    });
+    }, { everything: true });
   }
   update(input) {
     if (!this.initialized) fail('Finish migration before saving.', 409);
-    return this.mutate(input, () => {
-      if (input.put !== undefined || input.del !== undefined || input.clear) this.applyRides(input.put || [], input.del || [], { exact: !!input.exact, replace: !!input.clear });
+    return this.mutate(input, ({ merge }) => {
+      if (input.put !== undefined || input.del !== undefined || input.clear) this.applyRides(input.put || [], input.del || [], { exact: !!input.exact, clear: !!input.clear });
       if (input.order) {
         if (!Array.isArray(input.order) || input.order.some(id => !['number','string'].includes(typeof id))) fail('Invalid ride order.');
         input.order.forEach((id, position) => this.db.prepare('UPDATE rides SET position=? WHERE id=?').run(position, String(id)));
       }
-      if (input.settings) this.applySettings(input.settings);
+      if (input.settings) {
+        validateSettings(input.settings);
+        this.applySettings(merge.size ? this.mergeStaleSettings(input.settings, merge, input.removed, this.clock().getTime()) : input.settings);
+      }
       if (input.dbPut) {
         validateDbSettings(input.dbPut);
         for (const s of input.dbPut) this.db.prepare('INSERT OR REPLACE INTO db_settings VALUES (?,?)').run(s.key, JSON.stringify(s));
@@ -490,8 +595,9 @@ class LocalStore {
       }
       this.db.exec('DELETE FROM db_settings');
       for (const s of payload.dbSettings || []) this.db.prepare('INSERT INTO db_settings VALUES (?,?)').run(s.key, JSON.stringify(s));
+      this.restoreAppleDays();
       this.setMeta('initialized', 1);
-    });
+    }, { everything: true });
   }
   pruneBackups() {
     const files = this.backupFiles(), keep = new Set(files.slice(0, 14)), days = new Set(), weeks = new Set(), months = new Set();

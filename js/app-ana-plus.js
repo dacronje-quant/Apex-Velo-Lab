@@ -106,7 +106,7 @@
       });
       // Date pill at the top of the line.
       const label = shortDay(sync.day);
-      c.font = "600 10.5px 'Figtree', system-ui, sans-serif";
+      c.font = "600 11px 'Figtree', system-ui, sans-serif";
       const w = c.measureText(label).width + 12;
       const lx = Math.max(a.left, Math.min(a.right - w, px - w / 2));
       c.fillStyle = 'rgba(12,16,34,0.92)'; c.strokeStyle = 'rgba(255,255,255,0.16)'; c.lineWidth = 1;

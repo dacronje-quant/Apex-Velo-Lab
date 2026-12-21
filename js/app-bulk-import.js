@@ -165,12 +165,7 @@
         let at = this.completedWorkouts.indexOf(old);
         if (at < 0) at = this.completedWorkouts.findIndex(r => r.id === old.id);
         if (at < 0) continue;
-        // The better copy replaces the stored one under the stored id; its names and Strava link are kept.
-        const keep = { id: old.id, title: old.title || ride.title, description: old.description || ride.description,
-          strava: old.strava, stravaActivityId: old.stravaActivityId || ride.stravaActivityId, replacedFrom: old.source,
-          origin: old.origin === 'strava' || ride.origin === 'strava' ? 'strava' : (old.origin || ride.origin) };
-        Object.keys(keep).forEach(k => keep[k] === undefined && delete keep[k]);
-        const merged = { ...ride, ...keep };
+        const merged = VeloDedupe.mergeBetterCopy(old, ride);
         this.completedWorkouts[at] = merged;
         st.index.remove(ride); st.index.add(merged);
         kept.push(merged);

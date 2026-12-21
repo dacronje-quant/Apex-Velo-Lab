@@ -247,13 +247,13 @@ html.ana-zoom-lock { overflow: hidden; }
 .hl-legend[hidden] { display: none; }
 .hl-sleepmix { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 2px 0 12px; }
 .hl-sleepmix > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); min-width: 0; }
-.hl-sleepmix span { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.hl-sleepmix span { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .hl-sleepmix b { font-size: 16px; color: var(--text-1); }
 .hl-sleepmix small { font-size: 11px; font-weight: 500; color: var(--text-3); }
 .hl-load { overflow-x: auto; }
 .hl-load-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .hl-load-table th, .hl-load-table td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
-.hl-load-table thead th { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.hl-load-table thead th { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .hl-load-table tbody th, .hl-load-table tfoot th { font-weight: 600; color: var(--text-1); }
 .hl-load-table td { color: var(--text-1); }
 .hl-load-table .num { text-align: right; }
@@ -296,7 +296,7 @@ html.ana-zoom-lock { overflow: hidden; }
 .ring-arc { fill: none; stroke-width: 9; stroke-linecap: round; transition: stroke-dasharray .9s var(--ease, ease); }
 .ring-green { stroke: var(--lime); } .ring-amber { stroke: var(--amber); } .ring-red { stroke: var(--rose); }
 .ring-num { fill: var(--text-1); font: 700 26px/1 'Figtree', system-ui, sans-serif; text-anchor: middle; }
-.ring-word { fill: var(--text-2); font: 600 9.5px/1 'Figtree', system-ui, sans-serif; text-anchor: middle; letter-spacing: .06em; text-transform: uppercase; }
+.ring-word { fill: var(--text-2); font: 600 11px/1 'Figtree', system-ui, sans-serif; text-anchor: middle; letter-spacing: .06em; text-transform: uppercase; }
 .ring-empty { display: grid; place-items: center; width: 120px; height: 120px; border-radius: 50%; border: 9px solid rgba(255,255,255,0.06); color: var(--text-3); }
 .ready-parts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .ready-part-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); }
@@ -326,7 +326,7 @@ html.ana-zoom-lock { overflow: hidden; }
 /* training year heatmap */
 .yh-wrap { overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
 .yh-months, .yh-grid { display: grid; grid-auto-flow: column; grid-auto-columns: 13px; gap: 3px; width: max-content; }
-.yh-months { grid-template-rows: auto; height: 16px; font-size: 10.5px; color: var(--text-3); }
+.yh-months { grid-template-rows: auto; height: 16px; font-size: 11px; color: var(--text-3); }
 .yh-months span { white-space: nowrap; }
 .yh-grid { grid-template-rows: repeat(7, 13px); }
 .yc { position: relative; display: block; width: 13px; height: 13px; border-radius: 3px; cursor: pointer; }
@@ -349,15 +349,15 @@ html.ana-zoom-lock { overflow: hidden; }
 .hypno-head { font-size: 12.5px; color: var(--text-2); margin-bottom: 6px; }
 .hypno-head b { color: var(--text-1); }
 .hypno { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; margin-bottom: 16px; }
-.hypno-rows { display: grid; grid-template-rows: repeat(4, 1fr); height: 120px; font-size: 10.5px; color: var(--text-3); align-items: center; }
+.hypno-rows { display: grid; grid-template-rows: repeat(4, 1fr); height: 120px; font-size: 11px; color: var(--text-3); align-items: center; }
 .hypno-plot { position: relative; height: 120px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 18px; }
 .hypno-plot > i { position: absolute; height: 25%; border-radius: 3px; box-shadow: inset 0 0 0 1px #0b1020; }
-.hypno-ticks span { position: absolute; bottom: -17px; transform: translateX(-50%); font-size: 10px; color: var(--text-3); }
+.hypno-ticks span { position: absolute; bottom: -17px; transform: translateX(-50%); font-size: 11px; color: var(--text-3); }
 .st-deep { background: var(--violet); } .st-core { background: var(--cyan); } .st-rem { background: var(--amber); } .st-awake { background: #7a85a3; }
 .st-none { background: color-mix(in srgb, var(--violet) 45%, transparent); }
 .lg.st-deep, .lg.st-core, .lg.st-rem, .lg.st-awake { height: 8px; width: 10px; }
 .sleep-bars { display: flex; flex-direction: column; gap: 4px; position: relative; }
-.sb-axis { position: relative; height: 16px; margin: 0 52px 0 58px; font-size: 10px; color: var(--text-3); }
+.sb-axis { position: relative; height: 16px; margin: 0 52px 0 58px; font-size: 11px; color: var(--text-3); }
 .sb-axis span { position: absolute; transform: translateX(-50%); }
 .sb-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) 46px; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
 .sb-row:hover { background: rgba(255,255,255,0.03); }
@@ -391,7 +391,7 @@ html.ana-zoom-lock { overflow: hidden; }
 .day-note { margin: 0; font-size: 13px; color: var(--text-2); }
 .day-kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
 .day-kv > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid var(--line); min-width: 0; }
-.day-kv span { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.day-kv span { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
 .day-kv b { font-size: 16px; color: var(--text-1); }
 .day-sleep { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid var(--line); }
 .day-sleep-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; font-size: 12px; color: var(--text-3); }

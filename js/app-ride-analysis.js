@@ -219,7 +219,7 @@
             c.save(); c.strokeStyle = 'rgba(148,163,184,0.45)'; c.lineWidth = 1; c.setLineDash([4, 4]);
             const px = x.getPixelForValue(qa.refCpv), py = y.getPixelForValue(qa.refAepf);
             c.beginPath(); c.moveTo(px, a.top); c.lineTo(px, a.bottom); c.moveTo(a.left, py); c.lineTo(a.right, py); c.stroke();
-            c.setLineDash([]); c.fillStyle = 'rgba(154,167,189,0.85)'; c.font = '600 10.5px Inter, system-ui, sans-serif';
+            c.setLineDash([]); c.fillStyle = 'rgba(154,167,189,0.85)'; c.font = '600 11px Figtree, system-ui, sans-serif';
             c.fillText('QII', a.left + 6, a.top + 14); c.fillText('QI', a.right - 22, a.top + 14); c.fillText('QIII', a.left + 6, a.bottom - 6); c.fillText('QIV', a.right - 28, a.bottom - 6);
             c.restore();
           }
@@ -293,7 +293,7 @@
             if (y > yP.top && y < yP.bottom) {
               c.strokeStyle = VIZ.amber; c.lineWidth = 1; c.setLineDash([7, 4]);
               c.beginPath(); c.moveTo(a.left, y); c.lineTo(a.right, y); c.stroke(); c.setLineDash([]);
-              c.fillStyle = '#e6edf7'; c.font = '600 10.5px Inter, system-ui, sans-serif';
+              c.fillStyle = '#e6edf7'; c.font = '600 11px Figtree, system-ui, sans-serif';
               c.fillText(`CP ${m.cp} W`, a.right - 64, y - 4);
             }
           }

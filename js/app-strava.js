@@ -179,9 +179,9 @@
         } else if (!this.canSendToStrava(ride)) {
           body = 'Only rides with second-by-second data can be sent (this one is a summary import).';
         } else if (!sv.reachable) {
-          body = 'Open the app with Launch-Apex-Velo.bat to enable Strava.';
+          body = 'Open the app with ' + VeloApp.LAUNCHER + ' to enable Strava.';
         } else if (!sv.configured) {
-          body = 'Strava is not set up yet: add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET to .env (see README) and restart Launch-Apex-Velo.bat.';
+          body = 'Strava is not set up yet: add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET to .env (see README) and restart the app server (' + VeloApp.LAUNCHER + ').';
         } else if (!sv.connected || !sv.canUpload || !sv.canCheck) {
           body = sv.connected ? 'Reconnect Strava once more to allow checking which rides are already there.' : 'Connect your Strava account once, then send rides with one click.';
           action = '<button type="button" class="btn btn-strava" data-strava="connect">Connect Strava</button>';
@@ -268,7 +268,7 @@
           return null;
         }
       } catch (e) {
-        if (!silent) this.showToast('Could not reach the local server. Is Launch-Apex-Velo.bat running?', 'error');
+        if (!silent) this.showToast('Could not reach the local server. Is the app server (' + VeloApp.LAUNCHER + ') running?', 'error');
         return null;
       }
       let found = 0;
@@ -306,7 +306,7 @@
         });
         json = await res.json().catch(() => ({}));
       } catch (e) {
-        json = { error: `Could not reach the local server (${e.message}). Is Launch-Apex-Velo.bat running?` };
+        json = { error: `Could not reach the local server (${e.message}). Is the app server (${VeloApp.LAUNCHER}) running?` };
       }
       if (!res || !res.ok) {
         if (json && json.needsConnect) { this.strava.connected = false; this.strava.canUpload = false; }

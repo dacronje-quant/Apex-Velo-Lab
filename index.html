@@ -121,7 +121,7 @@
     </a>
 
     <nav class="header-nav" aria-label="Primary">
-      <button type="button" class="nav-btn active" data-tab="cockpit" title="Cockpit HUD"><svg class="ic"><use href="#i-grid"/></svg><span>Cockpit</span></button>
+      <button type="button" class="nav-btn active" aria-current="page" data-tab="cockpit" title="Cockpit HUD"><svg class="ic"><use href="#i-grid"/></svg><span>Cockpit</span></button>
       <button type="button" class="nav-btn" data-tab="workouts" title="Workout Library"><svg class="ic"><use href="#i-book"/></svg><span>Workouts</span></button>
       <button type="button" class="nav-btn" data-tab="ai-coach" title="AI Coach: ask about your riding, create a workout or plan your training"><svg class="ic"><use href="#i-sparkles"/></svg><span>Coach</span></button>
       <button type="button" class="nav-btn" data-tab="analytics" title="Analytics &amp; progression"><svg class="ic"><use href="#i-activity"/></svg><span>Analytics</span></button>
@@ -158,20 +158,21 @@
   <main>
     <!-- ============================== COCKPIT ============================== -->
     <section class="tab-view active" id="view-cockpit">
-      <div class="card welcome-card" id="earlierBrowserRecovery" hidden>
-        <h2>Your earlier browser data is kept</h2>
-        <p>The PC's saved data is now loaded. A full copy of this browser's earlier rides and settings is retained here too.</p>
-        <div class="btn-row"><button type="button" class="btn" id="btnExportEarlierBrowser">Download earlier browser backup</button><button type="button" class="btn btn-ghost" id="btnDismissEarlierBrowser">Dismiss</button></div>
+      <!-- Notices, most urgent first. Only the first one that applies is shown (css: one notice at a time). -->
+      <div class="card welcome-card" id="interruptedRideRecovery" hidden>
+        <h2>Recover an unfinished ride</h2>
+        <p id="interruptedRideText"></p>
+        <div class="btn-row"><button type="button" class="btn btn-primary" id="btnRecoverInterruptedRide">Recover ride</button><button type="button" class="btn btn-ghost" id="btnDiscardInterruptedRide">Discard recovery copy</button></div>
       </div>
       <div class="card welcome-card" id="unsavedChangeRecovery" hidden>
         <h2>Changes retained from an older tab</h2>
         <p>The latest saved data is loaded. Conflicting changes from an older tab are kept in this browser for recovery; download them before clearing browser data.</p>
         <div class="btn-row"><button type="button" class="btn" id="btnExportConflictingChanges">Download retained changes</button><button type="button" class="btn btn-ghost" id="btnDiscardConflictingChanges">Discard retained changes</button></div>
       </div>
-      <div class="card welcome-card" id="interruptedRideRecovery" hidden>
-        <h2>Recover an unfinished ride</h2>
-        <p id="interruptedRideText"></p>
-        <div class="btn-row"><button type="button" class="btn btn-primary" id="btnRecoverInterruptedRide">Recover ride</button><button type="button" class="btn btn-ghost" id="btnDiscardInterruptedRide">Discard recovery copy</button></div>
+      <div class="card welcome-card" id="earlierBrowserRecovery" hidden>
+        <h2>Your earlier browser data is kept</h2>
+        <p>The PC's saved data is now loaded. A full copy of this browser's earlier rides and settings is retained here too.</p>
+        <div class="btn-row"><button type="button" class="btn" id="btnExportEarlierBrowser">Download earlier browser backup</button><button type="button" class="btn btn-ghost" id="btnDismissEarlierBrowser">Dismiss</button></div>
       </div>
       <div class="card welcome-card" id="firstRunHelp" hidden>
         <h2 id="firstRunTitle">Welcome to Apex Velo Lab</h2>
@@ -1200,14 +1201,14 @@
             <table class="history-table data-table" id="historyTable">
               <thead>
                 <tr>
-                  <th class="sortable-th sorted-th" data-sort="date">Date <span class="sort-icon" id="sortIcon-date">&#9660;</span></th>
-                  <th class="sortable-th col-rider" data-sort="profile">Rider <span class="sort-icon" id="sortIcon-profile">&#8645;</span></th>
-                  <th class="sortable-th" data-sort="title">Workout <span class="sort-icon" id="sortIcon-title">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort="duration">Duration <span class="sort-icon" id="sortIcon-duration">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort="distance">Distance <span class="sort-icon" id="sortIcon-distance">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort="np" data-term-short="np">NP <span class="sort-icon" id="sortIcon-np">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort="tss" data-term-short="tss">TSS <span class="sort-icon" id="sortIcon-tss">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort="if" data-term-short="if">IF <span class="sort-icon" id="sortIcon-if">&#8645;</span></th>
+                  <th scope="col" class="sortable-th sorted-th" data-sort="date" aria-sort="descending"><button type="button" class="th-sort">Date <span class="sort-icon" aria-hidden="true">&#9660;</span></button></th>
+                  <th scope="col" class="sortable-th col-rider" data-sort="profile"><button type="button" class="th-sort">Rider <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th" data-sort="title"><button type="button" class="th-sort">Workout <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort="duration"><button type="button" class="th-sort">Duration <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort="distance"><button type="button" class="th-sort">Distance <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort="np" data-term-short="np"><button type="button" class="th-sort">NP <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort="tss" data-term-short="tss"><button type="button" class="th-sort">TSS <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort="if" data-term-short="if"><button type="button" class="th-sort">IF <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
                   <th class="col-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -1248,13 +1249,13 @@
             <table class="strength-table data-table">
               <thead>
                 <tr>
-                  <th class="sortable-th sorted-th" data-sort-strength="date">Date <span class="sort-icon">&#9660;</span></th>
-                  <th class="sortable-th" data-sort-strength="title">Workout <span class="sort-icon">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort-strength="duration">Duration <span class="sort-icon">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort-strength="sets">Sets <span class="sort-icon">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort-strength="volume">Volume <span class="sort-icon">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort-strength="hr">Avg HR <span class="sort-icon">&#8645;</span></th>
-                  <th class="sortable-th num-col" data-sort-strength="load">Load <span class="sort-icon">&#8645;</span></th>
+                  <th scope="col" class="sortable-th sorted-th" data-sort-strength="date" aria-sort="descending"><button type="button" class="th-sort">Date <span class="sort-icon" aria-hidden="true">&#9660;</span></button></th>
+                  <th scope="col" class="sortable-th" data-sort-strength="title"><button type="button" class="th-sort">Workout <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort-strength="duration"><button type="button" class="th-sort">Duration <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort-strength="sets"><button type="button" class="th-sort">Sets <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort-strength="volume"><button type="button" class="th-sort">Volume <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort-strength="hr"><button type="button" class="th-sort">Avg HR <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
+                  <th scope="col" class="sortable-th num-col" data-sort-strength="load"><button type="button" class="th-sort">Load <span class="sort-icon" aria-hidden="true">&#8645;</span></button></th>
                   <th class="col-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -1576,7 +1577,7 @@
               <button type="button" class="btn btn-primary" id="btnSaveAiCoachConfig">Save</button>
               <button type="button" class="btn" id="btnRecheckAiEngine">Re-check server</button>
             </div>
-            <p class="field-help">The API keys (<code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, <code>OPENAI_API_KEY</code>) live in the <code>.env</code> file in the app folder and are read only by the local server on this computer. They are never stored in or sent to the browser. The model lists are read live from each provider, so new models show up after <b>Re-check server</b>. For Gemini, effort sets the thinking level; for ChatGPT, the reasoning effort. Start the app with <code>Launch-Apex-Velo.bat</code>.</p>
+            <p class="field-help">The API keys (<code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, <code>OPENAI_API_KEY</code>) live in the <code>.env</code> file in the app folder and are read only by the local server on this computer. They are never stored in or sent to the browser. The model lists are read live from each provider, so new models show up after <b>Re-check server</b>. For Gemini, effort sets the thinking level; for ChatGPT, the reasoning effort. Start the app with <code>Launch-Apex-Velo.bat</code> on Windows, or <code>npm start</code> on a Mac or Linux.</p>
       </section>
 
       <section class="settings-section" data-sec="health" id="healthSettings">
@@ -1731,14 +1732,14 @@
         <button type="button" class="btn btn-start" id="btnZenPlayPause">START</button>
         <button type="button" class="btn btn-ghost" id="btnZenSkipStep" data-ctl="skip"><svg class="ic"><use href="#i-skip"/></svg>Skip step</button>
       </div>
-      <div class="zen-bias-group" data-ctl="length">
+      <div class="zen-bias-group" data-ctl="length" role="group" aria-label="Step length">
         <span class="ctrl-label">Step length</span>
         <div class="bias-stepper segmented">
           <button type="button" data-step-len="-30">&minus;30s</button>
           <button type="button" data-step-len="30">+30s</button>
         </div>
       </div>
-      <div class="zen-bias-group" data-ctl="intensity">
+      <div class="zen-bias-group" data-ctl="intensity" role="group" aria-label="Intensity">
         <span class="ctrl-label">Intensity</span>
         <div class="bias-stepper segmented">
           <button type="button" id="btnZenBiasMinus5">&minus;5%</button>
@@ -1817,6 +1818,18 @@
         <button type="button" class="close-modal icon-btn" data-sync="cancel" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
       <div id="stravaSyncBody"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="finishRideModal" role="dialog" aria-modal="true" aria-labelledby="finishRideTitle" aria-describedby="finishRideText">
+    <div class="modal-content narrow-modal">
+      <div class="modal-header"><h3 id="finishRideTitle">Finish this ride?</h3></div>
+      <p class="num" id="finishRideText"></p>
+      <div class="btn-row btn-row-end finish-ride-actions">
+        <button type="button" class="btn btn-primary" id="btnFinishRideSave">Save ride</button>
+        <button type="button" class="btn" id="btnFinishRideKeep">Keep riding</button>
+        <button type="button" class="btn btn-danger" id="btnFinishRideDiscard">Discard ride</button>
+      </div>
     </div>
   </div>
 
@@ -1948,12 +1961,12 @@
       <div class="hw-card" data-accent="amber" style="border-left: 3px solid var(--amber); background: rgba(245, 158, 11, 0.05); padding: 12px;">
         <div style="font-weight: 700; color: var(--amber); margin-bottom: 6px; font-size: 0.85rem;">⚡ BLUETOOTH CONNECTION TROUBLESHOOTER</div>
         <ul style="font-size: 0.78rem; line-height: 1.5; color: var(--text-dim); margin: 0; padding-left: 18px;">
-          <li><strong style="color:var(--text);">Wake Up Pedals:</strong> Spin cranks backwards 3&ndash;4 times. Assioma LEDs will flash (pedals sleep after 2m).</li>
-          <li><strong style="color:var(--text);">Disconnect Phone:</strong> Most sensors accept only one or two connections. Force-close the Favero Assioma app, Wahoo app, Polar Beat/Flow or Zwift on your phone/tablet.</li>
-          <li><strong style="color:var(--text);">Polar H10:</strong> Wet the electrodes and wear the strap (it only wakes on skin contact). If it was ever paired in Windows Settings &gt; Bluetooth, remove it there, then connect from here. Failed first attempts are retried automatically.</li>
-          <li><strong style="color:var(--text);">Windows Bluetooth:</strong> Ensure Bluetooth is toggled <strong>ON</strong> in Windows Settings / Action Center.</li>
-          <li><strong style="color:var(--text);">Browser Popup:</strong> When you click Connect, look for the device popup at the <strong>top-left</strong> under the address bar and click <strong>Pair</strong>.</li>
-          <li><strong style="color:var(--text);">Use localhost:</strong> Start the local server and open the app in desktop Chrome or Edge. Pairing still needs your permission in the browser prompt.</li>
+          <li><strong style="color:var(--text-1);">Wake Up Pedals:</strong> Spin cranks backwards 3&ndash;4 times. Assioma LEDs will flash (pedals sleep after 2m).</li>
+          <li><strong style="color:var(--text-1);">Disconnect Phone:</strong> Most sensors accept only one or two connections. Force-close the Favero Assioma app, Wahoo app, Polar Beat/Flow or Zwift on your phone/tablet.</li>
+          <li><strong style="color:var(--text-1);">Polar H10:</strong> Wet the electrodes and wear the strap (it only wakes on skin contact). If it was ever paired in Windows Settings &gt; Bluetooth, remove it there, then connect from here. Failed first attempts are retried automatically.</li>
+          <li><strong style="color:var(--text-1);">Windows Bluetooth:</strong> Ensure Bluetooth is toggled <strong>ON</strong> in Windows Settings / Action Center.</li>
+          <li><strong style="color:var(--text-1);">Browser Popup:</strong> When you click Connect, look for the device popup at the <strong>top-left</strong> under the address bar and click <strong>Pair</strong>.</li>
+          <li><strong style="color:var(--text-1);">Use localhost:</strong> Start the local server and open the app in desktop Chrome or Edge. Pairing still needs your permission in the browser prompt.</li>
         </ul>
       </div>
 

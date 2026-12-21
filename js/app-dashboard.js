@@ -10,19 +10,6 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const DAY = 86400000;
   const SIX_WEEKS = 42 * DAY;
-  /** Plain-English subtext for each progression tile (js/velo-glossary.js). */
-  /** Trailing `days`-day mean of field `key` at each point that has it (two pointers, O(n)). */
-  function trailingMeans(points, key, days) {
-    const list = (points || []).filter(p => p[key] !== null && p[key] !== undefined && Number.isFinite(p[key])).sort((a, b) => a.t - b.t);
-    const out = [];
-    let lo = 0, sum = 0;
-    for (let hi = 0; hi < list.length; hi++) {
-      sum += list[hi][key];
-      while (list[lo].t <= list[hi].t - days * DAY) { sum -= list[lo][key]; lo++; }
-      out.push({ x: list[hi].t, y: Math.round((sum / (hi - lo + 1)) * 10) / 10 });
-    }
-    return out;
-  }
 
   Object.assign(VeloApp.prototype, {
     /** Days covered by the page range (0 = all history). */

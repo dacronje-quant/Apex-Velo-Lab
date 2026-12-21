@@ -20,7 +20,15 @@
     const rem = m % 60;
     return h > 0 ? `${h}h ${String(rem).padStart(2, '0')}m` : `${rem}m`;
   };
-  const HISTORY_PAGE_SIZE = 50;
+  /** Rows shown at first, and added by "Show more": fewer on a phone, where every row is a card. */
+  const pageSize = () => (window.matchMedia && window.matchMedia('(max-width: 700px)').matches ? 15 : 50);
+  /** Arrow and aria-sort on a sortable column header. */
+  const markSortedHeader = (th, sorted, dir) => {
+    th.classList.toggle('sorted-th', sorted);
+    if (sorted) th.setAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+    const icon = th.querySelector('.sort-icon');
+    if (icon) icon.textContent = sorted ? (dir === 'asc' ? '▲' : '▼') : '⇅';
+  };
 
   Object.assign(VeloApp.prototype, {
     initHistoryDom() {
@@ -28,10 +36,10 @@
       this.historyQuery = '';
       this.historyFilter = 'all';
       this.historyRange = 'all';
-      this.historyLimit = HISTORY_PAGE_SIZE;
+      this.historyLimit = pageSize();
       this.strengthQuery = '';
       this.strengthRange = 'all';
-      this.strengthLimit = HISTORY_PAGE_SIZE;
+      this.strengthLimit = pageSize();
 
       const histNav = document.getElementById('histSectionNav');
       if (histNav) {
@@ -67,7 +75,7 @@
       if (searchIn) {
         this.on(searchIn, 'input', () => {
           this.historyQuery = searchIn.value || '';
-          this.historyLimit = HISTORY_PAGE_SIZE;
+          this.historyLimit = pageSize();
           if (searchClr) searchClr.hidden = !this.historyQuery;
           this.renderHistoryTable();
         });
@@ -75,7 +83,7 @@
       if (searchClr) {
         this.on(searchClr, 'click', () => {
           this.historyQuery = '';
-          this.historyLimit = HISTORY_PAGE_SIZE;
+          this.historyLimit = pageSize();
           if (searchIn) { searchIn.value = ''; searchIn.focus(); }
           searchClr.hidden = true;
           this.renderHistoryTable();
@@ -87,7 +95,7 @@
           const b = e.target.closest('[data-hist-filter]');
           if (!b) return;
           this.historyFilter = b.dataset.histFilter || 'all';
-          this.historyLimit = HISTORY_PAGE_SIZE;
+          this.historyLimit = pageSize();
           pills.querySelectorAll('[data-hist-filter]').forEach(p => {
             const on = p === b;
             p.classList.toggle('active', on);
@@ -100,7 +108,7 @@
       if (rangeSel) {
         this.on(rangeSel, 'change', () => {
           this.historyRange = rangeSel.value || 'all';
-          this.historyLimit = HISTORY_PAGE_SIZE;
+          this.historyLimit = pageSize();
           this.renderHistoryTable();
         });
       }
@@ -109,7 +117,7 @@
         this.on(ridePager, 'click', (e) => {
           const b = e.target.closest('[data-pager]');
           if (!b) return;
-          this.historyLimit = b.dataset.pager === 'all' ? Infinity : (this.historyLimit || HISTORY_PAGE_SIZE) + 100;
+          this.historyLimit = b.dataset.pager === 'all' ? Infinity : (this.historyLimit || pageSize()) + 2 * pageSize();
           this.renderHistoryTable();
         });
       }
@@ -120,7 +128,7 @@
       if (strIn) {
         this.on(strIn, 'input', () => {
           this.strengthQuery = strIn.value || '';
-          this.strengthLimit = HISTORY_PAGE_SIZE;
+          this.strengthLimit = pageSize();
           if (strClr) strClr.hidden = !this.strengthQuery;
           this.renderStrengthTable();
         });
@@ -128,7 +136,7 @@
       if (strClr) {
         this.on(strClr, 'click', () => {
           this.strengthQuery = '';
-          this.strengthLimit = HISTORY_PAGE_SIZE;
+          this.strengthLimit = pageSize();
           if (strIn) { strIn.value = ''; strIn.focus(); }
           strClr.hidden = true;
           this.renderStrengthTable();
@@ -138,7 +146,7 @@
       if (strRange) {
         this.on(strRange, 'change', () => {
           this.strengthRange = strRange.value || 'all';
-          this.strengthLimit = HISTORY_PAGE_SIZE;
+          this.strengthLimit = pageSize();
           this.renderStrengthTable();
         });
       }
@@ -147,7 +155,7 @@
         this.on(strPager, 'click', (e) => {
           const b = e.target.closest('[data-pager]');
           if (!b) return;
-          this.strengthLimit = b.dataset.pager === 'all' ? Infinity : (this.strengthLimit || HISTORY_PAGE_SIZE) + 100;
+          this.strengthLimit = b.dataset.pager === 'all' ? Infinity : (this.strengthLimit || pageSize()) + 2 * pageSize();
           this.renderStrengthTable();
         });
       }
@@ -242,6 +250,22 @@
       this.showToast(message || `Imported ${rides.length} ride${rides.length === 1 ? '' : 's'}. Training load updated.`, 'success');
     },
 
+    /** Adds one ride read from a file, unless the history already has it (the bulk importer's rules). */
+    admitImportedRide(ride, message) {
+      const { verdict, with: twin } = VeloDedupe.admit(VeloDedupe.rideIndex(this.completedWorkouts), ride);
+      if (verdict === 'new') return this.addImportedRides([ride], message);
+      const when = new Date(twin.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      if (verdict === 'duplicate') {
+        this.showToast(`"${ride.title}" is already in your history as "${twin.title}" (${when}). Nothing was added.`, 'info');
+        return;
+      }
+      this.completedWorkouts[this.completedWorkouts.indexOf(twin)] = VeloDedupe.mergeBetterCopy(twin, ride);
+      this.saveHistory();
+      this.renderHistoryTable();
+      this.refreshAnalytics();
+      this.showToast(`"${twin.title}" (${when}) was already in your history. This file has more data, so it replaced that copy.`, 'success');
+    },
+
     handleIncomingFiles(fileList) {
       if (!fileList || !fileList.length) return;
       // Archives, .gz ride files and GPX go to the bulk importer (with backups still restored here).
@@ -271,7 +295,7 @@
               const ride = VeloRideImporter.parseFit(e.target.result, this.activeProfile.name, this.activeProfile.ftp);
               ride.title = stem.replace(/^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}-/, '');
               ride.fileName = file.name;
-              this.addImportedRides([ride], `Imported FIT ride "${ride.title}".`);
+              this.admitImportedRide(ride, `Imported FIT ride "${ride.title}".`);
             } catch (err) {
               console.error('FIT import error', err);
               this.showToast(`Could not read ${file.name} as a FIT ride (${err.message}).`, 'error');
@@ -286,11 +310,11 @@
             if (name.endsWith('.tcx')) {
               const ride = VeloRideImporter.parseTcx(content, this.activeProfile.ftp, this.activeProfile.name);
               ride.title = stem;
-              this.addImportedRides([ride]);
+              this.admitImportedRide(ride);
             } else if (name.endsWith('.csv')) {
               const ride = VeloRideImporter.parseCsv(content, this.activeProfile.name, this.activeProfile.ftp);
               ride.title = stem;
-              this.addImportedRides([ride]);
+              this.admitImportedRide(ride);
             } else if (name.endsWith('.json')) {
               this.importJsonText(content, file.name);
             } else {
@@ -314,7 +338,7 @@
         const fresh = list.filter(r => r && r.date && !known.has(r.id));
         if (parsed.profiles && Array.isArray(parsed.profiles) && parsed.profiles.length && confirm('This backup includes rider profiles. Restore them too?')) {
           this.profiles = parsed.profiles;
-          this.activeProfileId = parsed.activeProfileId || this.profiles[0].id;
+          this.activeProfileId = this.profiles.some(p => p.id === parsed.activeProfileId) ? parsed.activeProfileId : this.profiles[0].id;
           this.applyProfileChange();
         }
         if (parsed.health && parsed.health.days && this.restoreHealthStore) this.restoreHealthStore(parsed.health);
@@ -419,7 +443,7 @@
       this.historyQuery = '';
       this.historyFilter = 'all';
       this.historyRange = 'all';
-      this.historyLimit = HISTORY_PAGE_SIZE;
+      this.historyLimit = pageSize();
       const searchIn = document.getElementById('histSearchInput');
       if (searchIn) searchIn.value = '';
       const searchClr = document.getElementById('histSearchClear');
@@ -437,7 +461,7 @@
     clearStrengthFilters() {
       this.strengthQuery = '';
       this.strengthRange = 'all';
-      this.strengthLimit = HISTORY_PAGE_SIZE;
+      this.strengthLimit = pageSize();
       const strIn = document.getElementById('histStrengthSearch');
       if (strIn) strIn.value = '';
       const strClr = document.getElementById('histStrengthSearchClear');
@@ -486,10 +510,7 @@
       const tbody = document.getElementById('historyTableBody');
       if (!tbody) return;
       document.querySelectorAll('.history-table th.sortable-th').forEach(th => {
-        const sorted = th.dataset.sort === this.historySortColumn;
-        th.classList.toggle('sorted-th', sorted);
-        const icon = th.querySelector('.sort-icon');
-        if (icon) icon.textContent = sorted ? (this.historySortDirection === 'asc' ? '▲' : '▼') : '⇅';
+        markSortedHeader(th, th.dataset.sort === this.historySortColumn, this.historySortDirection);
       });
 
       const allRides = this.getSortedWorkouts();
@@ -554,12 +575,12 @@
           <tr data-id="${esc(r.id)}">
             <td class="num nowrap"><div class="hist-date-main">${dateMain}</div>${dateTime ? `<div class="hist-sub-val">${dateTime}</div>` : ''}</td>
             <td class="muted col-rider">${esc(r.profileName || 'Imported rider')}</td>
-            <td><div class="hist-title-line">${z ? `<i class="zone-dot" style="--zc:${z.color}" title="${z.label}"></i>` : ''}<b>${esc(r.title)}</b></div>${metaParts.length ? `<div class="hist-row-meta">${metaParts.join('')}</div>` : ''}</td>
-            <td class="num num-col">${this.fmtTime(r.duration)}</td>
-            <td class="num num-col"><div>${dist > 0 ? `${dist} km` : '--'}</div>${spd > 0 ? `<div class="hist-sub-val">${spd} km/h</div>` : ''}</td>
-            <td class="num num-col strong"><div>${np > 0 ? `${np} W` : '--'}</div>${bal ? `<div class="hist-sub-val">${bal}</div>` : ''}</td>
-            <td class="num num-col strong"><div>${tss}</div>${tssSub ? `<div class="hist-sub-val" title="${r.tssEstimated ? `TSS estimated from ${esc(r.tssMethod)}` : ''}">${tssSub}</div>` : ''}</td>
-            <td class="num num-col">${ifv}</td>
+            <td><div class="hist-title-line">${z ? `<i class="zone-dot" style="--zc:${z.color}" title="${z.label}"></i>` : ''}<button type="button" class="hist-open"><b>${esc(r.title)}</b></button></div>${metaParts.length ? `<div class="hist-row-meta">${metaParts.join('')}</div>` : ''}</td>
+            <td class="num num-col" data-lbl="Time">${this.fmtTime(r.duration)}</td>
+            <td class="num num-col" data-lbl="Distance"><div>${dist > 0 ? `${dist.toFixed(1)} km` : '--'}</div>${spd > 0 ? `<div class="hist-sub-val">${spd} km/h</div>` : ''}</td>
+            <td class="num num-col strong" data-lbl="NP"><div>${np > 0 ? `${np} W` : '--'}</div>${bal ? `<div class="hist-sub-val">${bal}</div>` : ''}</td>
+            <td class="num num-col strong" data-lbl="TSS"><div>${tss}</div>${tssSub ? `<div class="hist-sub-val" title="${r.tssEstimated ? `TSS estimated from ${esc(r.tssMethod)}` : ''}">${tssSub}</div>` : ''}</td>
+            <td class="num num-col" data-lbl="IF">${ifv}</td>
             <td class="col-actions"><div class="hist-row-actions nowrap">
               <button type="button" class="btn btn-xs btn-ghost" data-act="fit" title="Export FIT">FIT</button>
               <button type="button" class="btn btn-xs btn-ghost" data-act="tcx" title="Export TCX">TCX</button>
@@ -574,7 +595,7 @@
         const rem = rides.length - shown.length;
         pager.hidden = rem <= 0;
         if (rem > 0) {
-          pager.innerHTML = `<span class="dim num">Showing ${shown.length} of ${rides.length}</span><div class="btn-row btn-row-tight"><button type="button" class="btn btn-sm" data-pager="more">Show ${Math.min(100, rem)} more</button><button type="button" class="btn btn-sm btn-ghost" data-pager="all">Show all</button></div>`;
+          pager.innerHTML = `<span class="dim num">Showing ${shown.length} of ${rides.length}</span><div class="btn-row btn-row-tight"><button type="button" class="btn btn-sm" data-pager="more">Show ${Math.min(2 * pageSize(), rem)} more</button><button type="button" class="btn btn-sm btn-ghost" data-pager="all">Show all</button></div>`;
         }
       }
 
@@ -588,10 +609,7 @@
       const curCol = this.strengthSortColumn || 'date';
       const curDir = this.strengthSortDirection || 'desc';
       document.querySelectorAll('.strength-table th.sortable-th').forEach(th => {
-        const sorted = th.dataset.sortStrength === curCol;
-        th.classList.toggle('sorted-th', sorted);
-        const icon = th.querySelector('.sort-icon');
-        if (icon) icon.textContent = sorted ? (curDir === 'asc' ? '▲' : '▼') : '⇅';
+        markSortedHeader(th, th.dataset.sortStrength === curCol, curDir);
       });
       const allList = this.getSortedStrengthWorkouts();
       const countEl = document.getElementById('strengthLogCount');
@@ -655,12 +673,12 @@
           return `
             <tr data-id="${esc(r.id)}">
               <td class="num nowrap"><div class="hist-date-main">${dateMain}</div>${dateTime ? `<div class="hist-sub-val">${dateTime}</div>` : ''}</td>
-              <td><div class="hist-title-line"><b>${esc(r.title)}</b>${src}${heavy}</div>${lifts ? `<div class="strength-lifts-sub">${esc(lifts)}</div>` : ''}</td>
-              <td class="num num-col">${this.fmtTime(r.duration)}</td>
-              <td class="num num-col"><div>${sets > 0 ? sets : '--'}</div>${exCount > 0 ? `<div class="hist-sub-val">${exCount} ex</div>` : ''}</td>
-              <td class="num num-col strong">${vol}</td>
-              <td class="num num-col"><div>${hrMain}</div>${hrSub ? `<div class="hist-sub-val">${hrSub}</div>` : ''}</td>
-              <td class="num num-col strong"><div>${loadMain}</div>${loadSub ? `<div class="hist-sub-val">${loadSub}</div>` : ''}</td>
+              <td><div class="hist-title-line"><button type="button" class="hist-open"><b>${esc(r.title)}</b></button>${src}${heavy}</div>${lifts ? `<div class="strength-lifts-sub">${esc(lifts)}</div>` : ''}</td>
+              <td class="num num-col" data-lbl="Time">${this.fmtTime(r.duration)}</td>
+              <td class="num num-col" data-lbl="Sets"><div>${sets > 0 ? sets : '--'}</div>${exCount > 0 ? `<div class="hist-sub-val">${exCount} ex</div>` : ''}</td>
+              <td class="num num-col strong" data-lbl="Volume">${vol}</td>
+              <td class="num num-col" data-lbl="Avg HR"><div>${hrMain}</div>${hrSub ? `<div class="hist-sub-val">${hrSub}</div>` : ''}</td>
+              <td class="num num-col strong" data-lbl="Load"><div>${loadMain}</div>${loadSub ? `<div class="hist-sub-val">${loadSub}</div>` : ''}</td>
               <td class="col-actions"><div class="hist-row-actions nowrap"><button type="button" class="icon-btn icon-btn-danger btn-delete-workout" data-act="delete" title="Delete from history"><svg class="ic"><use href="#i-trash"/></svg></button></div></td>
             </tr>`;
         }).join('');
@@ -671,7 +689,7 @@
         const rem = list.length - shown.length;
         pager.hidden = rem <= 0;
         if (rem > 0) {
-          pager.innerHTML = `<span class="dim num">Showing ${shown.length} of ${list.length}</span><div class="btn-row btn-row-tight"><button type="button" class="btn btn-sm" data-pager="more">Show ${Math.min(100, rem)} more</button><button type="button" class="btn btn-sm btn-ghost" data-pager="all">Show all</button></div>`;
+          pager.innerHTML = `<span class="dim num">Showing ${shown.length} of ${list.length}</span><div class="btn-row btn-row-tight"><button type="button" class="btn btn-sm" data-pager="more">Show ${Math.min(2 * pageSize(), rem)} more</button><button type="button" class="btn btn-sm btn-ghost" data-pager="all">Show all</button></div>`;
         }
       }
     },
@@ -1042,8 +1060,8 @@
           responsive: true, maintainAspectRatio: false, animation: false, normalized: true,
           interaction: { mode: 'index', intersect: false },
           scales: {
-            x: { grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#6f7894', maxTicksLimit: 8, maxRotation: 0 } },
-            y: { position: 'left', grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#6f7894' }, title: { display: true, text: 'W', color: '#6f7894' } },
+            x: { grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#8f98b4', maxTicksLimit: 8, maxRotation: 0 } },
+            y: { position: 'left', grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#8f98b4' }, title: { display: true, text: 'W', color: '#8f98b4' } },
             y1: { display: false, min: 50, max: 200 },
             y2: { display: false, min: 40, max: 130 }
           },

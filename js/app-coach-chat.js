@@ -170,9 +170,6 @@
       if (focus && input) requestAnimationFrame(() => input.focus({ preventScroll: true }));
     },
 
-    /** Older callers: 'session' (one workout) or 'plan'. */
-    setCoachMode(mode) { this.setCoachIntent(mode === 'plan' ? 'plan' : 'workout'); },
-
     /**
      * Opens the coach with `intent` ticked; `text` goes in the message box, `send` sends it at once.
      * Every AI entry point of the app comes here.
@@ -367,7 +364,7 @@
         const msg = reason === 'stop' ? null
           : reason === 'timeout' ? 'No answer after 3 minutes. Try again, or ask a shorter question.'
             : e.server ? e.message
-              : 'Can\'t reach the local server. Open the app with Launch-Apex-Velo.bat - questions need it for your API key.';
+              : 'Can\'t reach the local server. Open the app with ' + VeloApp.LAUNCHER + ' - questions need it for your API key.';
         if (msg) this.askMessages.push({ role: 'error', content: msg });
       } finally {
         clearTimeout(timer);

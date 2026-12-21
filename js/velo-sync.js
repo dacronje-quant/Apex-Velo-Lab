@@ -7,6 +7,9 @@
  *  - mergeRides(): ID + tombstone + fuzzy cross-device dedupe (via VeloDedupe).
  *  - mergeChat(): message-ID + timestamp + clearedAt union for AI Coach chat (apex_ask_v1).
  *  - mergeProfiles(), mergeSavedWorkouts(), mergeTrainingBlock(), mergeSettings().
+ *  - listTombstones() / deletedListItems(): deletions inside a synced list (one profile, one saved
+ *    workout), so the merged list does not bring back what the other device deleted.
+ *  - mergeHealth() / keepUnsourcedDays(): health days are united, never dropped for lack of a source row.
  *  - mergeWellnessRows() / buildHealthStore(): multi-source wellness (apple, healthconnect, icu)
  *    with strict HRV scale isolation (never mixing SDNN and rMSSD).
  *  - planDelta(): compares local & remote manifests to request only changed items.
@@ -51,6 +54,64 @@
     if (typeof raw !== 'string') return raw;
     try { const v = JSON.parse(raw); return v === null ? fallback : v; } catch { return fallback; }
   };
+
+  // ------------------------------------------- deletions inside synced lists --
+  // A list setting is one JSON value, so "the other device's list lacks X" cannot tell a deletion from an
+  // item it never had. Deleting an item therefore leaves a tombstone { kind, id }, and bringing it back
+  // (undo, a restored backup) a later `<kind>:live` one: the item is deleted only while its tombstone is newer.
+  // Both travel with the other tombstones, which devices store and pass on without knowing the kind.
+  const LIST_KINDS = { apex_velo_profiles: 'profile', apex_velo_saved_workouts: 'saved_workout' };
+  const LIVE = ':live';
+  const listItemId = (key, item) => {
+    if (!item || typeof item !== 'object') return null;
+    const id = key === 'apex_velo_profiles' ? item.id : (item.id || item.title);
+    return id === undefined || id === null || id === '' ? null : String(id);
+  };
+  const listItemIds = (key, raw) => {
+    const list = safeParse(raw, null);
+    return Array.isArray(list) ? new Set(list.map((item) => listItemId(key, item)).filter((id) => id !== null)) : null;
+  };
+
+  /** IDs in list setting `key` before but not after a save ([] for other settings or an unreadable list). */
+  function listRemovals(key, prevRaw, nextRaw) {
+    if (!LIST_KINDS[key]) return [];
+    const before = listItemIds(key, prevRaw), after = listItemIds(key, nextRaw);
+    return before && after ? [...before].filter((id) => !after.has(id)) : [];
+  }
+
+  /**
+   * Tombstones to store when list setting `key` changes from prevRaw to nextRaw at time `at`.
+   * `isDeleted(kind, id)` says whether a tombstone for the item is stored already: only then does an
+   * item that is in the list again need its `:live` mark.
+   */
+  function listTombstones(key, prevRaw, nextRaw, at, isDeleted = () => false) {
+    const kind = LIST_KINDS[key];
+    const after = kind && listItemIds(key, nextRaw);
+    if (!after) return [];
+    const before = listItemIds(key, prevRaw) || new Set();
+    return [
+      ...listRemovals(key, prevRaw, nextRaw).map((id) => ({ kind, id, deletedAt: at })),
+      ...[...after].filter((id) => !before.has(id) && isDeleted(kind, id)).map((id) => ({ kind: kind + LIVE, id, deletedAt: at }))
+    ];
+  }
+
+  /** IDs of list setting `key` that the tombstones say are deleted. */
+  function deletedListItems(key, tombstones = []) {
+    const kind = LIST_KINDS[key], out = new Set();
+    if (!kind) return out;
+    const map = normalizeTombstones(tombstones);
+    for (const t of map.values()) {
+      if (t.kind === kind && t.deletedAt > (map.get(`${kind}${LIVE}|${t.id}`)?.deletedAt || 0)) out.add(t.id);
+    }
+    return out;
+  }
+
+  /** Whether both stores accept this ride (the same rule as their own validation). */
+  function isValidRide(ride) {
+    return !!ride && typeof ride === 'object' && ['string', 'number'].includes(typeof ride.id) && String(ride.id).length > 0
+      && !!ride.date && Number.isFinite(Date.parse(ride.date))
+      && (ride.samples === undefined || ride.samples === null || Array.isArray(ride.samples));
+  }
 
   /** Canonical JSON of a ride's metadata (sorted top-level keys, without samples or sampleSummary). */
   function rideMetaJson(ride) {
@@ -267,8 +328,8 @@
     return { value: JSON.stringify(out), updatedAt: Math.max(Number(localAt) || 0, Number(remoteAt) || 0) };
   }
 
-  /** Merges profile lists by ID, unioning ftpHistory entries chronologically. */
-  function mergeProfiles(localRaw, localAt = 0, remoteRaw, remoteAt = 0) {
+  /** Merges profile lists by ID, unioning ftpHistory entries chronologically. Deleted profiles stay deleted. */
+  function mergeProfiles(localRaw, localAt = 0, remoteRaw, remoteAt = 0, tombstones = []) {
     const l = safeParse(localRaw, null);
     const r = safeParse(remoteRaw, null);
     if (!Array.isArray(l) && !Array.isArray(r)) return { value: null, updatedAt: Math.max(localAt, remoteAt) };
@@ -301,11 +362,15 @@
       }
       byId.set(id, merged);
     }
-    return { value: JSON.stringify([...byId.values()]), updatedAt: Math.max(Number(localAt) || 0, Number(remoteAt) || 0) };
+    const gone = deletedListItems('apex_velo_profiles', tombstones);
+    let list = [...byId.values()].filter((p) => !gone.has(String(p.id)));
+    // The app always needs a rider: when each device deleted the other's last one, the newer list stands.
+    if (!list.length && byId.size) list = preferRemote && remoteList.length ? remoteList : localList.length ? localList : remoteList;
+    return { value: JSON.stringify(list), updatedAt: Math.max(Number(localAt) || 0, Number(remoteAt) || 0) };
   }
 
-  /** Merges saved custom workouts by id/title. */
-  function mergeSavedWorkouts(localRaw, localAt = 0, remoteRaw, remoteAt = 0) {
+  /** Merges saved custom workouts by id/title. Deleted workouts stay deleted. */
+  function mergeSavedWorkouts(localRaw, localAt = 0, remoteRaw, remoteAt = 0, tombstones = []) {
     const l = safeParse(localRaw, null);
     const r = safeParse(remoteRaw, null);
     if (!Array.isArray(l) && !Array.isArray(r)) return { value: null, updatedAt: Math.max(localAt, remoteAt) };
@@ -318,6 +383,7 @@
     const second = preferRemote ? remoteList : localList;
     for (const w of first) if (w && typeof w === 'object') byKey.set(keyOf(w), w);
     for (const w of second) if (w && typeof w === 'object') byKey.set(keyOf(w), w);
+    for (const id of deletedListItems('apex_velo_saved_workouts', tombstones)) byKey.delete(id);
     return { value: JSON.stringify([...byKey.values()]), updatedAt: Math.max(Number(localAt) || 0, Number(remoteAt) || 0) };
   }
 
@@ -325,6 +391,42 @@
     const preferRemote = (Number(remoteAt) || 0) > (Number(localAt) || 0);
     const value = preferRemote ? (remoteRaw ?? localRaw ?? null) : (localRaw ?? remoteRaw ?? null);
     return { value, updatedAt: Math.max(Number(localAt) || 0, Number(remoteAt) || 0) };
+  }
+
+  const healthDaysOf = (raw) => { const h = safeParse(raw, null); return h && h.days && typeof h.days === 'object' ? h.days : null; };
+  /** A day read from Apple Health on this side (raw readings, or a summary that is Apple's own). */
+  const isAppleDay = (rec) => !!rec && (!rec.src || rec.src === 'apple' || !!(rec.hr || rec.hrv || rec.rhr || rec.sleep));
+
+  /**
+   * Unites two health stores (`apex_health_v1`) by day. For a day both have, the newer side's copy wins if it
+   * is its own Apple Health reading; a day it only holds as synced from another source comes from the older side,
+   * which may have been refreshed since.
+   */
+  function mergeHealth(localRaw, localAt = 0, remoteRaw, remoteAt = 0) {
+    const updatedAt = Math.max(Number(localAt) || 0, Number(remoteAt) || 0);
+    const l = healthDaysOf(localRaw), r = healthDaysOf(remoteRaw);
+    if (!l || !r) return { value: l ? localRaw : r ? remoteRaw : (localRaw ?? remoteRaw ?? null), updatedAt };
+    const preferRemote = (Number(remoteAt) || 0) > (Number(localAt) || 0);
+    const newer = preferRemote ? r : l, older = preferRemote ? l : r;
+    const days = {};
+    for (const day of [...new Set([...Object.keys(older), ...Object.keys(newer)])].sort()) {
+      days[day] = !older[day] || (newer[day] && isAppleDay(newer[day])) ? newer[day] : older[day];
+    }
+    return { value: JSON.stringify({ ...safeParse(preferRemote ? localRaw : remoteRaw, {}), ...safeParse(preferRemote ? remoteRaw : localRaw, {}), days }), updatedAt };
+  }
+
+  /**
+   * Adds to `rebuilt` (a health store made from the wellness rows alone) the days of `raw` that no source row
+   * covers, such as days from a restored backup. A day whose row was deleted is not brought back.
+   */
+  function keepUnsourcedDays(rebuilt, raw, rows = [], tombstones = []) {
+    const old = healthDaysOf(raw);
+    if (!old) return rebuilt;
+    const covered = new Set(rows.map((r) => r.day));
+    for (const t of normalizeTombstones(tombstones).values()) if (t.kind === 'wellness') covered.add(t.id.slice(t.id.indexOf(':') + 1));
+    const kept = Object.entries(old).filter(([day, rec]) => rec && typeof rec === 'object' && !covered.has(day) && !rebuilt.days[day]);
+    if (!kept.length) return rebuilt;
+    return { ...rebuilt, days: Object.fromEntries([...Object.entries(rebuilt.days), ...kept].sort((a, b) => a[0].localeCompare(b[0]))) };
   }
 
   /** Merges synced settings maps ({ key: { value, updatedAt } }) + setting tombstones. */
@@ -351,10 +453,13 @@
         const res = mergeChat(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0);
         if (res.value !== null) out[k] = res;
       } else if (k === 'apex_velo_profiles') {
-        const res = mergeProfiles(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0);
+        const res = mergeProfiles(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0, tombstones);
         if (res.value !== null) out[k] = res;
       } else if (k === 'apex_velo_saved_workouts') {
-        const res = mergeSavedWorkouts(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0);
+        const res = mergeSavedWorkouts(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0, tombstones);
+        if (res.value !== null) out[k] = res;
+      } else if (k === 'apex_health_v1') {
+        const res = mergeHealth(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0);
         if (res.value !== null) out[k] = res;
       } else if (k === 'apex_training_block') {
         const res = mergeTrainingBlock(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0);
@@ -579,9 +684,11 @@
 
   const VeloSync = {
     SYNCED_SETTINGS: [...SYNCED_SETTINGS],
+    LIST_SETTINGS: Object.keys(LIST_KINDS),
     DEFAULT_WELLNESS_ORDER,
     WELLNESS_GROUPS,
     isSyncedSetting,
+    isValidRide,
     rideMetaJson,
     formatRideHash,
     mergeRides,
@@ -589,6 +696,12 @@
     mergeProfiles,
     mergeSavedWorkouts,
     mergeTrainingBlock,
+    mergeHealth,
+    isAppleDay,
+    keepUnsourcedDays,
+    listRemovals,
+    listTombstones,
+    deletedListItems,
     mergeSettings,
     mergeWellnessRows,
     buildHealthStore,

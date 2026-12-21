@@ -33,22 +33,26 @@
         es.addEventListener('sync', (ev) => {
           let data = null;
           try { data = JSON.parse(ev.data || 'null'); } catch { /* ignore */ }
-          if (!data || (Number.isSafeInteger(data.revision) && data.revision <= VeloStorage.revision)) return;
+          if (!data || (Number.isSafeInteger(data.revision) && data.revision <= VeloStorage.base)) return;
           this.scheduleLiveServerSync();
         });
-        this._disposers.push(() => { try { es.close(); } catch { /* ignore */ } });
+        // A save went through, but someone else had changed other data since this tab loaded it.
+        VeloStorage.onBehind = () => this.scheduleLiveServerSync();
+        this._disposers.push(() => { clearTimeout(this._liveSyncTimer); VeloStorage.onBehind = null; es.close(); });
       }
     },
 
-    scheduleLiveServerSync() {
+    scheduleLiveServerSync(delay = 400) {
       clearTimeout(this._liveSyncTimer);
       this._liveSyncTimer = setTimeout(() => {
-        if (this.isPlaying || (this.hasUnsavedRide && this.hasUnsavedRide()) || (window.VeloStorage?.pending?.length)) {
-          this.scheduleLiveServerSync();
-          return;
-        }
-        this.applyLiveServerSync().catch(() => {});
-      }, 400);
+        if (VeloStorage.conflict) return; // the page asks for a reload
+        // Not during a ride: its save is accepted anyway, and nothing on the ride screen may jump.
+        if (this.hasUnsavedRide()) return this.scheduleLiveServerSync(5000);
+        // Nor while rides are being imported or sent to Strava: those still have to write their result.
+        if (this._bulk || this.stravaPolls?.size || this.completedWorkouts.some((r) => this.stravaStateOf(r).state === 'sending')) return this.scheduleLiveServerSync(5000);
+        if (this._liveSyncBusy || VeloStorage.pending.length) return this.scheduleLiveServerSync();
+        this.applyLiveServerSync().catch(() => this.scheduleLiveServerSync(5000));
+      }, delay);
     },
 
     async applyLiveServerSync() {
@@ -56,45 +60,56 @@
       this._liveSyncBusy = true;
       try {
         const state = await VeloStorage.reloadFromServer();
-        if (!state || !Array.isArray(state.rides)) return;
-        this.completedWorkouts = structuredClone(state.rides);
-        this.profiles = this.loadProfiles ? this.loadProfiles() : this.profiles;
-        if (this.setActiveProfile && state.settings?.apex_velo_active_prof_id) {
-          const id = state.settings.apex_velo_active_prof_id;
-          if (this.profiles.some((p) => p.id === id)) this.setActiveProfile(id, false);
-        }
-        if (this.loadHealthStore && this.refreshHealthDerived) {
-          this.healthStore = this.loadHealthStore();
-          this.refreshHealthDerived();
-        }
-        if (this.blockPlanner && window.VeloBlockPlanner) {
-          this.blockPlanner.block = VeloBlockPlanner.load();
-          if (this.renderTrainingBlock) this.renderTrainingBlock();
-        }
-        if (this._coachReady) {
-          try {
-            const s = JSON.parse(localStorage.getItem('apex_ask_v1') || 'null');
-            if (s && Array.isArray(s.messages)) {
-              this.askMessages = s.messages;
-              this.askClearedAt = Number(s.clearedAt) || 0;
-              if (s.period) this.askPeriod = s.period;
-              if (s.from !== undefined) this.askFrom = s.from;
-              if (s.to !== undefined) this.askTo = s.to;
-              this._coachShown = this.askMessages.length;
-              if (this.renderAskThread) this.renderAskThread();
-            }
-          } catch { /* ignore */ }
-        }
-        this.renderHistoryTable && this.renderHistoryTable();
-        this.recalculatePmc && this.recalculatePmc();
-        this.refreshAnalytics && this.refreshAnalytics();
-        this.renderCalendarView && this.renderCalendarView();
-        this.renderRiderSummary && this.renderRiderSummary();
-        this.updateHeroStats && this.updateHeroStats();
-        this.showToast && this.showToast('Synced updates from your phone.', 'info');
+        if (!state) return this.scheduleLiveServerSync(5000);
+        if (!Array.isArray(state.rides)) return;
+        // Known rides are updated in place, so code that still holds one does not write to a copy nobody saves.
+        const mine = new Map(this.completedWorkouts.map((r) => [String(r.id), r]));
+        const rides = state.rides.map((r) => {
+          const old = mine.get(String(r.id));
+          if (!old) return r;
+          for (const k of Object.keys(old)) delete old[k];
+          return Object.assign(old, r);
+        });
+        this.applyServerState({ ...state, rides });
+        this.showToast('Loaded the latest changes from your phone or another tab.', 'info');
       } finally {
         this._liveSyncBusy = false;
       }
+    },
+
+    /** Shows saved data that changed outside this page (a sync, another tab): also what the Android app calls after a sync. */
+    applyServerState(state) {
+      this.completedWorkouts = state.rides;
+      this.profiles = this.loadProfiles();
+      this.setActiveProfile(this.loadActiveProfileId(), false);
+      this.workoutLibrary = this.buildWorkoutLibrary();
+      this.renderWorkoutCatalog(this.currentCatalogFilter || 'all', this.currentCatalogSearch || '');
+      this.healthStore = this.loadHealthStore();
+      this.refreshHealthDerived();
+      if (this.blockPlanner && window.VeloBlockPlanner) {
+        this.blockPlanner.block = VeloBlockPlanner.load();
+        this.renderTrainingBlock();
+      }
+      if (this._coachReady) {
+        try {
+          const s = JSON.parse(localStorage.getItem('apex_ask_v1') || 'null');
+          if (s && Array.isArray(s.messages)) {
+            this.askMessages = s.messages;
+            this.askClearedAt = Number(s.clearedAt) || 0;
+            if (s.period) this.askPeriod = s.period;
+            if (s.from !== undefined) this.askFrom = s.from;
+            if (s.to !== undefined) this.askTo = s.to;
+            this._coachShown = this.askMessages.length;
+            this.renderAskThread();
+          }
+        } catch { /* an unreadable conversation stays as it is */ }
+      }
+      this.renderHistoryTable();
+      this.recalculatePmc();
+      this.refreshAnalytics();
+      this.renderCalendarView();
+      this.renderRiderSummary();
+      this.updateHeroStats();
     },
 
     async renderSyncSettings(status) {

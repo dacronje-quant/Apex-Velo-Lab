@@ -338,12 +338,6 @@ export class TrainTab {
 
   // -------------------------------------------------------------------------------------------- Workouts --
 
-  toggleSearch() {
-    this.searching = true;
-    this.renderWorkouts();
-    if (this.searching) this.workoutsEl.querySelector('#avWorkoutSearch')?.focus();
-  }
-
   renderWorkouts() {
     const app = this.app;
     const el = this.workoutsEl;

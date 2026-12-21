@@ -1,10 +1,14 @@
 // SQLite owns saved data. Browser storage is a compatibility cache and a recovery outbox.
 (function () {
   const keyAllowed = k => /^apex_[a-zA-Z0-9_:-]{1,180}$/.test(k) && !['apex_velo_history', 'apex_auto_backup', 'apex_sqlite_migration'].includes(k);
-  const V = window.VeloStorage = { enabled: false, revision: 0, pending: [], error: null, conflict: false };
+  // `base` is the revision this tab last loaded in full, `tab` its ID. Sent with every save, they let the PC accept a
+  // save although a phone sync or another tab saved something else meanwhile (see checkConcurrent in sqlite-store.cjs).
+  const V = window.VeloStorage = { enabled: false, revision: 0, base: 0, tab: '', writes: 0, pending: [], error: null, conflict: false, onBehind: null };
   const native = {};
   for (const k of ['getAllRides', 'saveRidesBatch', 'saveRide', 'applyRideChanges', 'deleteRide', 'clearAllRides', 'putSetting', 'getSetting', 'listSettings', 'deleteSetting']) native[k] = VeloDB[k].bind(VeloDB);
-  const uuid = () => crypto.randomUUID().replace(/-/g, '_');
+  // Not crypto.randomUUID: browsers offer that only on https or localhost, and the app also opens on a plain http address.
+  const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  V.tab = uuid();
   let queuedAt = 0;
   // A change the user was told had failed (delete, clear) must never run later behind their back.
   const destructive = t => { const c = t.request || t.input || {}; return !!(c.clear || c.del?.length || c.dbDelete?.length); };
@@ -36,12 +40,13 @@
   V.enqueue = function (change, url = '/save', { rideSignatures = [], orderKey } = {}) {
     if (!V.enabled) return Promise.reject(new Error('Local database unavailable.'));
     const input = structuredClone(change);
-    const task = { input, url, rideSignatures, orderKey, operationId: uuid(), queuedAt: queuedAt = Math.max(Date.now(), queuedAt + 1) };
+    V.writes++;
+    const task = { input, url, rideSignatures, orderKey, base: V.base, tab: V.tab, operationId: uuid(), queuedAt: queuedAt = Math.max(Date.now(), queuedAt + 1) };
     task.promise = new Promise((resolve, reject) => { task.resolve = resolve; task.reject = reject; });
     // Always attach a rejection handler, even for callers which rely on the visible save status.
     task.promise.catch(() => {});
     task.persisted = native.putSetting({ key: 'sqlite_pending:' + task.operationId, storeId: V.storeId,
-      input: task.input, url: task.url, operationId: task.operationId, queuedAt: task.queuedAt });
+      input: task.input, url: task.url, base: task.base, tab: task.tab, operationId: task.operationId, queuedAt: task.queuedAt });
     V.pending.push(task); V.render();
     if (V.conflict) task.reject(new Error(V.error || 'Reload this tab before saving again.'));
     else V.pump();
@@ -54,11 +59,13 @@
       while (V.pending.length) {
         const task = V.pending[0];
         if (!await task.persisted) V.recoveryUnavailable = true;
-        if (!task.request) task.request = { ...task.input, revision: V.revision, operationId: task.operationId };
+        if (!task.request) task.request = { ...task.input, revision: V.revision, base: task.base, tab: task.tab, operationId: task.operationId };
         // Persist BEFORE posting; a lost response is safe to replay with this exact operation ID.
         if (!await native.putSetting({ key: 'sqlite_pending:' + task.operationId, storeId: V.storeId, request: task.request, url: task.url, queuedAt: task.queuedAt })) V.recoveryUnavailable = true;
         const result = await V.request(task.url, task.request);
         V.revision = result.revision; V.error = null;
+        // Nobody else changed anything since `base`, so this tab knows everything up to its own save.
+        if (!result.behind && task.tab === V.tab && Number.isSafeInteger(result.revision)) V.base = Math.max(V.base, result.revision);
         // Update the comparison cache in server commit order, even after the caller saw a retryable failure.
         // Replayed outbox entries have no in-memory signatures: invalidate their rides rather than skipping
         // a later save against the old cache. No cache update may wait for an asynchronous browser mirror.
@@ -71,6 +78,7 @@
         if (task.orderKey !== undefined) committedOrder = task.orderKey;
         await native.deleteSetting('sqlite_pending:' + task.operationId);
         V.pending.shift(); task.resolve(result); V.render();
+        if (result.behind && V.onBehind) V.onBehind();
       }
     } catch (e) {
       // 409: another tab saved first, so stop and reload. Any other 4xx: the server refused this request and it
@@ -146,15 +154,15 @@
         }
         try { browserStorage.setItem('apex_sqlite_migration',state.storeId); } catch {} // A full browser cache must not block confirmed PC storage.
       }
-      V.enabled = true; V.revision = state.revision; V.storeId = state.storeId; V.dir = state.dir; V.file = state.file;
+      V.enabled = true; V.revision = V.base = state.revision; V.storeId = state.storeId; V.dir = state.dir; V.file = state.file;
       const outbox = (await native.listSettings('sqlite_pending:')) || [];
       for (const item of outbox.filter(s => s.storeId === V.storeId).sort((a,b) => (a.queuedAt || 0) - (b.queuedAt || 0))) {
         const task = { request: item.request, input: item.input, url: item.url, operationId: item.request?.operationId || item.operationId,
-          queuedAt: item.queuedAt, persisted: Promise.resolve(true), resolve() {}, reject() {} };
+          base: item.base, tab: item.tab, queuedAt: item.queuedAt, persisted: Promise.resolve(true), resolve() {}, reject() {} };
         V.pending.push(task);
       }
       if (V.pending.length) {
-        await V.pump(); state = await V.request(''); V.revision = state.revision;
+        await V.pump(); state = await V.request(''); V.revision = V.base = state.revision;
         if (V.conflict) {
           // Reload resolves the tab conflict without discarding its retained unsaved operations.
           // Quarantine them for export; never automatically rebase them over newer data.
@@ -185,8 +193,10 @@
           k = String(k); v = String(v);
           if (!keyAllowed(k)) { storage.setItem(k,v); unrelated[k] = v; return; }
           if (cache.get(k) === v) return;
+          // What this save deletes from a list (workouts, riders), so a merge with newer data does not bring it back.
+          const gone = window.VeloSync?.listRemovals?.(k, cache.get(k), v) || [];
           cache.set(k,v); try { storage.setItem(k,v); } catch {}
-          V.enqueue({ settings: { [k]: v } }).catch(() => {});
+          V.enqueue({ settings: { [k]: v }, ...(gone.length ? { removed: { [k]: gone } } : {}) }).catch(() => {});
         },
         removeItem(k) {
           k = String(k);
@@ -201,7 +211,7 @@
       };
       V.applyRemoteState = function (state) {
         if (!state || typeof state !== 'object') return;
-        if (Number.isSafeInteger(state.revision)) V.revision = state.revision;
+        if (Number.isSafeInteger(state.revision)) V.revision = V.base = state.revision;
         const nextSettings = state.settings && typeof state.settings === 'object' ? state.settings : {};
         for (const k of [...cache.keys()]) {
           if (!Object.prototype.hasOwnProperty.call(nextSettings, k)) {
@@ -218,9 +228,17 @@
       };
       V.reloadFromServer = async function () {
         if (!V.enabled) return null;
-        const state = await V.request('');
-        V.applyRemoteState(state);
-        return state;
+        // A save made while the state is on its way is not in it; load again rather than show the older value.
+        for (let i = 0; i < 5 && !V.conflict; i++) {
+          if (V.pending.length) await V.flush().catch(() => {});
+          const writes = V.writes;
+          if (V.pending.length) return null;
+          const state = await V.request('');
+          if (writes !== V.writes) continue;
+          V.applyRemoteState(state);
+          return state;
+        }
+        return null;
       };
       Object.defineProperty(window, 'localStorage', { configurable: true, get: () => mirror });
       const write = async (input, cacheState) => {

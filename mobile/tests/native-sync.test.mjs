@@ -91,7 +91,7 @@ test('NativeSync reloads storage before remerging wellness so saveHealthStore ne
     hasUnsavedRide: () => false,
     completedWorkouts: [],
     healthStore: { v: 1, days: {} },
-    loadHealthStore: () => ({ v: 1, days: {} }),
+    applyServerState: () => order.push('applyServerState'),
     refreshHealthDerived: () => order.push('refreshHealthDerived'),
     afterHealthChange: () => order.push('afterHealthChange'),
     saveHealthStore: () => {
@@ -139,6 +139,7 @@ test('NativeSync reloads storage before remerging wellness so saveHealthStore ne
   const r = await sync.sync({ reason: 'test' });
   assert.equal(r.ok, true);
   assert.ok(order.indexOf('reloadStorage') >= 0);
+  assert.ok(order.indexOf('applyServerState') > order.indexOf('reloadStorage'));
   assert.ok(order.indexOf('remerge') > order.indexOf('reloadStorage'));
   assert.ok(order.includes('saveHealthStore@rev2'));
 });

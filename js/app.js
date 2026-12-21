@@ -12,6 +12,9 @@
  *   app-coach.js      - AI coach UI and the workout-architect preview
  * Pure math lives in velo-metrics / velo-analytics / velo-progress / velo-export.
  */
+/** Workouts a phone shows before "Show all" (desktop always shows the full list). */
+const CATALOG_PHONE_ROWS = 12;
+
 class VeloApp {
   constructor() {
     this._el = new Map();
@@ -34,7 +37,7 @@ class VeloApp {
     this.calendarYearOffset = 0;
 
     // Library & active workout
-    this.workoutLibrary = [...this.loadSavedWorkouts(), ...JSON.parse(JSON.stringify(DEFAULT_WORKOUT_LIBRARY))];
+    this.workoutLibrary = this.buildWorkoutLibrary();
     this.currentWorkout = JSON.parse(JSON.stringify(this.workoutLibrary[0]));
     this.intervalIndex = 0;
     this.intervalSecondsRemaining = this.currentWorkout.intervals[0].duration;
@@ -222,6 +225,27 @@ class VeloApp {
         const target = m.querySelector('.close-modal, button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])');
         if (target) target.focus();
       }
+    }
+  }
+
+  /** The dialog on top: the one opened last. */
+  topModal() {
+    const open = [...document.querySelectorAll('.modal-overlay.open')];
+    const last = (this._modalStack || []).slice().reverse().map(x => this.$(x.id)).find(m => m?.classList.contains('open'));
+    return last || open[open.length - 1] || null;
+  }
+
+  /** Tab stays inside the open dialog: from the last control to the first, and back with Shift. */
+  keepTabInModal(e) {
+    const m = this.topModal();
+    if (!m) return;
+    const list = [...m.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')]
+      .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    if (!list.length) return;
+    const first = list[0], last = list[list.length - 1], at = document.activeElement;
+    if (!m.contains(at) || at === (e.shiftKey ? first : last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
     }
   }
 
@@ -419,6 +443,10 @@ class VeloApp {
     } catch (e) { return []; }
   }
 
+  buildWorkoutLibrary() {
+    return [...this.loadSavedWorkouts(), ...JSON.parse(JSON.stringify(DEFAULT_WORKOUT_LIBRARY))];
+  }
+
   saveSavedWorkouts(list) {
     try { localStorage.setItem('apex_velo_saved_workouts', JSON.stringify(list)); } catch (e) { /* ignore */ }
   }
@@ -508,7 +536,10 @@ class VeloApp {
             </div>
           </div>
         </article>`;
-    }).join('');
+    }).join('') + (filtered.length > CATALOG_PHONE_ROWS && !this.catalogShowAll
+      ? `<button type="button" class="btn catalog-more" data-act="show-all">Show all ${filtered.length} workouts</button>` : '');
+    // On a phone the list stops after a first screenful or two (css: .workout-cards-grid.short).
+    container.classList.toggle('short', !this.catalogShowAll);
     if (this.activeTab === 'workouts') {
       container.querySelectorAll('canvas.w-card-profile').forEach(c => {
         const w = this.workoutLibrary.find(x => x.id === c.dataset.profile);
@@ -1229,8 +1260,20 @@ class VeloApp {
     if (t) t.textContent = `(${left})`;
   }
 
+  /** Stop & Save asks first, so a stray tap never ends a ride. The ride goes on while the question is open. */
+  askFinishWorkout() {
+    if (!this.hasUnsavedRide() || !this.totalElapsedSeconds) return this.finishWorkout();
+    const short = this.totalElapsedSeconds < 300;
+    this.setText('finishRideText', `${this.fmtTime(this.totalElapsedSeconds)} recorded. ${short ? 'Save it to your history, or discard it if it was only a try-out.' : 'It will be saved to your history.'}`);
+    this.$('btnFinishRideDiscard').hidden = !short;
+    this._finishAsked = true;
+    this.openModal('finishRideModal');
+  }
+
   finishWorkout(isNaturalEnd = false, { fanfare = true, rampTest = null } = {}) {
     if (this.isWorkoutCompleted) return;
+    // The workout may end by itself while the question is open.
+    if (this._finishAsked) { this._finishAsked = false; this.closeModal('finishRideModal'); }
     this._easySpinOffer = null;
     this.renderEasySpinOffer();
     this.isPlaying = false;
@@ -1450,7 +1493,7 @@ class VeloApp {
         if (/cancel/i.test(msg)) this.showToast(`${this.deviceLabel(kind)} pairing cancelled.`, 'info');
         else this.showToast(`No ${this.deviceLabel(kind)} found. ${this.deviceWakeHint(kind)}`, 'warning');
       } else if (err && err.name === 'SecurityError') {
-        this.showToast('Bluetooth blocked by the browser. Open the app with Launch-Apex-Velo.bat (http://localhost:8080).', 'error');
+        this.showToast('Bluetooth blocked by the browser. Open the app on this computer at http://localhost:8080.', 'error');
       } else if (err && err.name === 'NotAllowedError') {
         this.showToast('Bluetooth permission denied. Allow Bluetooth for localhost in Chrome site settings.', 'error');
       } else if (err && (err.name === 'NetworkError' || err.name === 'TimeoutError')) {
@@ -1757,6 +1800,8 @@ class VeloApp {
     this.setText('hudIntervalName', `Interval ${this.intervalIndex + 1}: ${iv.name}`);
     this.setText('hudIntervalTargetTag', `Target: ${targetW}W (${pct}%)`);
     this.setText('hudCadenceTargetTag', `${targetCad} RPM Target`);
+    // While riding, updateHudDisplays shows the target with the difference to the current cadence.
+    if (!this.isPlaying) ['valCadenceSub', 'zenCadenceTarget'].forEach(id => this.setText(id, `TGT: ${targetCad} RPM`));
     this.setText('valTargetPower', targetW + 'W');
     this.setText('hudIntervalCountdown', this.fmtTime(this.intervalSecondsRemaining));
     this.updatePowerSourceBadge();
@@ -2270,7 +2315,7 @@ class VeloApp {
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(0, ftpY); g.lineTo(w, ftpY); g.stroke();
       g.setLineDash([]);
-      g.font = '600 10px "Figtree", system-ui, sans-serif';
+      g.font = '600 11px "Figtree", system-ui, sans-serif';
       const lw = g.measureText(label).width + 14;
       g.fillStyle = 'rgba(12, 16, 34, 0.85)';
       g.beginPath();
@@ -2404,7 +2449,10 @@ class VeloApp {
     if (tabKey === 'ask') { tabKey = 'ai-coach'; if (this.setCoachIntent) this.setCoachIntent('chat'); }
     const btn = document.querySelector(`.nav-btn[data-tab="${tabKey}"]`);
     if (!btn) return;
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.nav-btn').forEach(b => {
+      b.classList.toggle('active', b === btn);
+      if (b === btn) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
     document.querySelectorAll('.tab-view').forEach(v => v.classList.toggle('active', v.id === 'view-' + tabKey));
     this.activeTab = tabKey;
     this.handleTabSwitched(tabKey);
@@ -2459,6 +2507,12 @@ class VeloApp {
         e.stopPropagation();
         if (act.dataset.act === 'load') this.loadWorkoutIntoCockpit(act.dataset.id);
         else if (act.dataset.act === 'delete') this.deleteWorkout(act.dataset.id);
+        else if (act.dataset.act === 'show-all') {
+          const from = document.querySelectorAll('#workoutCardsContainer .workout-preset-card')[CATALOG_PHONE_ROWS];
+          this.catalogShowAll = true;
+          this.renderWorkoutCatalog(this.currentCatalogFilter, this.currentCatalogSearch);
+          if (from) document.querySelector(`#workoutCardsContainer [data-id="${CSS.escape(from.dataset.id)}"]`)?.focus({ preventScroll: true });
+        }
         return;
       }
       const card = e.target.closest('.workout-preset-card');
@@ -2491,8 +2545,10 @@ class VeloApp {
       if (e.target.classList.contains('tbl-iv-name')) iv.name = e.target.value;
       else if (e.target.classList.contains('tbl-iv-pct')) iv.pctFtp = Math.max(20, Math.min(300, parseFloat(e.target.value) || iv.pctFtp));
       else if (e.target.classList.contains('tbl-iv-dur')) {
+        // The current step keeps the time already ridden; one cut shorter than that ends right away.
+        const ridden = idx === this.intervalIndex ? iv.duration - this.intervalSecondsRemaining : 0;
         iv.duration = Math.max(5, parseInt(e.target.value, 10) || iv.duration);
-        if (idx === this.intervalIndex) this.intervalSecondsRemaining = Math.min(this.intervalSecondsRemaining, iv.duration);
+        if (idx === this.intervalIndex) this.intervalSecondsRemaining = Math.max(1, iv.duration - ridden);
       }
       this.renderIntervalTrack();
       this.populateCustomIntervalTable();
@@ -2504,6 +2560,7 @@ class VeloApp {
     });
     this.on(this.$('btnAddIntervalRow'), 'click', () => {
       this.currentWorkout.intervals.push({ name: 'New Step', duration: 180, pctFtp: 90 });
+      this.updateHudTitles();
       this.renderIntervalTrack();
       this.populateCustomIntervalTable();
     });
@@ -2522,7 +2579,10 @@ class VeloApp {
 
     // Playback
     this.on(this.$('btnPlayPause'), 'click', () => this.togglePlayPause());
-    this.on(this.$('btnEndWorkout'), 'click', () => this.finishWorkout());
+    this.on(this.$('btnEndWorkout'), 'click', () => this.askFinishWorkout());
+    this.on(this.$('btnFinishRideSave'), 'click', () => { this.closeModal('finishRideModal'); this.finishWorkout(); });
+    this.on(this.$('btnFinishRideKeep'), 'click', () => this.closeModal('finishRideModal'));
+    this.on(this.$('btnFinishRideDiscard'), 'click', () => { this.closeModal('finishRideModal'); this.resetWorkout(false); this.showToast('Ride discarded.'); });
     this.on(this.$('btnResetWorkout'), 'click', () => this.resetWorkout(true));
     // The browser drops a wake lock when the tab is hidden; take it back when the rider returns.
     this.on(document, 'visibilitychange', () => { if (document.visibilityState === 'visible' && this.isPlaying) this.acquireWakeLock(); });
@@ -2699,9 +2759,16 @@ class VeloApp {
   }
 
   removeInterval(idx) {
-    if (this.currentWorkout.intervals.length <= 1) return;
-    this.currentWorkout.intervals.splice(idx, 1);
-    if (this.intervalIndex >= this.currentWorkout.intervals.length) this.intervalIndex = this.currentWorkout.intervals.length - 1;
+    const ivs = this.currentWorkout.intervals;
+    if (ivs.length <= 1 || !ivs[idx]) return;
+    ivs.splice(idx, 1);
+    if (idx < this.intervalIndex) this.intervalIndex--; // the same step stays current, with its countdown
+    else if (idx === this.intervalIndex) {
+      this.intervalIndex = Math.min(this.intervalIndex, ivs.length - 1);
+      this.intervalSecondsRemaining = ivs[this.intervalIndex].duration;
+      if (this.isPlaying) this.ergApplyNow(true);
+    }
+    this.updateHudTitles();
     this.renderIntervalTrack();
     this.populateCustomIntervalTable();
   }
@@ -2714,8 +2781,7 @@ class VeloApp {
       if (e.code === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (openModals.length) {
           e.preventDefault();
-          const stacked = (this._modalStack || []).slice().reverse().find(x => this.$(x.id)?.classList.contains('open'));
-          const topId = stacked ? stacked.id : openModals[openModals.length - 1].id;
+          const topId = this.topModal().id;
           if (topId === 'shareCardModal' && this.closeShareCard) this.closeShareCard();
           else this.closeModal(topId);
           return;
@@ -2725,9 +2791,8 @@ class VeloApp {
         if (document.body.classList.contains('focus-mode')) this.toggleFocusMode();
         return;
       }
-      // Devices controls keep normal Tab, Space and arrow behavior. Ride shortcuts
-      // must never change resistance or skip steps while a dialog is being used.
-      if (openModals.length) return;
+      // Ride shortcuts must never change resistance or skip steps while a dialog is being used.
+      if (openModals.length) { if (e.code === 'Tab') this.keepTabInModal(e); return; }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'Tab' || ((tag === 'button' || tag === 'summary') && ['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowRight'].includes(e.code))) return;
       if (['Space','ArrowUp','ArrowDown','ArrowRight','KeyS'].includes(e.code) && this.activeTab !== 'cockpit' && !this.isZenMode) return;
@@ -2858,6 +2923,9 @@ class VeloApp {
 }
 /** Ride-view power averaging choices in seconds (1 = current). */
 VeloApp.POWER_VIEWS = [1, 3, 5, 10];
+/** What starts the local server on this kind of computer, for messages. */
+VeloApp.ON_WINDOWS = typeof navigator === 'undefined' || /^Win|Windows/.test(navigator.platform || navigator.userAgent || '');
+VeloApp.LAUNCHER = VeloApp.ON_WINDOWS ? 'Launch-Apex-Velo.bat' : 'npm start';
 
 let app = null;
 window.addEventListener('DOMContentLoaded', async () => {

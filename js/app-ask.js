@@ -114,8 +114,8 @@
       const asking = (this.coachIntent || 'chat') === 'chat';
       warn.hidden = c.isLive || !asking;
       this.setText('askEngineWarnText', c.engine.reachable
-        ? `Questions need a ${c.providerLabel} key: add ${VeloAiCoach.PROVIDERS[c.provider].keyName} to .env and restart Launch-Apex-Velo.bat. Workouts and plans work without one.`
-        : 'Questions need the local server: open the app with Launch-Apex-Velo.bat. Workouts and plans work without it.');
+        ? `Questions need a ${c.providerLabel} key: add ${VeloAiCoach.PROVIDERS[c.provider].keyName} to .env and restart the app server (${VeloApp.LAUNCHER}). Workouts and plans work without one.`
+        : 'Questions need the local server: open the app with ' + VeloApp.LAUNCHER + '. Workouts and plans work without it.');
     },
 
     /** The text summary of the chosen period the AI answers from (memoised until the data changes). */

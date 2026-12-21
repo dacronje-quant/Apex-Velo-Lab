@@ -21,6 +21,8 @@ Run one canonical Apex Velo Lab server on your home PC today (or an always-on Ma
    tailscale serve --bg http://127.0.0.1:8080
    ```
    - Chrome/Edge on any PC on your Tailnet can now open `https://your-pc-name.your-tailnet.ts.net` (Web Bluetooth works over HTTPS!).
+   - Use `tailscale serve` only, never `tailscale funnel`: Funnel publishes the app on the public internet, and the app has no login. The server refuses visitors that arrive through Funnel.
+   - Everyone on your Tailnet who can reach this computer gets the same access as you: rides, health data and settings. If you share your Tailnet, limit who can reach it with [access rules](https://tailscale.com/kb/1018/acls).
    - In **Settings > Sync**, copy the pairing link or scan the QR code into the Android APK (**You > Connections > Home server**).
 
 4. **AI keys & Apple Health:**

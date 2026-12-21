@@ -8,8 +8,8 @@
       const duration = 1800 + (i % 5) * 600, avgPower = 105 + (i % 6) * 12, np = avgPower + 6;
       return { id: `demo_ride_${i}`, date: date.toISOString(), name: ['Endurance', 'Tempo', 'Easy spin'][i % 3] + ' (synthetic)',
         profileName: profile.name, title: ['Endurance', 'Tempo', 'Easy spin'][i % 3] + ' (synthetic)', duration, durationMin: duration / 60, avgWatts: avgPower, maxWatts: avgPower + 35, np, if: np / profile.ftp,
-        tss: Math.round(duration / 3600 * (np / profile.ftp) ** 2 * 100), distanceKm: duration / 3600 * 27,
-        totalDistanceMeters: duration / 3600 * 27000, totalCalories: Math.round(avgPower * duration / 1000), kj: Math.round(avgPower * duration / 1000), avgHr: 115 + i % 25, maxHr: 150 + i % 15,
+        tss: Math.round(duration / 3600 * (np / profile.ftp) ** 2 * 100), distanceKm: Math.round(duration / 3600 * 270) / 10,
+        totalDistanceMeters: Math.round(duration / 3600 * 27000), totalCalories: Math.round(avgPower * duration / 1000), kj: Math.round(avgPower * duration / 1000), avgHr: 115 + i % 25, maxHr: 150 + i % 15,
         avgCadence: 88, source: 'Synthetic demo', ftpAtRide: profile.ftp };
     });
     return { riderName: profile.name, estimatedFtp: profile.ftp, maxHeartRate: profile.maxHr, rides,

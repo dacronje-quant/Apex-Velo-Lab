@@ -39,7 +39,7 @@ html.apex-native {
 .apex-native .av-workout-card.av-wk-loaded { border-color: #78caff; }
 .apex-native .av-workout-grid .av-wk-all { grid-column: 1/-1; }
 @media (min-width: 650px) { .apex-native .av-workout-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
-.apex-native :is(.av-note, .av-row-text small, .av-row-end, .field-help, .form-hint, .input-hint) {
+.apex-native :is(.av-note, .av-row-text small, .av-row-end, .field-help, .form-hint) {
   font-size: 14px; line-height: 1.5; color: var(--text-2);
 }
 .apex-native :is(.av-label, .eyebrow, .form-group > label, .field > span, .av-field > span) {
@@ -87,7 +87,6 @@ html.apex-native {
 /* A link is navigation; an action is a button. Ordinary descriptions do not borrow link styling. */
 .apex-native a[href]:not(.btn) { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
 .apex-native button.av-text-action { color: var(--cyan); border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; font: inherit; padding: 8px 0; min-height: 48px; cursor: pointer; }
-.apex-native .av-link-note { color: var(--text-2); }
 .apex-native :is(.chip, .av-row-end):not(button):not(a) { cursor: default; }
 .apex-native button.av-row:active, .apex-native .btn:active { background-color: #23334b; }
 .apex-native :is(.btn-primary, .btn-start, .btn-ai):active { background: #87ceff; color: #071525; }
@@ -114,7 +113,6 @@ html.apex-native {
 .apex-native .av-day i { font-style: normal; font-size: 12px; line-height: 1; height: 12px; width: 12px; }
 .apex-native .av-day.on { border: 2px solid var(--cyan); background: #16364c; }
 .apex-native .av-wk-search input { width: 100%; }
-.apex-native .av-hist-power { display: block; font-size: 13px; color: var(--text-2); margin-top: 2px; }
 .apex-native .av-prog-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .apex-native .av-prog-kpis b { font-family: var(--font-sans); font-size: 26px; }
 .apex-native .av-prog-kpis small { white-space: normal; overflow: visible; font-size: 13px; }

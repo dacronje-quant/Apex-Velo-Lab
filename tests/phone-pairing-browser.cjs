@@ -45,8 +45,10 @@ const { fixture } = require('./sqlite-fixture.cjs');
     });
     const phone = await phoneContext.newPage();
     phone.on('pageerror', e => errors.push(e.message));
+    // The message stays in the hidden overlay after pairing, so check that it is on screen too.
+    const waitForPairPrompt = () => phone.waitForFunction(() => document.getElementById('overlay').classList.contains('show') && document.getElementById('ovTitle').textContent === 'Pair this phone');
     await phone.goto(origin + '/live.html');
-    await phone.waitForFunction(() => document.getElementById('ovTitle').textContent === 'Pair this phone');
+    await waitForPairPrompt();
     await phone.evaluate(() => { window.pairingPage = true; });
     await phone.goto(origin + '/live.html#pair=' + key);
     await phone.waitForFunction(() => document.getElementById('trPower').textContent === '178');
@@ -58,7 +60,7 @@ const { fixture } = require('./sqlite-fixture.cjs');
 
     pc.once('dialog', d => d.accept());
     await pc.locator('#btnPhoneNewKey').click();
-    await phone.waitForFunction(() => document.getElementById('ovTitle').textContent === 'Pair this phone');
+    await waitForPairPrompt();
     assert.equal((await fetch(f.base + '/api/live', { headers: { Origin: origin, 'X-Apex-Phone': key } })).status, 401);
     const nextKey = readKey(); assert.notEqual(nextKey, key);
     await publish();

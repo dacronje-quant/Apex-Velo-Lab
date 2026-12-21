@@ -69,13 +69,18 @@
     /** Adds the Apple Health data from a restored backup (days already here are kept). */
     restoreHealthStore(h) {
       if (!h || !h.days) return 0;
-      let n = 0;
+      const added = [];
       for (const [day, rec] of Object.entries(h.days)) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !rec || typeof rec !== 'object') continue;
-        if (!this.healthStore.days[day]) { this.healthStore.days[day] = rec; n++; }
+        if (!this.healthStore.days[day]) { this.healthStore.days[day] = rec; added.push(day); }
       }
-      if (n) { this.saveHealthStore(); this.refreshHealthDerived(); this.afterHealthChange(); }
-      return n;
+      if (added.length) {
+        this.saveHealthStore();
+        this.syncAppleWellnessToStore(added); // the daily values other devices sync
+        this.refreshHealthDerived();
+        this.afterHealthChange();
+      }
+      return added.length;
     },
 
     /** Applies one Health Auto Export payload. Returns the number of new readings and touched days. */
@@ -127,7 +132,9 @@
 
     /** Collects the payloads waiting on the server, stores them, then lets the server delete them. */
     async pullHealthInbox({ force = false, announce = false } = {}) {
-      if (this._healthBusy || (window.__APEX_TEST_MODE__ && !force)) return { ok: false };
+      if (window.__APEX_TEST_MODE__ && !force) return { ok: false };
+      // The app also checks by itself. A check the rider asked for waits for that one instead of ending without an answer.
+      while (this._healthBusy) { if (!force) return { ok: false }; await new Promise(r => setTimeout(r, 50)); }
       this._healthBusy = true;
       let added = 0, files = 0;
       const touched = new Set();
@@ -159,7 +166,7 @@
         }
         this._healthError = null;
       } catch (e) {
-        this._healthError = e.status === 404 || e.status === 405 ? 'Restart Launch-Apex-Velo.bat to enable Apple Health sync.'
+        this._healthError = e.status === 404 || e.status === 405 ? 'Restart the app server (' + VeloApp.LAUNCHER + ') to enable Apple Health sync.'
           : e.status === 403 ? 'Apple Health data can only be read by the app on this PC.'
           : e.name === 'QuotaExceededError' ? 'Browser storage is full. Health exports are retained on the server; free space or export a backup before retrying.'
           : e.message && !/^inbox /.test(e.message) ? e.message : 'Local server not reachable.';
@@ -230,8 +237,8 @@
         this._healthStatusError = null;
       } catch (e) {
         this._healthStatus = null;
-        this._healthStatusError = e.status === 404 || e.status === 405 ? 'Restart Launch-Apex-Velo.bat - this server version does not have Apple Health sync yet.'
-          : e.status === 403 ? 'Open the app on this PC (http://localhost) to set up Apple Health.' : 'The local server is not reachable - start Launch-Apex-Velo.bat.';
+        this._healthStatusError = e.status === 404 || e.status === 405 ? 'Restart the app server (' + VeloApp.LAUNCHER + ') - this server version does not have Apple Health sync yet.'
+          : e.status === 403 ? 'Open the app on this PC (http://localhost) to set up Apple Health.' : 'The local server is not reachable - open the app with ' + VeloApp.LAUNCHER + '.';
       }
       return this._healthStatus;
     },
@@ -263,7 +270,7 @@
       ].join('');
       const noLan = !(st.urls && st.urls.length);
       steps.innerHTML = [
-        noLan ? '<li class="backup-warn">Phone access is off: run <code>Enable-Phone-View.bat</code> once on this PC, then restart the launcher.</li>' : '',
+        noLan ? `<li class="backup-warn">${VeloApp.ON_WINDOWS ? 'Phone access is off: run <code>Enable-Phone-View.bat</code> once on this PC, then restart the launcher.' : 'No home network address found: connect this computer to your home network, then restart the app server.'}</li>` : '',
         '<li>On the iPhone install <b>Health Auto Export</b> and allow it to read <b>Heart Rate</b>, <b>Resting Heart Rate</b>, <b>Heart Rate Variability</b> and <b>Sleep Analysis</b>. Automations need its Premium tier.</li>',
         `<li>In Health Auto Export: <b>Automations &rsaquo; New automation &rsaquo; REST API</b>. URL: <code>${esc(url)}</code></li>`,
         `<li>Add a header - key <code>Authorization</code>, value <code>Bearer ${esc(st.token)}</code></li>`,
