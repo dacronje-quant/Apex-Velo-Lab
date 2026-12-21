@@ -27,20 +27,14 @@
  * append(name, bytes), stat(name) -> { size, mtimeMs } | null, rename(from, to), remove(name).
  */
 
+import VeloSync from '../../js/velo-sync.js';
 import { Sha256, writeGzipFile, hashGzipFile } from './native-snapshot.js';
 
 export const MAX_BYTES = 200 * 1024 * 1024;
 /** What the snapshots may take together on the phone before the oldest kept copies go. */
 export const BACKUP_BUDGET = 512 * 1024 * 1024;
 export const SCHEMA_VERSION = 3; // 3: sync metadata (updated_at, content_hash, samples_hash, sync_tombstones)
-const SYNCED_SETTINGS = new Set([
-  'apex_velo_profiles', 'apex_velo_active_prof_id', 'apex_velo_saved_workouts', 'apex_training_block', 'apex_block_options',
-  'apex_ask_v1', 'apex_health_v1', 'apex_coach_goal', 'apex_coach_lookback_days', 'apex_coach_intent', 'apex_coach_provider',
-  'apex_coach_model', 'apex_coach_effort', 'apex_claude_model', 'apex_claude_effort', 'apex_gemini_model',
-  'apex_ftp_source', 'apex_ftp_suggest_dismissed', 'apex_strength_load', 'apex_hevy_skip_strava_strength',
-  'apex_ana_pins', 'apex_ana_panel', 'apex_ana_more', 'apex_ana_story', 'apex_pdc_unit', 'apex_power_view', 'apex_share_card_style'
-]);
-const isSyncedSetting = (k) => typeof k === 'string' && SYNCED_SETTINGS.has(k);
+const { isSyncedSetting } = VeloSync;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 export const settingKey = (k) => typeof k === 'string' && /^apex_[a-zA-Z0-9_:-]{1,180}$/.test(k) && !['apex_velo_history', 'apex_auto_backup', 'apex_sqlite_migration'].includes(k);
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -402,10 +396,19 @@ export class NativeStore {
       }
     });
   }
+  /** Notes which riders and saved workouts a new list drops (or brings back), so the sync deletes them on the PC too. */
+  async markListChanges(key, value, ts) {
+    const [row] = await this.db.all('SELECT value FROM settings WHERE key=?', [key]);
+    const known = new Set((await this.db.all('SELECT kind, id FROM sync_tombstones')).map((t) => `${t.kind}|${t.id}`));
+    for (const t of VeloSync.listTombstones(key, row?.value, value, ts, (kind, id) => known.has(`${kind}|${id}`))) {
+      await this.db.run('INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) VALUES (?,?,?)', [t.kind, t.id, t.deletedAt]);
+    }
+  }
   async applySettings(settings, { now } = {}) {
     validateSettings(settings);
     const ts = Number.isFinite(now) ? now : this.clock().getTime();
     for (const [k, v] of Object.entries(settings)) {
+      if (v !== null && VeloSync.LIST_SETTINGS.includes(k)) await this.markListChanges(k, v, ts);
       if (v === null) {
         await this.db.run('DELETE FROM settings WHERE key=?', [k]);
         if (isSyncedSetting(k)) await this.db.run('INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) VALUES (?,?,?)', ['setting', k, ts]);
@@ -420,13 +423,15 @@ export class NativeStore {
   async putDbSettings(list) {
     for (const s of list) await this.db.run('INSERT OR REPLACE INTO db_settings VALUES (?,?)', [s.key, JSON.stringify(s)]);
   }
-  async applyRides(put, del = [], { exact = false, replace = false, now } = {}) {
+  /** `replace` removes every ride first; with `clear` that is a deletion the user asked for, which syncs like one. */
+  async applyRides(put, del = [], { exact = false, replace = false, clear = false, now } = {}) {
     put = Array.isArray(put) ? put.map(withoutSummary) : put;
     validateRides(put);
     if (!Array.isArray(del) || del.some((id) => !['number', 'string'].includes(typeof id))) fail('Invalid deleted IDs.');
     const d = this.db;
     const ts = Number.isFinite(now) ? now : this.clock().getTime();
-    if (replace) await d.run('DELETE FROM rides');
+    if (clear) await d.run("INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) SELECT 'ride', id, ? FROM rides", [ts]);
+    if (replace || clear) await d.run('DELETE FROM rides');
     for (const id of del) {
       await d.run('DELETE FROM rides WHERE id=?', [String(id)]);
       await d.run('INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) VALUES (?,?,?)', ['ride', String(id), ts]);
@@ -530,7 +535,7 @@ export class NativeStore {
   async update(input) {
     if (!await this.initialized()) fail('Finish migration before saving.', 409);
     return this.mutate(input, async () => {
-      if (input.put !== undefined || input.del !== undefined || input.clear) await this.applyRides(input.put || [], input.del || [], { exact: !!input.exact, replace: !!input.clear });
+      if (input.put !== undefined || input.del !== undefined || input.clear) await this.applyRides(input.put || [], input.del || [], { exact: !!input.exact, clear: !!input.clear });
       if (input.order) {
         if (!Array.isArray(input.order) || input.order.some((id) => !['number', 'string'].includes(typeof id))) fail('Invalid ride order.');
         for (const [position, id] of input.order.entries()) await this.db.run('UPDATE rides SET position=? WHERE id=?', [position, String(id)]);

@@ -30,7 +30,6 @@
     initStrengthAnalytics() {
       this.strMetric = 'volume';
       this.strMuscleMode = 'sets';
-      this.strLiftMetric = 'e1rm';
       this.strSelectedLift = null;
 
       const pills = document.getElementById('strWeeklyPills');
@@ -60,21 +59,6 @@
             x.setAttribute('aria-pressed', String(on));
           });
           this.renderStrengthAnalytics();
-        });
-      }
-
-      const lPills = document.getElementById('strLiftMetricPills');
-      if (lPills) {
-        this.on(lPills, 'click', (e) => {
-          const b = e.target.closest('[data-str-lift-metric]');
-          if (!b) return;
-          this.strLiftMetric = b.dataset.strLiftMetric;
-          lPills.querySelectorAll('[data-str-lift-metric]').forEach(x => {
-            const on = x === b;
-            x.classList.toggle('active', on);
-            x.setAttribute('aria-pressed', String(on));
-          });
-          this.renderStrengthLiftChart();
         });
       }
 
@@ -127,8 +111,8 @@
 
       const theme = VeloApp.CHART || {
         VIZ: { cyan: '#4aa8ff', amber: '#ffae3d', rose: '#ff5c86', violet: '#9b7bff', lime: '#3ddc97' },
-        INK: { muted: '#6f7894', grid: 'rgba(255,255,255,0.06)' },
-        axis: (extra = {}) => ({ grid: { color: 'rgba(255,255,255,0.06)', drawTicks: false }, border: { display: false }, ticks: { color: '#6f7894', padding: 6 }, ...extra })
+        INK: { muted: '#8f98b4', grid: 'rgba(255,255,255,0.06)' },
+        axis: (extra = {}) => ({ grid: { color: 'rgba(255,255,255,0.06)', drawTicks: false }, border: { display: false }, ticks: { color: '#8f98b4', padding: 6 }, ...extra })
       };
 
       const ctxW = document.getElementById('strWeeklyCanvas')?.getContext('2d');
@@ -453,8 +437,6 @@
 
       const pts = S().exerciseProgression(all, title, days);
       this._strLiftPoints = pts;
-      const metric = this.strLiftMetric || 'e1rm';
-      const valOf = (p) => (metric === 'weight' ? p.bestWeightKg : metric === 'volume' ? p.volumeKg : p.e1rmKg);
 
       const chip = document.getElementById('strLiftChip');
       if (chip) {
@@ -464,7 +446,7 @@
       }
       if (!this.strLiftChart) return;
 
-      const valid = pts.map(p => ({ x: Date.parse(p.date), y: valOf(p) })).filter(d => Number.isFinite(d.x) && d.y > 0);
+      const valid = pts.map(p => ({ x: Date.parse(p.date), y: p.e1rmKg })).filter(d => Number.isFinite(d.x) && d.y > 0);
       const trend = valid.map((d, i) => {
         const sl = valid.slice(Math.max(0, i - 4), i + 1);
         const avg = sl.reduce((a, b) => a + b.y, 0) / sl.length;
@@ -476,15 +458,13 @@
         : [];
 
       const radius = valid.length > 80 ? 2.2 : valid.length > 30 ? 3 : 4.5;
-      const lblMap = { e1rm: 'Session est. 1RM', weight: 'Session top weight', volume: 'Session volume' };
       this.strLiftChart.data.datasets[0].label = 'Trend (5-session avg)';
       this.strLiftChart.data.datasets[0].data = trend;
-      this.strLiftChart.data.datasets[1].label = lblMap[metric] || 'Session';
-      this.strLiftChart.data.datasets[1].data = pts.map(p => ({ x: Date.parse(p.date), y: valOf(p) > 0 ? valOf(p) : null }));
+      this.strLiftChart.data.datasets[1].label = 'Session est. 1RM';
+      this.strLiftChart.data.datasets[1].data = pts.map(p => ({ x: Date.parse(p.date), y: p.e1rmKg > 0 ? p.e1rmKg : null }));
       this.strLiftChart.data.datasets[1].pointRadius = radius;
       this.strLiftChart.data.datasets[2].label = prVal > 0 ? `Period best (${Math.round(prVal).toLocaleString('en-US')} kg)` : 'Period best';
       this.strLiftChart.data.datasets[2].data = prLine;
-      this.strLiftChart.options.scales.y.beginAtZero = metric === 'volume';
       this.strLiftChart.update();
     },
 

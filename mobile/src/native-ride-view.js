@@ -500,7 +500,7 @@ export class RideView {
     box.innerHTML = `<p>End this ride and save it to History?</p>
       <button type="button" class="btn btn-stop av-big" id="avEndConfirm">End and save ride</button>
       <button type="button" class="btn av-big" id="avEndCancel">Keep riding</button>`;
-    box.querySelector('#avEndConfirm').addEventListener('click', () => { this.shell.closeSheet(); this.$('btnEndWorkout')?.click(); });
+    box.querySelector('#avEndConfirm').addEventListener('click', () => { this.shell.closeSheet(); app.finishWorkout(); });
     box.querySelector('#avEndCancel').addEventListener('click', () => this.shell.closeSheet());
     this.shell.openSheet(box, { title: 'End this ride?' });
   }

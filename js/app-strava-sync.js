@@ -140,7 +140,7 @@
         r = await fetch(url, { method: 'GET', cache: 'no-store' });
         j = await r.json().catch(() => ({}));
       } catch (e) {
-        throw Object.assign(new Error('Could not reach the local server. Is Launch-Apex-Velo.bat running?'), { network: true });
+        throw Object.assign(new Error('Could not reach the local server. Is the app server (' + VeloApp.LAUNCHER + ') running?'), { network: true });
       }
       if (!r.ok) throw Object.assign(new Error(j.error || `Strava sync failed (HTTP ${r.status}).`), { status: r.status, needsConnect: !!j.needsConnect, needsReconnect: !!j.needsReconnect });
       return j;

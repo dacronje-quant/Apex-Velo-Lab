@@ -132,8 +132,6 @@ class VeloPower {
   // ------------------------------------------------------------- CP model --
   static model(t, m) { return m.cp + m.w / (t + m.w / (m.pmax - m.cp)); }
 
-  static modelCurve(m, durations) { return durations.map(t => Math.round(VeloPower.model(t, m))); }
-
   /**
    * 2-parameter work-time fit: work = CP x t + W' over the 3-20 min bests (weighted linear
    * regression). With envelope = true, bests more than 5% under the fitted line are treated as

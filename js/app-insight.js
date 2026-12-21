@@ -315,7 +315,7 @@
       if (!record || this._aiBreakdownBusy) return null;
       const coach = this.aiCoach;
       if (coach && !coach.isLive) await coach.detectEngine();
-      if (!coach || !coach.isLive) { this.showToast('The AI coach is offline - start Launch-Apex-Velo.bat and add an API key.', 'warning'); return null; }
+      if (!coach || !coach.isLive) { this.showToast('The AI coach is offline - open the app with ' + VeloApp.LAUNCHER + ' and add an API key.', 'warning'); return null; }
       const ftp = record.ftpAtRide || this.activeProfile.ftp;
       const rows = VeloInsight.intervalRows(record.samples, ftp);
       const prompt = VeloInsight.breakdownPrompt(rows, { title: record.title, ftp, minutes: Math.round((record.duration || record.samples.length) / 60), avgHr: record.avgHr, maxHr: this.activeProfile.maxHr });

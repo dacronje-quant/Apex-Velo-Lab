@@ -139,8 +139,8 @@
 
           // 9. Check History Table Distance & Speed Columns
           const histHeader = frame.contentDocument.querySelector('.history-table thead tr')?.innerHTML || '';
-          const hasDistCol = histHeader.includes('Distance') && histHeader.includes('Avg Speed');
-          log('History Table Distance & Avg Speed Columns', hasDistCol, 'Found in <thead>');
+          const speedCell = [...frame.contentDocument.querySelectorAll('#historyTableBody td[data-lbl="Distance"] .hist-sub-val')].some(x => /km\/h/.test(x.textContent));
+          log('History Table Distance Column With Avg Speed Below It', histHeader.includes('Distance') && speedCell, 'Column in <thead>, speed under the distance');
 
           const firstRow = frame.contentDocument.querySelector('#historyTableBody tr')?.innerHTML || '';
           const hasDistRow = firstRow.includes('km') || firstRow.includes('--');
@@ -183,7 +183,7 @@
             await app.clearAllWorkouts(false);
             const afterClearCount = app.completedWorkouts.length;
             const tableRowsAfterClear = frame.contentDocument.querySelectorAll('#historyTableBody tr');
-            const hasEmptyMsg = frame.contentDocument.getElementById('historyTableBody')?.textContent.includes('No completed workouts in database');
+            const hasEmptyMsg = frame.contentDocument.getElementById('historyTableBody')?.textContent.includes('No cycling rides in history yet');
             log('Clear All Workouts (Removes All History & Shows Empty State)', afterClearCount === 0 && hasEmptyMsg, `Rides: ${afterClearCount}, Empty Msg: ${hasEmptyMsg}`);
           } catch (e14) {
             log('Clear All Workouts error', false, e14.message);
@@ -194,7 +194,11 @@
             await app.resyncHealthFitHistory(true);
             const afterResyncCount = app.completedWorkouts.length;
             const tableRowsAfterResync = frame.contentDocument.querySelectorAll('#historyTableBody tr');
-            log('Re-Sync HealthFit Workouts (Restores All 104 Rides & Table Rows)', afterResyncCount === 104 && tableRowsAfterResync.length === 104, `Rides: ${afterResyncCount}, Table rows: ${tableRowsAfterResync.length}`);
+            const pager = frame.contentDocument.getElementById('histRidePager');
+            const firstPage = tableRowsAfterResync.length === 50 && !pager.hidden && /Showing 50 of 104/.test(pager.textContent);
+            pager.querySelector('[data-pager="all"]')?.click();
+            const allRows = frame.contentDocument.querySelectorAll('#historyTableBody tr').length;
+            log('Re-Sync HealthFit Workouts (Restores All 104 Rides: 50 Rows, Then All On Request)', afterResyncCount === 104 && firstPage && allRows === 104, `Rides: ${afterResyncCount}, first page: ${tableRowsAfterResync.length}, all: ${allRows}`);
           } catch (e15) {
             log('Re-Sync HealthFit Workouts', false, e15.message);
           }
@@ -255,20 +259,20 @@
           // 19. Check History Table Multi-Column Sorting
           // Sort by TSS descending
           app.sortHistory('tss');
-          const firstTssDesc = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:first-child td:nth-child(9)')?.textContent, 10) || 0;
-          const lastTssDesc = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:last-child td:nth-child(9)')?.textContent, 10) || 0;
+          const firstTssDesc = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:first-child td[data-lbl="TSS"] > div')?.textContent, 10) || 0;
+          const lastTssDesc = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:last-child td[data-lbl="TSS"] > div')?.textContent, 10) || 0;
           log('History Table Sorts by TSS Descending', firstTssDesc >= lastTssDesc && firstTssDesc > 0, `Top: ${firstTssDesc} TSS, Bottom: ${lastTssDesc} TSS`);
 
           // Toggle TSS ascending
           app.sortHistory('tss');
-          const firstTssAsc = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:first-child td:nth-child(9)')?.textContent, 10) || 0;
-          const lastTssAsc = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:last-child td:nth-child(9)')?.textContent, 10) || 0;
+          const firstTssAsc = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:first-child td[data-lbl="TSS"] > div')?.textContent, 10) || 0;
+          const lastTssAsc = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:last-child td[data-lbl="TSS"] > div')?.textContent, 10) || 0;
           log('History Table Toggles TSS Ascending', firstTssAsc <= lastTssAsc, `Top: ${firstTssAsc} TSS, Bottom: ${lastTssAsc} TSS`);
 
           // Sort by NP
           app.sortHistory('np');
-          const firstNp = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:first-child td:nth-child(7)')?.textContent, 10) || 0;
-          const lastNp = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:last-child td:nth-child(7)')?.textContent, 10) || 0;
+          const firstNp = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:first-child td[data-lbl="NP"] > div')?.textContent, 10) || 0;
+          const lastNp = parseInt(frame.contentDocument.querySelector('#historyTableBody tr:last-child td[data-lbl="NP"] > div')?.textContent, 10) || 0;
           log('History Table Sorts by Normalized Power (NP)', firstNp >= lastNp && firstNp > 0, `Top: ${firstNp}W, Bottom: ${lastNp}W`);
 
           // Reset sort to date descending
@@ -1353,7 +1357,8 @@
               const medals = [...D.querySelectorAll('#modalRideDetails .medal')].map(x => x.className.match(/medal-(\w+)/)[1]);
               uiOk = !!banner && /195 W/.test(banner.textContent) && medals.length >= 4 && medals.every(x => x === 'gold');
               app.renderHistoryTable();
-              histOk = D.querySelectorAll('tr[data-id="ride_ins_new"] .medal-gold').length >= 4 && D.querySelectorAll('tr[data-id="ride_ins_old"] .medal').length >= 1;
+              // The table shows the best two medals and counts the rest.
+              histOk = D.querySelectorAll('tr[data-id="ride_ins_new"] .medal-gold').length === 2 && /\+\d+ PR/.test(D.querySelector('tr[data-id="ride_ins_new"] .hist-row-meta').textContent) && D.querySelectorAll('tr[data-id="ride_ins_old"] .medal').length >= 1;
               D.querySelector('[data-ftp="dismiss"]').click();
               dismissOk = !D.getElementById('ftpSuggestBanner') && app.ftpSuggestionFor(r1) === null && app.activeProfile.ftp === 185;
               W.localStorage.removeItem('apex_ftp_suggest_dismissed');
@@ -1468,7 +1473,7 @@
             }
             // Offline: no internet URLs in the page; Chart.js and both fonts come from the app folder
             const html = await (await fetch('index.html', { cache: 'no-store' })).text();
-            const external = (html.match(/(src|href)="https?:\/\/[^"]+"/g) || []);
+            const external = (html.match(/<(?:script|link|img|source|iframe|video|audio)\b[^>]*\b(?:src|href)="https?:\/\/[^"]+"/g) || []); // links people click are fine
             await D.fonts.ready;
             const offlineOk = external.length === 0 && /vendor\/chart\.umd\.min\.js/.test(html) && W.Chart && W.Chart.version === '4.4.1' &&
               D.fonts.check('600 16px Inter') && D.fonts.check('700 16px "JetBrains Mono"') && (await fetch('vendor/fonts/inter-latin-400-normal.woff2')).ok;
@@ -2631,9 +2636,9 @@
                 const ftpB = JSON.stringify(app.getFtpProgressionData());
                 app.completedWorkouts = saved;
                 const analyticsOk = mmpA === mmpB && JSON.stringify(app.getFtpProgressionData()) === ftpB;
-                // history row chip + detail view with the exercise list
+                // row in the strength table + detail view with the exercise list
                 app.renderHistoryTable();
-                const chip = !!D.querySelector('tr[data-id="strava_200"] .act-chip');
+                const chip = !!D.querySelector('#strengthTableBody tr[data-id="strava_200"]') && !D.querySelector('#historyTableBody tr[data-id="strava_200"]');
                 app.showRideSummary(strength);
                 const detail = D.getElementById('modalRideDetails').innerText;
                 const detailOk = /Back Squat - 4 x 8/.test(detail) && /Imported from Strava/.test(detail);
@@ -2657,7 +2662,7 @@
                 bp.block = null; bp.save();
                 const blockOk2 = blockOk && !noLeg.some(f => /^strength_/.test(f.key));
                 return { ok: excluded && calOk && pmcOk && analyticsOk && chip && detailOk && promptOk && blockOk2,
-                  detail: `not in cycling analytics:${excluded} calendar strength card+icon:${calOk} ATL yes/CTL no (toggle):${pmcOk} MMP/FTP unaffected:${analyticsOk} history chip:${chip} detail view exercises:${detailOk} coach+block prompts:${promptOk} heavy leg day -> next key ride eased (upper body not):${blockOk2}` };
+                  detail: `not in cycling analytics:${excluded} calendar strength card+icon:${calOk} ATL yes/CTL no (toggle):${pmcOk} MMP/FTP unaffected:${analyticsOk} in the strength table only:${chip} detail view exercises:${detailOk} coach+block prompts:${promptOk} heavy leg day -> next key ride eased (upper body not):${blockOk2}` };
               });
 
               await suite('Strava Sync: Restore Points - Last 5 Kept, Undo Keeps Rides Recorded After The Sync', async () => {

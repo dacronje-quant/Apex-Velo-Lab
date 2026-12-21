@@ -586,3 +586,15 @@ test('the JSON backup export carries every ride with its samples, in pieces', as
   const chunks = await s.exportChunks({ app: 'APEX VELO LAB', profiles: [] }, { settings: { apex_x: '1' } });
   assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString('utf8')), { app: 'APEX VELO LAB', profiles: [], history: [ride], settings: { apex_x: '1' } });
 });
+
+test('clearing the history, or deleting a saved workout or rider, leaves tombstones for the sync; a restore does not', async (t) => {
+  const s = await fixture(t);
+  const lists = (workouts, riders) => ({ apex_velo_saved_workouts: JSON.stringify(workouts.map((id) => ({ id, title: id }))), apex_velo_profiles: JSON.stringify(riders.map((id) => ({ id, name: id }))) });
+  await s.migrate(await request(s, { rides: [ride, { ...ride, id: 'ride-2' }], settings: lists(['w1', 'w2'], ['a', 'b']) }));
+  const backup = await s.backup();
+  await s.update(await request(s, { clear: true, put: [{ ...ride, id: 'ride-2' }], settings: lists(['w2'], ['b']) }));
+  const marks = async () => (await s.syncManifest()).tombstones.map((x) => `${x.kind}|${x.id}`).sort();
+  assert.deepEqual(await marks(), ['profile|a', 'ride|ride-1', 'saved_workout|w1']);
+  await s.restore(await request(s, { name: backup.name }));
+  assert.deepEqual(await marks(), ['profile:live|a', 'profile|a', 'saved_workout:live|w1', 'saved_workout|w1'], 'restored items are alive again');
+});

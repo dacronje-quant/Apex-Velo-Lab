@@ -59,13 +59,7 @@
       });
       this._fanAutoTimer = setInterval(() => this.updateFanAutomatic(), 1000);
       this.on(modal, 'keydown', e => {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeModal('hardwareModal'); return; }
-        if (e.key !== 'Tab') return;
-        const focusable = [...modal.querySelectorAll('button, input, select, summary, a[href]')].filter(el => !el.disabled && el.getClientRects().length);
-        if (!focusable.length) return;
-        const first = focusable[0], last = focusable[focusable.length - 1];
-        if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeModal('hardwareModal'); }
       });
       if (this.ble.refreshPermitted) this.ble.refreshPermitted().then(() => this.renderDevicesPanel()).catch(() => {});
       this.renderDevicesPanel();

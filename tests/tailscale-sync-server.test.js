@@ -76,6 +76,30 @@ test('default mode rejects .ts.net hosts while Tailscale mode allows HTTPS Magic
   assert.equal(evil.status, 403);
 });
 
+test('visitors from the public internet are refused, also through a proxy on this PC', { timeout: 30000 }, async (t) => {
+  const f = await startFixture({ dotEnvExtra: 'APEX_ALLOW_TAILSCALE=1\nAPEX_TAILSCALE_HOST=mac-mini.tailnet.ts.net\n' });
+  t.after(() => f.close());
+  const Host = 'mac-mini.tailnet.ts.net';
+  const status = async (headers, url = '/api/storage') => (await rawHttpGet(f.port, url, { Host, ...headers })).status;
+  // Tailscale Serve: the visitor is one of the rider's own devices.
+  assert.equal(await status({ 'X-Forwarded-For': '100.101.102.103' }), 200);
+  assert.equal(await status({ 'X-Forwarded-For': 'fd7a:115c:a1e0::1' }), 200);
+  // Tailscale Funnel, or another proxy that lets the internet in.
+  for (const url of ['/api/storage', '/', '/api/health/status', '/live.html']) {
+    assert.equal(await status({ 'Tailscale-Funnel-Request': '?1' }, url), 403, url);
+    assert.equal(await status({ 'X-Forwarded-For': '203.0.113.7' }, url), 403, url);
+  }
+  assert.equal(await status({ 'X-Forwarded-For': '100.101.102.103, 203.0.113.7' }), 403);
+  assert.equal(await status({ 'X-Forwarded-For': '2001:db8::7' }), 403);
+  assert.equal(await status({ 'X-Forwarded-For': 'unknown' }), 403);
+  assert.equal(await status({ Host: 'localhost:' + f.port, 'X-Forwarded-For': '203.0.113.7' }), 403);
+
+  // The phone view offers the Tailscale address too.
+  const health = JSON.parse((await rawHttpGet(f.port, '/api/health/status', { Host })).body);
+  assert.match(health.phoneUrls[0], /^https:\/\/mac-mini\.tailnet\.ts\.net\/live\.html#pair=[0-9a-f]+$/);
+  assert.equal(health.phoneUrls.filter(u => u.includes('ts.net')).length, 1);
+});
+
 test('two-way sync merges rides, Apple Health priority, AI chat, deletions, SSE, and paired AI proxy', { timeout: 30000 }, async (t) => {
   const aiPort = await freePort();
   const mockAi = http.createServer((req, res) => {

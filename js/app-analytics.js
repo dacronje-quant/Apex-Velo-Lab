@@ -6,7 +6,7 @@
 (function () {
   // Categorical series colours for the Slipstream night surface (distinct hues, >=3:1 contrast).
   const VIZ = { cyan: '#4aa8ff', amber: '#ffae3d', rose: '#ff5c86', violet: '#9b7bff', lime: '#3ddc97', grey: '#7a85a3' };
-  const INK = { primary: '#f1f4ff', secondary: '#a4acc6', muted: '#6f7894', grid: 'rgba(255,255,255,0.06)' };
+  const INK = { primary: '#f1f4ff', secondary: '#a4acc6', muted: '#8f98b4', grid: 'rgba(255,255,255,0.06)' };
 
   function applyChartDefaults() {
     if (typeof Chart === 'undefined' || !Chart.defaults) return;

@@ -92,10 +92,6 @@ class VeloAnalytics {
     return { name: `${z.short} ${z.name}`, color: z.color, pct, index: z.idx, key: z.key };
   }
 
-  getZone(pctFtp) {
-    return this.getCurrentZoneInfo(Math.round(this.ftp * (pctFtp / 100)));
-  }
-
   /**
    * Banister impulse-response PMC (CTL tau 42 d, ATL tau 7 d) computed for every
    * calendar day from the first ride through today.

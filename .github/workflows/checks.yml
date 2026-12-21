@@ -24,6 +24,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/sqlite-browser.cjs
       - run: node tests/phone-pairing-browser.cjs
+      - run: node tests/ride-safety-browser.cjs
       - run: npm run test:browser
       - run: npm run test:suite
       - run: node tests/ramp-test-browser.cjs

@@ -82,7 +82,7 @@
         return { ok: true, name: j.name, bytes: j.bytes };
       } catch (e) {
         this._backupError = e.status === 403 ? 'Automatic backup runs only in the app on this PC.'
-          : e.status === 404 || e.status === 405 ? 'Restart Launch-Apex-Velo.bat to enable automatic backups.'
+          : e.status === 404 || e.status === 405 ? 'Restart the app server (' + VeloApp.LAUNCHER + ') to enable automatic backups.'
             : /Failed to fetch|NetworkError/i.test(e.message) ? 'Local server not reachable - use Backup JSON.' : `Backup failed: ${e.message}`;
         this.renderBackupStatus();
         return { ok: false, error: this._backupError };

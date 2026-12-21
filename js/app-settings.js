@@ -79,10 +79,12 @@
         if (typeof window.qrcode !== 'function') return '';
         try { const q = window.qrcode(0, 'M'); q.addData(u); q.make(); return `<img class="phone-qr" alt="QR code for the phone address" src="${q.createDataURL(4, 2)}">`; } catch (e) { return ''; }
       };
+      const both = urls.some(u => /^https:/.test(u)) && urls.some(u => /^http:/.test(u));
+      const label = (u) => (!both ? 'On your phone - scan or open once to pair' : /^https:/.test(u) ? 'With Tailscale on your phone - works anywhere' : 'On the same Wi-Fi as this computer - no Tailscale needed');
       el.innerHTML = urls.length
-        ? urls.map(u => `<div><span>On your phone - scan or open once to pair</span>${qr(u)}<b><code>${esc(u)}</code></b></div>`).join('')
+        ? urls.map(u => `<div><span>${label(u)}</span>${qr(u)}<b><code>${esc(u)}</code></b></div>`).join('')
           + '<div><span>Lost phone or shared the link?</span><button type="button" class="btn" id="btnPhoneNewKey">Unpair all phones</button></div>'
-        : '<span class="backup-warn">Phone access is off - run Enable-Phone-View.bat once on this PC, then restart the launcher.</span>';
+        : `<span class="backup-warn">${VeloApp.ON_WINDOWS ? 'Phone access is off - run Enable-Phone-View.bat once on this PC, then restart the launcher.' : 'No home network address found - connect this computer to your home network, then restart the app server.'}</span>`;
       const btn = document.getElementById('btnPhoneNewKey');
       if (btn) btn.addEventListener('click', async () => {
         if (!confirm('Unpair every phone? Each phone must scan the new code before it can use the remote again.')) return;

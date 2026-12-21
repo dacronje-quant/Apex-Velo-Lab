@@ -74,13 +74,13 @@ export function installApiRoutes(routes, win = window) {
 }
 
 const TOAST_TEXT = [
-  [/Could not reach the local server\.? ?(\(([^)]*)\))?\.? ?Is Launch-Apex-Velo\.bat running\?/i, 'Could not reach Strava. Check your internet connection.'],
+  [/Could not reach the local server\.? ?(\(([^)]*)\))?\.? ?Is the app server \([^)]*\) running\?/i, 'Could not reach Strava. Check your internet connection.'],
   [/The workout image is saved and on your clipboard - add it to the activity\./, 'Use "Save image" in the ride summary to share the workout card.'],
   [/Allow Bluetooth for localhost in Chrome site settings\./, 'Allow "Nearby devices" for Apex Velo in Android settings.'],
   [/Web Bluetooth needs Chrome, Edge or Brave on https:\/\/ or localhost\./, 'Bluetooth is not available on this phone.'],
-  [/Server found, but no \w+ yet\. Add it to \.env and restart Launch-Apex-Velo\.bat\./, 'No API key for this AI engine yet. Add it in You > Connections > AI coach.'],
-  [/Local server not running - open the app with Launch-Apex-Velo\.bat to use ([^.]+)\./, 'Add an API key in You > Connections > AI coach to use $1.'],
-  [/The AI coach is offline - start Launch-Apex-Velo\.bat and add an API key\./, 'The AI coach needs an API key: add one in You > Connections > AI coach.']
+  [/Server found, but no \w+ yet\. Add it to \.env and restart the app server \([^)]*\)\./, 'No API key for this AI engine yet. Add it in You > Connections > AI coach.'],
+  [/Local server not running - open the app with (?:Launch-Apex-Velo\.bat|npm start) to use ([^.]+)\./, 'Add an API key in You > Connections > AI coach to use $1.'],
+  [/The AI coach is offline - open the app with (?:Launch-Apex-Velo\.bat|npm start) and add an API key\./, 'The AI coach needs an API key: add one in You > Connections > AI coach.']
 ];
 
 const AI_KEY_FIELDS = [
@@ -805,7 +805,7 @@ export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null
       }
       if (sv.configured) return;
       const detail = el.querySelector('.strava-detail'), actions = el.querySelector('.strava-actions');
-      if (detail && /\.env|Launch-Apex-Velo/.test(detail.textContent)) detail.textContent = 'Strava is not set up yet: add your Strava API application in You > Connections > Strava.';
+      if (detail && /\.env|Launch-Apex-Velo|npm start/.test(detail.textContent)) detail.textContent = 'Strava is not set up yet: add your Strava API application in You > Connections > Strava.';
       if (actions && !actions.querySelector('[data-native-strava]')) actions.insertAdjacentHTML('afterbegin', '<button type="button" class="btn btn-strava" data-native-strava="setup">Set up Strava</button>');
     };
     const initStravaUi = P.initStravaUi;
@@ -891,7 +891,8 @@ export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null
        * most once an hour unless forced. intervals.icu days replace whatever the store had for that day.
        */
       P.pullHealthInbox = async function ({ force = false, announce = false, backfill = false } = {}) {
-        if (this._healthBusy) return { ok: false };
+        // A read the rider asked for waits for the automatic one instead of ending without an answer.
+        while (this._healthBusy) { if (!announce) return { ok: false }; await new Promise((r) => setTimeout(r, 50)); }
         const st = await icu.status();
         if (!st.configured) {
           if (announce) this.showToast('Add your intervals.icu API key in You > Connections > intervals.icu first.', 'info');
@@ -1178,8 +1179,6 @@ export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null
             : c.isLive
               ? `<strong>Ready.</strong> Requests go from this phone to ${esc(modelText)}. <span style="opacity:.7">(${keys})</span>`
               : `<strong>No ${esc(c.providerLabel)} API key.</strong> Paste it below and press Save keys, or connect Home Server Sync in You &gt; Connections. <span style="opacity:.7">(${keys})</span>`;
-        const pill = doc.getElementById('aiCoachEngineStatus');
-        if (pill && !c.isLive) pill.innerHTML = `<span class="status-indicator-dot"></span>${esc(c.providerLabel)}: add an API key`;
       };
       const updateAsk = P.updateAskEngine;
       if (updateAsk) {

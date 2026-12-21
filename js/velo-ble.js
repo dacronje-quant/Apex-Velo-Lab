@@ -624,9 +624,6 @@ class VeloBle {
     }
   }
 
-  /** Stops an in-flight reconnect loop and forgets the device. */
-  cancelReconnect(kind) { this._disconnect(kind); }
-
   async _setupBattery(kind, server) {
     const slot = this.slots[kind];
     try {

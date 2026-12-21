@@ -12,7 +12,7 @@ const snapshot = { state:'running', title:'Threshold progression — sustained c
   next:{name:'Easy recovery before the next threshold effort',duration:180,watts:93},devices:{trainer:true,pedals:true,hr:true},
   targetZone:{short:'Z4',color:'#fbbf24'},zone:{color:'#fbbf24'},balanceLeft:49.4 };
 function audit() {
-  const visible = el => { const r=el.getBoundingClientRect(), s=getComputedStyle(el); return r.width>0 && r.height>0 && s.visibility!=='hidden' && !el.closest('.modal-overlay:not(.open),.drawer-overlay:not(.open),.sr-only'); };
+  const visible = el => { const r=el.getBoundingClientRect(), s=getComputedStyle(el); return r.width>0 && r.height>0 && s.visibility!=='hidden' && el.checkVisibility() && !el.closest('.modal-overlay:not(.open),.drawer-overlay:not(.open),.sr-only'); };
   const issues=[];
   for(const el of document.querySelectorAll('body *')) {
     if(!visible(el) || ['SCRIPT','STYLE','SVG','CANVAS','OPTION'].includes(el.tagName)) continue;

@@ -190,6 +190,15 @@ class VeloDedupe {
     if (!VeloDedupe.recordedHere(twin) && VeloDedupe.compareQuality(ride, twin) > 0) { index.remove(twin); index.add(ride); return { verdict: 'replace', with: twin }; }
     return { verdict: 'duplicate', with: twin };
   }
+
+  /** A better copy (`ride`) for the stored ride `old`: it takes over the stored id, names and Strava link. */
+  static mergeBetterCopy(old, ride) {
+    const keep = { id: old.id, title: old.title || ride.title, description: old.description || ride.description,
+      strava: old.strava, stravaActivityId: old.stravaActivityId || ride.stravaActivityId, replacedFrom: old.source,
+      origin: old.origin === 'strava' || ride.origin === 'strava' ? 'strava' : (old.origin || ride.origin) };
+    Object.keys(keep).forEach(k => keep[k] === undefined && delete keep[k]);
+    return { ...ride, ...keep };
+  }
 }
 
 if (typeof window !== 'undefined') window.VeloDedupe = VeloDedupe;

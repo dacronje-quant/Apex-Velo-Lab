@@ -267,38 +267,6 @@ export class NativeSync {
     if (!state || !Array.isArray(state.rides)) return;
 
     // Phone rides stay summary-only in memory (samples are loaded lazily on open).
-    app.completedWorkouts = state.rides;
-    if (app.loadProfiles) app.profiles = app.loadProfiles();
-    if (app.setActiveProfile && state.settings?.apex_velo_active_prof_id && app.profiles?.some((p) => p.id === state.settings.apex_velo_active_prof_id)) {
-      app.setActiveProfile(state.settings.apex_velo_active_prof_id, false);
-    }
-    if (app.loadHealthStore && app.refreshHealthDerived) {
-      app.healthStore = app.loadHealthStore();
-      app.refreshHealthDerived();
-    }
-    if (app.blockPlanner && typeof window !== 'undefined' && window.VeloBlockPlanner) {
-      app.blockPlanner.block = window.VeloBlockPlanner.load();
-      app.renderTrainingBlock && app.renderTrainingBlock();
-    }
-    if (app._coachReady && typeof localStorage !== 'undefined') {
-      try {
-        const s = JSON.parse(localStorage.getItem('apex_ask_v1') || 'null');
-        if (s && Array.isArray(s.messages)) {
-          app.askMessages = s.messages;
-          app.askClearedAt = Number(s.clearedAt) || 0;
-          if (s.period) app.askPeriod = s.period;
-          if (s.from !== undefined) app.askFrom = s.from;
-          if (s.to !== undefined) app.askTo = s.to;
-          app._coachShown = app.askMessages.length;
-          app.renderAskThread && app.renderAskThread();
-        }
-      } catch { /* ignore */ }
-    }
-    app.renderHistoryTable && app.renderHistoryTable();
-    app.recalculatePmc && app.recalculatePmc();
-    app.refreshAnalytics && app.refreshAnalytics();
-    app.renderCalendarView && app.renderCalendarView();
-    app.renderRiderSummary && app.renderRiderSummary();
-    app.updateHeroStats && app.updateHeroStats();
+    app.applyServerState(state);
   }
 }

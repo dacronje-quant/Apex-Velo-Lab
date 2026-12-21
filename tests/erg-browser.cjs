@@ -75,7 +75,7 @@ const root = path.resolve(__dirname, '..');
     console.log('Passed: Auto and manual choices, preference persistence, every interval stays in ERG, per-step updates, desktop/mobile layout, no runtime errors.');
     if (process.argv.includes('--suite')) {
       await page.goto('http://apex-erg.local/test_suite.html');
-      await page.waitForFunction(() => /TEST SUITE CHECKS FAILED|ALL TEST SUITE SUITES COMPLETED|FAIL: Test Suite Execution/.test(document.querySelector('#results').textContent), { timeout: 60000 });
+      await page.waitForFunction(() => /TEST SUITE CHECKS FAILED|ALL TEST SUITE SUITES COMPLETED|FAIL: Test Suite Execution/.test(document.querySelector('#results').textContent), null, { timeout: 100000 });
       const result = await page.evaluate(() => ({ passed: document.querySelectorAll('#results .pass').length,
         failed: [...document.querySelectorAll('#results .fail')].map(el => el.textContent) }));
       console.log(JSON.stringify(result, null, 2));
