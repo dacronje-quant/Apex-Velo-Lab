@@ -34,6 +34,7 @@ The **Training** page holds one week for all three sports. It is worked out from
 - **The week.** Heavy leg sessions are never put the day before a hard ride or another heavy leg day, runs are not put on consecutive days when it can be avoided, and one day stays free. When an hours limit is tight, the least important sessions for your goal go first. If a cycling plan from the AI Coach is active, its rides are used.
 - **Today.** The next weight and reps come from your last sessions of the same exercise: reps first, then weight; lighter after a long break or three weaker sessions. Runs follow twelve run/walk steps up to 5 km, moving up after good runs and back after pain or a long gap.
 - **Daily adjustment.** The check-in (how you feel, sore legs, pain, illness), recovery data and the last days' load can ease or cancel today's session. It takes one clear sign or two mild ones together, so one bad night changes nothing, and you can go back to the planned session.
+- **Send to Hevy.** A planned lifting session has a **Send to Hevy** button. It appears in Hevy under **Routines** as, for example, "Apex: Full body, squat focus", with the sets, reps, weights, rest times and a note on why. Each lifting day keeps one routine, which is updated each time, so changes you make to an "Apex:" routine in Hevy are replaced the next time you send that day. After the session, sync from Hevy and the next weights follow from what you did. An exercise that is not in your Hevy list is left out and named. It needs Hevy Pro and `HEVY_API_KEY` (see [LOCAL-SETUP.md](LOCAL-SETUP.md)); the Android app sends it through the paired computer.
 - **Suggestions.** A missed session is moved when there is room for it, otherwise left out. It is never doubled up. After two weeks below plan the app offers a smaller plan. Nothing in the week changes until you accept.
 - **Tiredness** is shown apart for legs, upper body, heart and lungs, and running impact. These bars are estimates, compared with your own last six weeks once there is enough history. No proven formula joins the three sports.
 - **Goals** shows estimated strength, FTP, the run step, body weight trend and hard sets per muscle. Weight and protein are typed in on the check-in.
@@ -41,7 +42,7 @@ The **Training** page holds one week for all three sports. It is worked out from
 
 In the Android app the page is under **Train > Plan > My Training**, and the Today line on Train opens it once a plan is running.
 
-The studies behind each rule, with how strong they are, are listed at the bottom of the page. It is training guidance, not medical advice. Not built yet: sending planned lifts to Hevy as routines, and a bike-fit log.
+The studies behind each rule, with how strong they are, are listed at the bottom of the page. It is training guidance, not medical advice. Not built yet: a bike-fit log.
 
 ## AI Coach engine and your API key
 

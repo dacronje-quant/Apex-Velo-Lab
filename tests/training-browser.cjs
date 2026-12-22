@@ -70,12 +70,32 @@ const add = (page, rec) => page.evaluate(async (r) => { app.completedWorkouts = 
     assert.match(text, /You did 8 reps at 91.25 kg: add \d/, 'the next weight comes from the last session');
     await shot(page, 'desktop');
 
+    // Send to Hevy, with Hevy itself played here: the session as shown, the rider's own exercises, one mistake explained.
+    const sent = [], send = page.locator('.tr-today [data-tr="hevy"]'), toast = (re) => page.waitForFunction((src) => new RegExp(src).test(document.body.innerText), re.source);
+    let refuse = true;
+    await page.route('**/api/hevy/exercises', (r) => r.fulfill({ json: { exercises: [['S', 'Squat (Barbell)'], ['B', 'Bench Press (Barbell)'], ['C', 'Lying Leg Curl (Machine)'], ['L', 'Lateral Raise (Dumbbell)']].map(([id, title]) => ({ id, title, type: 'weight_reps', custom: false })) } }));
+    await page.route('**/api/hevy/routine', (r) => { if (refuse) return r.fulfill({ status: 429, json: { error: 'Hevy rate limit reached - try again in a minute.' } }); sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true, updated: false } }); });
+    await send.click();
+    await toast(/Hevy rate limit reached/);
+    assert.match(await send.innerText(), /Send to Hevy/, 'a failure is not shown as sent');
+    refuse = false;
+    await send.click();
+    await toast(/In Hevy under Routines: "Apex: Full body, squat focus".*left out: Seated Cable Row/);
+    assert.match(await send.innerText(), /Sent to Hevy/);
+    assert.deepEqual(sent[0].exercises.map((x) => x.exercise_template_id), ['S', 'B', 'C', 'L']);
+    assert.ok(sent[0].exercises[0].sets[0].weight_kg > 91.25 && text.includes(`${sent[0].exercises[0].sets.length} x ${sent[0].exercises[0].sets[0].reps} at ${sent[0].exercises[0].sets[0].weight_kg} kg`), 'Hevy gets what the page shows');
+    await shot(page, 'hevy');
+
     // One mild sign changes nothing; two ease the session, and the rider can undo it.
     await page.locator('[data-tr="legs"][data-v="4"]').click();
     assert.equal(await page.locator('.tr-today .chip-amber').count(), 0);
     await page.locator('[data-tr="feel"][data-v="2"]').click();
     assert.equal(await page.locator('.tr-today .chip-amber').count(), 1);
     assert.match(await today.innerText(), /Your legs are sore/);
+    assert.match(await send.innerText(), /Update in Hevy/, 'the session changed after it was sent');
+    await send.click();
+    await page.waitForFunction(() => /Sent to Hevy/.test(document.querySelector('.tr-today [data-tr="hevy"]').innerText));
+    assert.ok(sent[1].exercises[0].sets.length < sent[0].exercises[0].sets.length && /Eased/.test(sent[1].notes), 'the eased session is sent');
     await shot(page, 'eased');
     await page.locator('[data-tr="keep"]').click();
     assert.equal(await page.locator('.tr-today .chip-amber').count(), 0);
@@ -83,6 +103,7 @@ const add = (page, rec) => page.evaluate(async (r) => { app.completedWorkouts = 
     assert.equal(await page.locator('.tr-today .chip-amber').count(), 1);
     await page.locator('[data-tr="issue"][data-v="ill"]').click();
     assert.match(await today.innerText(), /Rest today/);
+    assert.equal(await send.count(), 0, 'nothing to send on a rest day');
     await page.locator('[data-tr="issue"][data-v="ill"]').click();
 
     // Weight is saved on leaving the field, and the next field keeps the focus.

@@ -56,6 +56,15 @@ test('without an hours limit nothing is cut or shortened, and older saved limits
   assert.ok(w.filter((x) => x.sport === 'lift').every((x) => x.min === 55));
 });
 
+test('the next weight comes from one real set, and assistance is never treated as a load', () => {
+  const p = (lifts, slot = 'squat') => T.prescribe(slot, [act('lift', day(-5), { lifts })], MON);
+  const heavySingle = { ...ex('Squat (Barbell)', 100, 8), bestSetWeightKg: 80 };
+  assert.equal(p([heavySingle]).weight, 82.5, '100 kg x 3 with 80 kg x 8 is not 100 kg x 8');
+  const pull = p([{ ...ex('Pull Up (Assisted)', 30, 12), rawTitle: 'Pull Up (Assisted)' }], 'pull');
+  assert.deepEqual([pull.name, pull.weight], ['Lat Pulldown (Cable)', null]);
+  assert.equal(p([{ ...ex('Lat Pulldown', 50, 10), rawTitle: 'Lat Pulldown (Machine)' }], 'pull').hevyName, 'Lat Pulldown (Machine)');
+});
+
 test('the fourth week is lighter, and starting midweek plans less', () => {
   assert.equal(T.weekInfo(start(MON), day(21)).light, true);
   assert.equal(T.weekInfo(start(MON), day(28)).light, false);

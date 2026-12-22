@@ -1,7 +1,8 @@
 /**
- * APEX VELO // LAB - "Sync from Hevy": pure planning logic (no DOM, no storage, no network).
+ * APEX VELO // LAB - Hevy: pure logic (no DOM, no storage, no network) for "Sync from Hevy" and "Send to Hevy".
  *
- * Hevy is only ever READ via the local server's GET /api/hevy/workouts proxy.
+ * Workouts are only ever READ, via the local server's GET /api/hevy/workouts proxy. A planned lifting session goes
+ * the other way as a routine (buildRoutine), via POST /api/hevy/routine, when the rider asks for it.
  * Imported strength workouts replace any matching Strava strength record (carrying over HR,
  * calories and stravaActivityId) so strength sessions from Hevy never double up with Strava
  * in Calendar or History.
@@ -175,6 +176,42 @@ class VeloHevySync {
     }
     const text = [rec.description || '', ...(rec.exercises || [])].join('\n');
     return VeloHevySync.LEG_LIFTS.test(text) || VeloHevySync.num(rec.strengthTss) >= VeloHevySync.HEAVY_STRENGTH_TSS;
+  }
+
+  // -------------------------------------------------------------- send to Hevy --
+  static ROUTINE_PREFIX = 'Apex: '; // server.js only writes routines with this prefix
+  static NO_WEIGHT_TYPES = /^(?:reps_only|bodyweight_reps)$/;
+  static NO_REPS_TYPES = /duration|distance|^(?:floors|steps)/;
+
+  /** The exercise in Hevy's list for a name as Hevy (or Strava) wrote it, or null. Never a guess between several. */
+  static findExercise(name, list) {
+    const key = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(), usable = (list || []).filter((t) => t && t.id && !VeloHevySync.NO_REPS_TYPES.test(t.type || ''));
+    const same = usable.filter((t) => key(t.title) === key(name));
+    if (same.length) return same.find((t) => !t.custom) || same[0];
+    if (typeof VeloStrengthAnalytics === 'undefined') return null;
+    const canon = key(VeloStrengthAnalytics.canonicalName(name)), alike = usable.filter((t) => !t.custom && key(VeloStrengthAnalytics.canonicalName(t.title)) === canon);
+    return alike.length === 1 ? alike[0] : null;
+  }
+
+  /**
+   * A planned lifting session as a Hevy routine. `rows` come from VeloTraining.liftPlan. Returns { routine, missing }:
+   * exercises Hevy does not know are left out and named, never swapped for another one.
+   */
+  static buildRoutine({ title, day = '', rows, list, eased = false }) {
+    const missing = [], exercises = [];
+    for (const x of rows || []) {
+      const t = VeloHevySync.findExercise(x.hevyName || x.name, list);
+      if (!t) { missing.push(x.name); continue; }
+      const weight = x.weight > 0 && !VeloHevySync.NO_WEIGHT_TYPES.test(t.type || '') ? x.weight : null;
+      exercises.push({
+        exercise_template_id: t.id,
+        rest_seconds: x.lo <= 6 ? 180 : x.lo < 10 ? 120 : 90,
+        notes: `${x.why} Range ${x.lo}-${x.hi} reps, keep about ${x.rir} in reserve.`,
+        sets: Array.from({ length: x.sets }, () => ({ weight_kg: weight, reps: x.target }))
+      });
+    }
+    const notes = `Planned by Apex Velo Lab${day ? ` for ${day}` : ''}.${eased ? ' Eased for today.' : ''} Warm up first.`;
+    return { routine: { title: `${VeloHevySync.ROUTINE_PREFIX}${title}`, notes, exercises }, missing };
   }
 
   static toRecord(w, opts = {}, existing = null) {

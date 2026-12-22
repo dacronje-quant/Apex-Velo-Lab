@@ -212,17 +212,18 @@ class VeloTraining {
 
   // ---------------------------------------------------------------- lifting --
   // [slot, pattern in the rider's own exercise names, name to use when there is none, muscle, reps low-high, sets, lower body]
+  /** Slot: [matches, name in Hevy's exercise list when the rider has none of their own, muscle, reps from, to, sets, lower body]. */
   static SLOTS = {
     squat: [/^(?!.*(split|bulgarian|goblet)).*squat/i, 'Squat (Barbell)', 'legs', 5, 8, 3, true],
     rdl: [/romanian|\brdl\b|stiff/i, 'Romanian Deadlift (Barbell)', 'legs', 6, 10, 3, true],
-    legpress: [/leg\s*press|split\s*squat|bulgarian|lunge|hack/i, 'Leg Press', 'legs', 10, 15, 3, true],
-    legcurl: [/leg\s*curl|hamstring/i, 'Leg Curl', 'legs', 10, 15, 3, true],
-    calf: [/calf/i, 'Calf Raise', 'legs', 10, 15, 3, true],
-    bench: [/^(?!.*(incline|decline|close)).*(bench\s*press|chest\s*press)/i, 'Bench Press', 'chest', 6, 10, 3, false],
+    legpress: [/leg\s*press|split\s*squat|bulgarian|lunge|hack/i, 'Leg Press (Machine)', 'legs', 10, 15, 3, true],
+    legcurl: [/leg\s*curl|hamstring/i, 'Lying Leg Curl (Machine)', 'legs', 10, 15, 3, true],
+    calf: [/calf/i, 'Standing Calf Raise (Machine)', 'legs', 10, 15, 3, true],
+    bench: [/^(?!.*(incline|decline|close)).*(bench\s*press|chest\s*press)/i, 'Bench Press (Barbell)', 'chest', 6, 10, 3, false],
     incline: [/incline.*press|press.*incline|fly/i, 'Incline Bench Press (Dumbbell)', 'chest', 8, 12, 3, false],
-    row: [/\brow\b/i, 'Seated Cable Row', 'back', 8, 12, 3, false],
-    pull: [/pull\s*down|pull[\s-]*up|chin[\s-]*up/i, 'Lat Pulldown', 'back', 8, 12, 3, false],
-    press: [/overhead\s*press|shoulder\s*press|military|\bohp\b/i, 'Overhead Press', 'shoulders', 6, 10, 3, false],
+    row: [/\brow\b/i, 'Seated Cable Row - V Grip (Cable)', 'back', 8, 12, 3, false],
+    pull: [/pull\s*down|pull[\s-]*up|chin[\s-]*up/i, 'Lat Pulldown (Cable)', 'back', 8, 12, 3, false],
+    press: [/overhead\s*press|shoulder\s*press|military|\bohp\b/i, 'Overhead Press (Barbell)', 'shoulders', 6, 10, 3, false],
     lateral: [/lateral\s*raise/i, 'Lateral Raise (Dumbbell)', 'shoulders', 12, 20, 3, false],
     curl: [/(bicep|hammer|preacher|ez|dumbbell|barbell|cable).*curl|^curl/i, 'Bicep Curl (Dumbbell)', 'arms', 10, 15, 3, false],
     triceps: [/tricep|push\s*down|skull/i, 'Triceps Pushdown', 'arms', 10, 15, 3, false]
@@ -241,10 +242,17 @@ class VeloTraining {
     const T = VeloTraining, re = T.SLOTS[slot][0], byName = new Map();
     for (const a of activities) {
       if (a.sport !== 'lift' || a.day > today || T.diff(a.day, today) > 120) continue;
-      for (const e of a.lifts || []) if (re.test(e.title)) { if (!byName.has(e.title)) byName.set(e.title, []); byName.get(e.title).push({ ...e, day: a.day }); }
+      for (const e of a.lifts || []) {
+        if (!re.test(e.title) || /assisted/i.test(e.rawTitle || e.title)) continue; // assistance is not a load: adding to it makes the lift easier
+        if (!byName.has(e.title)) byName.set(e.title, []);
+        // bestWeightKg is the heaviest set, bestReps belongs to the best set: a plan needs both from the same one.
+        byName.get(e.title).push({ ...e, bestWeightKg: e.bestSetWeightKg || e.bestWeightKg, day: a.day });
+      }
     }
     const best = [...byName.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))[0];
-    return best ? { name: best[0], entries: best[1].sort((a, b) => b.day.localeCompare(a.day)) } : { name: T.SLOTS[slot][1], entries: [] };
+    if (!best) return { name: T.SLOTS[slot][1], hevyName: T.SLOTS[slot][1], entries: [] };
+    const entries = best[1].sort((a, b) => b.day.localeCompare(a.day));
+    return { name: best[0], hevyName: entries[0].rawTitle || best[0], entries };
   }
 
   static weeklySets(activities, today, weeks = 4) {
@@ -269,7 +277,7 @@ class VeloTraining {
     if (easeIn) sets = Math.min(sets, 2);
     if (light) sets = Math.ceil(sets / 2);
     if (ease) sets = Math.max(1, sets - 1);
-    const base = { slot, name: h.name, muscle, sets, lo, hi, weight: null, target: lo, rir: light || ease ? 4 : 2 };
+    const base = { slot, name: h.name, hevyName: h.hevyName, muscle, sets, lo, hi, weight: null, target: lo, rir: light || ease ? 4 : 2 };
     const last = h.entries.find((e) => e.bestWeightKg > 0 && e.bestReps > 0);
     if (!last) return { ...base, why: h.entries.length ? 'Body weight: add a rep when all sets reach the top of the range.' : `First time here: pick a weight you could lift ${lo + 3} times, and stop at ${lo}.` };
     const w = last.bestWeightKg, reps = last.bestReps, gap = T.diff(last.day, today);

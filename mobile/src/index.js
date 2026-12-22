@@ -50,7 +50,7 @@ if (fake || Capacitor.isNativePlatform()) {
   // One-tap Strava sign-in through the token broker when this build has one (src/app-config.js).
   const strava = new NativeStrava({ http: (fake && fake.http) || CapacitorHttp, prefs, openUrl: (url) => plugins.Browser.open({ url }), brokerUrl: fake ? fake.brokerUrl || '' : BROKER_URL });
   let sync = null;
-  const ai = new NativeAi({ http: (fake && (fake.aiHttp || fake.http)) || CapacitorHttp, prefs, host: { getConfig: () => (sync ? sync.hostAiConfig() : null) }, ...(fake && fake.aiBases ? { bases: fake.aiBases } : {}) });
+  const ai = new NativeAi({ http: (fake && (fake.aiHttp || fake.http)) || CapacitorHttp, prefs, host: { getConfig: () => (sync ? sync.hostAiConfig() : null), hostConfig: () => (sync ? sync.config() : null) }, ...(fake && fake.aiBases ? { bases: fake.aiBases } : {}) });
   const icu = new NativeIcu({ http: (fake && fake.http) || CapacitorHttp, prefs });
   // Saved data: SQLite in the app's private storage, opened once; a failure is reported by every
   // /api/storage answer, and js/velo-storage.js then keeps the WebView storage and shows why.

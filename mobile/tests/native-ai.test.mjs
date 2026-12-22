@@ -251,3 +251,20 @@ test('host AI proxy uses Home Server .env keys when reachable and falls back to 
   assert.equal(bad.status, 401);
   assert.match(bad.body.error, /Re-pair/i);
 });
+
+test('Send to Hevy goes through the paired computer, also with its AI switched off', async () => {
+  const http = fakeHttp((o) => (/exercises$/.test(o.url) ? { status: 200, data: { exercises: [] } } : { status: 400, data: { error: 'Hevy is not set up yet.' } }));
+  let cfg = null;
+  const ai = new NativeAi({ http, prefs: memPrefs(), host: { getConfig: async () => null, hostConfig: async () => cfg } });
+  let r = await ai.hevy('/api/hevy/exercises', 'GET');
+  assert.equal(r.status, 503);
+  assert.match(r.body.error, /Pair it in/);
+  assert.equal(await ai.hevy('/api/hevy/workouts', 'GET'), null, 'reading workouts stays on the PC');
+  cfg = { url: 'https://mac-mini.tailnet.ts.net', token: 'tok123' };
+  assert.deepEqual((await ai.hevy('/api/hevy/exercises', 'GET')).body, { exercises: [] });
+  assert.equal(http.log[0].headers.Authorization, 'Bearer tok123');
+  r = await ai.hevy('/api/hevy/routine', 'POST', { title: 'Apex: x' });
+  assert.deepEqual([r.status, r.body.error, http.log[1].data], [400, 'Hevy is not set up yet.', { title: 'Apex: x' }]);
+  ai.http = { request: async () => { throw new Error('ECONNREFUSED'); } };
+  assert.match((await ai.hevy('/api/hevy/exercises', 'GET')).body.error, /Could not reach your computer/);
+});

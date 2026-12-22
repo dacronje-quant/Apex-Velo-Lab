@@ -474,6 +474,23 @@ export class NativeAi {
     }
   }
 
+  /**
+   * "Send to Hevy" in My Training. The Hevy key lives on the computer, so the paired Home Server does it,
+   * also when it is not used for AI. Null for the other Hevy requests, which stay on the PC.
+   */
+  async hevy(pathname, method, input) {
+    if (!['/api/hevy/exercises', '/api/hevy/routine'].includes(pathname)) return null;
+    const cfg = this.host && this.host.hostConfig ? await Promise.resolve(this.host.hostConfig()).catch(() => null) : null;
+    if (!cfg || !cfg.url || !cfg.token) return reply(503, { error: 'Sending to Hevy goes through your computer. Pair it in You > Connections > Home server, or send it from the app on your computer.' });
+    try {
+      const r = await this._hostRequest(cfg, pathname, method, method === 'POST' ? input : undefined, undefined, 60000);
+      if (r.status === 403 && !/Hevy/.test(r.data.error || '')) return reply(403, { error: 'Your computer rejected the sync token, so nothing was sent to Hevy. Re-pair in You > Connections > Home server.' });
+      return reply(r.status, r.data);
+    } catch (e) {
+      return reply(502, { error: 'Could not reach your computer, so nothing was sent to Hevy. Check that Apex Velo Lab is running there.' });
+    }
+  }
+
   async coach(input, signal) {
     const prompt = typeof input.prompt === 'string' ? input.prompt : '';
     if (!prompt.trim() || prompt.length > 100000) return reply(400, { error: 'A prompt of 1-100000 characters is required.' });
