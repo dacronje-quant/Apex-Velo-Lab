@@ -64,6 +64,11 @@ body[data-av-tab="train"] :is(#view-ai-coach, #view-calendar, #coachSide) .link-
 body[data-av-tab="train"] #view-calendar .calendar-week-nav { flex-wrap: wrap; gap: 6px; }
 body[data-av-tab="train"] #view-calendar .calendar-week-nav .btn { min-width: 44px; }
 
+body[data-av-tab="train"] #view-training :is(.btn, .day-chip, .tr-chip, .tr-link, select, input) { min-height: 44px; }
+body[data-av-tab="train"] #view-training .tr-nav .btn { min-width: 44px; }
+body[data-av-tab="train"] #view-training .tr-why summary { min-height: 44px; line-height: 44px; }
+body[data-av-tab="train"] #view-training .ss-page-head :is(.eyebrow, .section-title) { display: none; }
+
 /* The top bar names the screen: the views' own headings go, their controls stay. */
 body[data-av-tab="train"] #view-calendar .ss-page-head { display: none; }
 

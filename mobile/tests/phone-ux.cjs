@@ -772,6 +772,8 @@ const TRAIN_PARITY = [
   ['today: the planned session or coach workout (Ride), or Workout for today', 'train/coach', '#avToday #avTodayGo'],
   ['top bar: Workouts and Plan from the coach', 'train/coach', '#avTopWorkouts'],
   ['top bar: Plan', 'train/coach', '#avTopPlan'],
+  ['top bar: My Training', 'train/plan', '#avTopTraining'],
+  ['my training: set up the plan', 'train/my', '#view-training #trForm [type="submit"]'],
   ['library list (name, duration, TSS)', 'train/workouts', '#avWorkoutList [data-av-workout]'],
   ...['all', 'endurance', 'sweetspot', 'threshold', 'vo2', 'hardstart', 'custom', 'assessment'].map((c) => [`filter: ${c}`, 'train/workouts', `[data-av-cat="${c}"]`]),
   ['search', 'train/workouts', '#avWorkoutSearch'],
@@ -873,6 +875,13 @@ FLOWS.push(['train: taps from launch (library workout 4 → ride screen, coach c
 
 FLOWS.push(['train: back follows the stack; the app\'s own switches land on Train; ramp test and Fine-tune ride; the coach chat kept', async (browser) => {
   let page = await openPhone(browser, { route: 'train/coach' });
+  await tap(page, '#avTopPlan'); await tap(page, '#avTopTraining'); assert.equal(await route(page), 'train/my');
+  await tap(page, '#trForm [type="submit"]'); assert.ok(await page.locator('.tr-week').isVisible(), 'the combined plan is made on the phone');
+  await back(page); assert.equal(await route(page), 'train/plan', 'My Training goes back to Plan');
+  await back(page); assert.match(await page.locator('#avToday').innerText(), /My Training today/i);
+  await tap(page, '#avTodayGo'); assert.equal(await route(page), 'train/my', 'the Today line opens it');
+  await page.evaluate(() => { const t = app.trainingState(); app.saveTraining({ ...t, startedAt: null, weeks: {} }); });
+  await back(page); await back(page); assert.equal(await route(page), 'train/coach');
   await tap(page, '#avTopPlan'); assert.equal(await route(page), 'train/plan');
   await tap(page, '#avOpenCalendar'); assert.equal(await route(page), 'train/calendar');
   await back(page); assert.equal(await route(page), 'train/plan');

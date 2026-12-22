@@ -121,7 +121,7 @@
     /** The text summary of the chosen period the AI answers from (memoised until the data changes). */
     askContext(range = this.askRange()) {
       const p = this.activeProfile || {};
-      const key = [range.key, VeloAsk.dayKey(range.from), VeloAsk.dayKey(range.to), this.historySignature(), (this.healthDays || []).length, p.ftp, p.weightKg, p.maxHr, VeloAsk.dayKey(new Date())].join('|');
+      const key = [range.key, VeloAsk.dayKey(range.from), VeloAsk.dayKey(range.to), this.historySignature(), (this.healthDays || []).length, p.ftp, p.weightKg, p.maxHr, VeloAsk.dayKey(new Date()), this.trainingBrief ? this.trainingBrief() : ''].join('|');
       if (this._askCtx && this._askCtx.key === key) return this._askCtx.text;
       const text = VeloAsk.build(this.askInput(range));
       this._askCtx = { key, text };
@@ -226,7 +226,7 @@
         today: VeloAsk.dayKey(new Date()),
         period: { label: range.label, from: VeloAsk.dayKey(range.from), to: VeloAsk.dayKey(range.to), days: range.days },
         rider: { name: p.name, ftp: p.ftp, weightKg: p.weightKg, maxHr: p.maxHr, lthr: p.lthr },
-        form, readiness,
+        form, readiness, training: this.trainingBrief ? this.trainingBrief() : '',
         model: model && model.ok ? { cp: model.cp, w: model.w, pmax: model.pmax, from: VeloAsk.dayKey(new Date(model.from)), to: VeloAsk.dayKey(new Date(model.to)) } : null,
         modelNote: model && model.reason === 'coverage' ? 'needs a ride of 20 min or more with hard efforts in the 90 days up to the end of the period' : 'not enough maximal efforts with power in the 90 days up to the end of the period',
         totals: { cur: totals(rides), prev: range.key === 'all' ? null : totals(prev), prevFrom: VeloAsk.dayKey(prevFrom), prevTo: VeloAsk.dayKey(prevTo) },

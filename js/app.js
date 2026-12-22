@@ -2460,6 +2460,7 @@ class VeloApp {
 
   handleTabSwitched(tabKey) {
     if (tabKey === 'calendar') this.renderCalendarView();
+    else if (tabKey === 'training') { if (this.renderTraining) this.renderTraining(); }
     else if (tabKey === 'ai-coach') { this.updateAiCoachTelemetry(); if (this.renderTrainingBlock) this.renderTrainingBlock(); if (this.onCoachTab) this.onCoachTab(); }
     else if (tabKey === 'analytics') {
       requestAnimationFrame(() => {

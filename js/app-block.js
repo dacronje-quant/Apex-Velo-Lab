@@ -143,6 +143,7 @@
 
     /** Called after rides change (new ride, import, sync). Announces new suggestions. */
     reviewTrainingBlock({ announce = true } = {}) {
+      if (this.refreshTraining) this.refreshTraining();
       if (!this.blockPlanner || !this.blockPlanner.block) return [];
       let fresh = [];
       try {
@@ -263,6 +264,7 @@
 
     /** Calendar card for a planned (not yet ridden) session. */
     plannedCardHtml(s, mini = false) {
+      if (s.training) return this.trainingCardHtml(s, mini);
       const F = P().FOCUS[s.focus] || {};
       const missed = s.status === 'missed';
       if (mini) {
@@ -280,12 +282,13 @@
     /** Planned sessions (not done) by date, for the calendar views. */
     plannedByDay() {
       const m = new Map();
-      if (!this.blockPlanner || !this.blockPlanner.block) return m;
-      this.blockPlanner.allSessions().forEach(s => {
+      const add = (s) => {
         if (s.status === 'done' || s.status === 'skipped') return;
         if (!m.has(s.date)) m.set(s.date, []);
         m.get(s.date).push(s);
-      });
+      };
+      if (this.blockPlanner && this.blockPlanner.block) this.blockPlanner.allSessions().forEach(add);
+      if (this.trainingPlanned) this.trainingPlanned().forEach(add);
       return m;
     }
   });

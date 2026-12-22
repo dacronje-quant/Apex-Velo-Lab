@@ -22,6 +22,7 @@
     'apex_velo_active_prof_id',
     'apex_velo_saved_workouts',
     'apex_training_block',
+    'apex_training_v1',
     'apex_block_options',
     'apex_ask_v1',
     'apex_health_v1',
@@ -393,6 +394,32 @@
     return { value, updatedAt: Math.max(Number(localAt) || 0, Number(remoteAt) || 0) };
   }
 
+  /**
+   * Joins two copies of the combined plan (js/velo-training.js). Its settings, each week and each daily check-in
+   * go by when the rider last changed them, so a week one device made by itself never replaces the rider's own.
+   */
+  function mergeTraining(localRaw, localAt = 0, remoteRaw, remoteAt = 0) {
+    const updatedAt = Math.max(Number(localAt) || 0, Number(remoteAt) || 0);
+    const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x), obj = (x) => (isObj(x) ? x : {});
+    const l = safeParse(localRaw, null), r = safeParse(remoteRaw, null);
+    if (!isObj(l) || !isObj(r)) return { value: isObj(l) ? localRaw : isObj(r) ? remoteRaw : (localRaw ?? remoteRaw ?? null), updatedAt };
+    const preferRemote = (Number(remoteAt) || 0) > (Number(localAt) || 0);
+    const newer = preferRemote ? r : l, older = preferRemote ? l : r;
+    const at = (x) => Number(x && x.at) || 0;
+    const byAt = (key) => {
+      const a = obj(older[key]), b = obj(newer[key]), out = {};
+      for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) out[k] = !b[k] || (a[k] && at(a[k]) > at(b[k])) ? a[k] : b[k];
+      return out;
+    };
+    const both = (key) => { const m = { ...obj(older[key]), ...obj(newer[key]) }; return Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]])); };
+    const plan = (Number(older.optAt) || 0) > (Number(newer.optAt) || 0) ? older : newer;
+    const value = JSON.stringify({
+      v: 1, startedAt: plan.startedAt || null, optAt: Number(plan.optAt) || 0, options: plan.options,
+      weeks: byAt('weeks'), log: byAt('log'), rpe: both('rpe'), keep: both('keep'), dismissed: both('dismissed')
+    });
+    return { value, updatedAt };
+  }
+
   const healthDaysOf = (raw) => { const h = safeParse(raw, null); return h && h.days && typeof h.days === 'object' ? h.days : null; };
   /** A day read from Apple Health on this side (raw readings, or a summary that is Apple's own). */
   const isAppleDay = (rec) => !!rec && (!rec.src || rec.src === 'apple' || !!(rec.hr || rec.hrv || rec.rhr || rec.sleep));
@@ -460,6 +487,9 @@
         if (res.value !== null) out[k] = res;
       } else if (k === 'apex_health_v1') {
         const res = mergeHealth(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0);
+        if (res.value !== null) out[k] = res;
+      } else if (k === 'apex_training_v1') {
+        const res = mergeTraining(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0);
         if (res.value !== null) out[k] = res;
       } else if (k === 'apex_training_block') {
         const res = mergeTrainingBlock(lv, lAlive ? lAt : 0, rv, rAlive ? rAt : 0);
@@ -696,6 +726,7 @@
     mergeProfiles,
     mergeSavedWorkouts,
     mergeTrainingBlock,
+    mergeTraining,
     mergeHealth,
     isAppleDay,
     keepUnsourcedDays,

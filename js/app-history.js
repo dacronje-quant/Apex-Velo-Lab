@@ -232,6 +232,7 @@
         if (del) { e.stopPropagation(); this.deleteRideFromCalendar(del.dataset.id); return; }
         const month = e.target.closest('[data-month]');
         if (month) { this.jumpToCalendarMonth(parseInt(month.dataset.year, 10), parseInt(month.dataset.month, 10)); return; }
+        if (e.target.closest('[data-training]')) { this.switchTab('training'); return; }
         const loadPlanned = e.target.closest('[data-block-load-cal]');
         if (loadPlanned && this.loadBlockSession) { e.stopPropagation(); this.loadBlockSession(loadPlanned.dataset.blockLoadCal); return; }
         if (e.target.closest('[data-planned]')) { if (this.openTrainingPlan) this.openTrainingPlan(); else this.switchTab('ai-coach'); return; }

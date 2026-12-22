@@ -26,6 +26,23 @@ git pull
 
 Then restart `Launch-Apex-Velo.bat` (the server only reads its code at start) and press **Ctrl+F5** in Chrome. Your `.env`, `.strava-tokens.json` and `data/` ride history are not in Git, so an update never touches them.
 
+## My Training: lifting, riding and running in one plan
+
+The **Training** page holds one week for all three sports. It is worked out from what you actually did (Hevy, Strava, imported and recorded activities), not from what was scheduled.
+
+- **Set-up.** Pick the main goal (muscle and strength, maximum strength, FTP, or running 5 km easily), sessions per sport, hours, days and length. The defaults are three lifts, two rides and two short runs for ten weeks. Every fourth week is lighter.
+- **The week.** Heavy leg sessions are never put the day before a hard ride or another heavy leg day, runs are not put on consecutive days when it can be avoided, and one day stays free. When hours are short, the least important sessions for your goal go first. If a cycling plan from the AI Coach is active, its rides are used.
+- **Today.** The next weight and reps come from your last sessions of the same exercise: reps first, then weight; lighter after a long break or three weaker sessions. Runs follow twelve run/walk steps up to 5 km, moving up after good runs and back after pain or a long gap.
+- **Daily adjustment.** The check-in (how you feel, sore legs, pain, illness), recovery data and the last days' load can ease or cancel today's session. It takes one clear sign or two mild ones together, so one bad night changes nothing, and you can go back to the planned session.
+- **Suggestions.** A missed session is moved when there is room for it, otherwise left out. It is never doubled up. After two weeks below plan the app offers a smaller plan. Nothing in the week changes until you accept.
+- **Tiredness** is shown apart for legs, upper body, heart and lungs, and running impact. These bars are estimates, compared with your own last six weeks once there is enough history. No proven formula joins the three sports.
+- **Goals** shows estimated strength, FTP, the run step, body weight trend and hard sets per muscle. Weight and protein are typed in on the check-in.
+- **The coach knows it.** The AI Coach gets the plan, what was done and the check-in with every question and workout request.
+
+In the Android app the page is under **Train > Plan > My Training**, and the Today line on Train opens it once a plan is running.
+
+The studies behind each rule, with how strong they are, are listed at the bottom of the page. It is training guidance, not medical advice. Not built yet: sending planned lifts to Hevy as routines, and a bike-fit log.
+
 ## AI Coach engine and your API key
 
 - The local server serves the app and forwards coach requests from `/api/coach` and Ask questions from `/api/ask` to the Claude, Gemini or OpenAI (ChatGPT) API. It reads the keys from `.env`, or from `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` environment variables, which take priority. Keys never reach the browser, are never written to `localStorage`, and `.env` is never served.
@@ -377,6 +394,7 @@ js/
   velo-export.js      FIT / TCX / CSV export
   velo-sport-science.js  Graded evidence base, AI evidence brief, citation check, progression steps
   velo-ai-coach.js    Goals, context, offline engine, week plan, Claude/Gemini prompt
+  velo-training.js    My Training: one week of lifting, riding and running, next weights, run steps, daily easing, suggestions, progress (pure)
   velo-block-planner.js  Training blocks: periodisation, session placement, post-ride review
   velo-workouts.js    Workout library
   velo-biomech.js     Pedal-stroke polar view (phone Pedal screen)
@@ -400,6 +418,7 @@ js/
   app-history.js      History, ride review, exports, calendar (mixin)
   app-coach.js        AI engine settings and switchers, the coach's live numbers, evidence list, markdown renderer (mixin)
   app-block.js        Training plan options, the plan beside the chat and planned sessions on the calendar (mixin)
+  app-training.js     My Training page, check-in, planned sessions on the calendar, the plan for the coach (mixin)
   app-strava.js       Send to Strava: upload, status per ride, workout image (mixin)
   velo-dedupe.js      Fuzzy duplicate detection (start, overlap, duration, distance, energy)
   velo-strava-sync.js Sync from Strava: range, 3-layer dedupe, power streams, refresh plan, validation (pure logic)

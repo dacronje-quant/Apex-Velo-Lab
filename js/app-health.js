@@ -188,6 +188,7 @@
       if (this.activeTab === 'calendar' && this.renderCalendarView) this.renderCalendarView();
       if (this.activeTab === 'analytics' && this.refreshAnalytics) this.refreshAnalytics();
       if (this.activeTab === 'ai-coach' && this.updateAiCoachTelemetry) this.updateAiCoachTelemetry();
+      if (this.refreshTraining) this.refreshTraining();
     },
 
     readinessText(r) {

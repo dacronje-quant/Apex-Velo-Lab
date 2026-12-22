@@ -255,8 +255,11 @@ class VeloAiCoach {
       if (r && ['green', 'amber', 'red'].includes(r.level)) readiness = r;
     } catch (e) { /* optional */ }
 
+    // The combined lifting, riding and running plan, when the rider has one.
+    const training = this.app.trainingBrief ? this.app.trainingBrief() : '';
+
     return {
-      profile, ctl, atl, tsb, insight, readiness,
+      profile, ctl, atl, tsb, insight, readiness, training,
       formZone: form.label, formKey: form.key, formDesc: form.desc,
       sevenDayTss, sevenDayHours, recentWorkouts, recentList, consecutiveDays,
       lookbackDays: lookback, windowRideCount: windowRides.length, listedRideCount: listedRides.length,
@@ -588,7 +591,7 @@ PERFORMANCE MANAGEMENT (Banister model):
 - Power profile: ${h.profileType || 'n/a'}
 NON-CYCLING ACTIVITIES (from Strava, last ${ctx.lookbackDays} days, newest first; today is ${VeloMetrics.localDateKey(new Date())}):
 ${ctx.otherActivities && ctx.otherActivities.line ? ctx.otherActivities.line : '- None recorded.'}
-${ctx.readiness ? `DAILY READINESS (Apple Watch, vs the rider's own baselines): ${ctx.readiness.level.toUpperCase()} - ${ctx.readiness.label}.${ctx.readiness.hrv ? ` HRV 7-day ${ctx.readiness.hrv.avg7} ms (normal ${ctx.readiness.hrv.normalLow}-${ctx.readiness.hrv.normalHigh}).` : ''}${ctx.readiness.rhr ? ` Resting HR ${ctx.readiness.rhr.today} bpm (baseline ${ctx.readiness.rhr.base}).` : ''}${ctx.readiness.sleep ? ` Sleep ${ctx.readiness.sleep.last} h.` : ''}${ctx.readiness.reasons.length ? ' Flags: ' + ctx.readiness.reasons.join('; ') + '.' : ''} By default amber argues for endurance or shortened sets rather than a key session, and red for an easy Z1-Z2 spin. Say what the readings mean for today in fatigueStatus.
+${ctx.training ? `${ctx.training}\n` : ''}${ctx.readiness ? `DAILY READINESS (Apple Watch, vs the rider's own baselines): ${ctx.readiness.level.toUpperCase()} - ${ctx.readiness.label}.${ctx.readiness.hrv ? ` HRV 7-day ${ctx.readiness.hrv.avg7} ms (normal ${ctx.readiness.hrv.normalLow}-${ctx.readiness.hrv.normalHigh}).` : ''}${ctx.readiness.rhr ? ` Resting HR ${ctx.readiness.rhr.today} bpm (baseline ${ctx.readiness.rhr.base}).` : ''}${ctx.readiness.sleep ? ` Sleep ${ctx.readiness.sleep.last} h.` : ''}${ctx.readiness.reasons.length ? ' Flags: ' + ctx.readiness.reasons.join('; ') + '.' : ''} By default amber argues for endurance or shortened sets rather than a key session, and red for an easy Z1-Z2 spin. Say what the readings mean for today in fatigueStatus.
 ` : ''}${ctx.insight && ctx.insight.lines.length ? `RECENT RIDE INSIGHT (computed from recorded power and heart rate - use it, e.g. ease or re-pace a session type that faded, keep aerobic work steady while drift is high, build on new bests):
 ${ctx.insight.lines.map(l => `- ${l}`).join('\n')}
 ` : ''}RIDES IN THE LAST ${ctx.lookbackDays} DAYS (newest first${ctx.windowRideCount > ctx.listedRideCount ? `, ${ctx.listedRideCount} most recent of ${ctx.windowRideCount}` : ''}):

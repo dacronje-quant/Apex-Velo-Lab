@@ -90,6 +90,7 @@
         this.blockPlanner.block = VeloBlockPlanner.load();
         this.renderTrainingBlock();
       }
+      if (this.refreshTraining) this.refreshTraining();
       if (this._coachReady) {
         try {
           const s = JSON.parse(localStorage.getItem('apex_ask_v1') || 'null');
