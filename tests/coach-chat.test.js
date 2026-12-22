@@ -5,12 +5,12 @@ const assert = require('node:assert/strict');
 const C = require('../js/velo-coach-chat.js');
 
 test('every intent has the words the message box needs', () => {
-  assert.deepEqual(C.INTENT_KEYS, ['chat', 'workout', 'plan']);
+  assert.deepEqual(C.INTENT_KEYS, ['chat', 'workout', 'lift', 'plan']);
   for (const k of C.INTENT_KEYS) {
     const i = C.INTENTS[k];
     for (const f of ['label', 'short', 'icon', 'send', 'sendShort', 'placeholder', 'placeholderShort', 'help']) assert.ok(i[f], `${k}.${f}`);
   }
-  assert.ok(C.EMPTY_REQUEST.workout && C.EMPTY_REQUEST.plan);
+  assert.ok(C.EMPTY_REQUEST.workout && C.EMPTY_REQUEST.lift && C.EMPTY_REQUEST.plan);
 });
 
 test('a workout length comes from the session, never from an interval', () => {

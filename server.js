@@ -148,7 +148,7 @@ const ASK_SYSTEM_PROMPT = 'You are the rider\'s personal cycling coach and data 
   'Do real analysis: look for patterns, trends, outliers and links across rides, weeks and recovery, do the arithmetic, and commit to a conclusion with the numbers and dates behind it. Say how sure you are when the data is thin. ' +
   'Match the answer to the question: a quick question gets a couple of sentences, a request for analysis gets a thorough one. Lead with the answer, then the reasoning. ' +
   'When the rider asks what to do next, tell them: describe sessions with real targets (duration, intervals, percent of FTP or watts, cadence), sketch a week, or adjust their plan. ' +
-  'You may add that ticking Create a workout in this chat (or pressing Make it a workout under your answer) turns a session into a workout for the trainer, but answer the question yourself first. ' +
+  'You may add that ticking Create a ride in this chat (or pressing Make it a workout under your answer) turns a session into a workout for the trainer, and that Create a Hevy workout builds a lifting session they can send to Hevy, but answer the question yourself first. ' +
   'Write plain, direct English. The first time you use an acronym, add its plain meaning in brackets, ' +
   'for example TSS (workout load score), CTL (fitness), ATL (fatigue), TSB (form), NP (surge-weighted average power), ' +
   'CP (long-effort limit) or W\' (burst energy reserve). ' +
@@ -1117,10 +1117,11 @@ async function handleStrava(req, res, urlPath, query) {
 }
 
 // ------------------------------------------------------------------------ Hevy --
-// Workouts are only ever read. The one thing written is a routine whose title starts with HEVY_ROUTINE_PREFIX,
-// and only when the rider presses "Send to Hevy" in My Training.
+// Workouts and the rider's own routines are only ever read. The one thing written is a routine whose title starts with
+// HEVY_ROUTINE_PREFIX, and only when the rider presses "Send to Hevy" (My Training or the coach chat).
 const HEVY_ROUTINE_PREFIX = 'Apex: ';
-const HEVY_PAIRED_PATHS = ['/api/hevy/exercises', '/api/hevy/routine'];
+const HEVY_PAIRED_PATHS = ['/api/hevy/exercises', '/api/hevy/routines', '/api/hevy/routine'];
+const HEVY_SET_TYPES = ['warmup', 'normal', 'failure', 'dropset'];
 const HEVY_EXERCISES_MS = 10 * 60 * 1000;
 let hevyExercises = null; // { at, list }
 
@@ -1170,10 +1171,10 @@ function cleanHevyRoutine(input) {
     const sets = [];
     for (const s of ex.sets) {
       if (!s || !within(s.reps, 1, 100) || !Number.isInteger(s.reps) || (s.weight_kg !== null && !within(s.weight_kg, 0.1, 1000))) return null;
-      sets.push({ type: 'normal', weight_kg: s.weight_kg, reps: s.reps });
+      sets.push({ type: HEVY_SET_TYPES.includes(s.type) ? s.type : 'normal', weight_kg: s.weight_kg, reps: s.reps });
     }
     const notes = text(ex.notes, 500); // Hevy refuses empty notes, so they are left out
-    exercises.push({ exercise_template_id: String(ex.exercise_template_id), superset_id: null, rest_seconds: within(ex.rest_seconds, 0, 900) ? Math.round(ex.rest_seconds) : null, ...(notes ? { notes } : {}), sets });
+    exercises.push({ exercise_template_id: String(ex.exercise_template_id), superset_id: Number.isInteger(ex.superset_id) && within(ex.superset_id, 0, 20) ? ex.superset_id : null, rest_seconds: within(ex.rest_seconds, 0, 900) ? Math.round(ex.rest_seconds) : null, ...(notes ? { notes } : {}), sets });
   }
   const notes = text(input.notes, 500);
   return { title, ...(notes ? { notes } : {}), exercises };
@@ -1197,6 +1198,17 @@ async function sendHevyRoutine(req, res) {
     return sendJson(res, 502, { error: `Hevy did not accept the session${why}` });
   }
   return sendJson(res, 200, { ok: true, updated: !!old, title: routine.title });
+}
+
+/** A routine as the coach reads it: names and sets, no ids. */
+function slimHevyRoutine(r) {
+  return {
+    title: String(r.title || '').trim(),
+    exercises: (Array.isArray(r.exercises) ? r.exercises : []).filter(Boolean).slice(0, 20).map((ex) => ({
+      title: String(ex.title || '').trim(),
+      sets: (Array.isArray(ex.sets) ? ex.sets : []).filter(Boolean).slice(0, 10).map((s) => ({ type: s.type || 'normal', weight_kg: s.weight_kg ?? null, reps: s.reps ?? null }))
+    }))
+  };
 }
 
 function slimHevyWorkout(w) {
@@ -1226,7 +1238,7 @@ function slimHevyWorkout(w) {
 
 async function handleHevy(req, res, urlPath, query) {
   if (req.method !== (urlPath === '/api/hevy/routine' ? 'POST' : 'GET')) return sendJson(res, 405, { error: 'Method not allowed' });
-  // The paired Android app may send a session too; reading workouts stays on the PC.
+  // The paired Android app may make and send a session too; reading workouts stays on the PC.
   if (!isPcRequest(req) && !(HEVY_PAIRED_PATHS.includes(urlPath) && isPairedSyncClient(req))) return sendJson(res, 403, { error: 'Forbidden' });
   if (urlPath === '/api/hevy/status') {
     return sendJson(res, 200, {
@@ -1245,6 +1257,11 @@ async function handleHevy(req, res, urlPath, query) {
       hevyExercises = { at: Date.now(), list: r.list.map((t) => ({ id: String(t.id || ''), title: String(t.title || ''), type: String(t.type || ''), custom: !!t.is_custom })) };
     }
     return sendJson(res, 200, { exercises: hevyExercises.list });
+  }
+  if (urlPath === '/api/hevy/routines') {
+    const r = await hevyList('routines', HEVY_PAGE_SIZE);
+    if (r.fail) return sendJson(res, ...r.fail);
+    return sendJson(res, 200, { routines: r.list.slice(0, 60).map(slimHevyRoutine) });
   }
   if (urlPath === '/api/hevy/workouts') {
     const rawAfter = query.get('after'), rawBefore = query.get('before');

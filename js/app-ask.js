@@ -1,7 +1,7 @@
 /**
  * APEX VELO // LAB - the data side of the AI Coach chat's questions (mixin on VeloApp).
  *
- * When the rider ticks "Ask about my riding" in the coach chat (js/app-coach-chat.js), the question, the
+ * When the rider ticks "Ask about my training" in the coach chat (js/app-coach-chat.js), the question, the
  * conversation and a text summary of the chosen period (js/velo-ask.js) go to POST /api/ask on the local
  * server (or the phone's own AI engine), which holds the API key; the engine is the one chosen in
  * Settings > AI engine. This file keeps the period, that summary and the engine warning.

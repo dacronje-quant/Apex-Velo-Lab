@@ -205,11 +205,16 @@ class VeloHevySync {
       const weight = x.weight > 0 && !VeloHevySync.NO_WEIGHT_TYPES.test(t.type || '') ? x.weight : null;
       exercises.push({
         exercise_template_id: t.id,
-        rest_seconds: x.lo <= 6 ? 180 : x.lo < 10 ? 120 : 90,
-        notes: `${x.why} Range ${x.lo}-${x.hi} reps, keep about ${x.rir} in reserve.`,
-        sets: Array.from({ length: x.sets }, () => ({ weight_kg: weight, reps: x.target }))
+        rest_seconds: x.rest || (x.lo <= 6 ? 180 : x.lo < 10 ? 120 : 90),
+        ...(x.superset ? { superset_id: x.superset } : {}),
+        notes: `${x.why} ${x.lo === x.hi ? `${x.lo} reps` : `Range ${x.lo}-${x.hi} reps`}, keep about ${x.rir} in reserve.`.trim(),
+        sets: x.setList ? x.setList.map((s) => ({ type: s.type, weight_kg: weight && s.weight > 0 ? s.weight : null, reps: s.reps }))
+          : Array.from({ length: x.sets }, () => ({ weight_kg: weight, reps: x.target }))
       });
     }
+    // Hevy numbers its supersets. A partner that was left out ends the pair.
+    const pairs = [...new Set(exercises.map((x) => x.superset_id).filter(Boolean))].filter((k) => exercises.filter((x) => x.superset_id === k).length > 1);
+    for (const x of exercises) if (x.superset_id) { if (pairs.includes(x.superset_id)) x.superset_id = pairs.indexOf(x.superset_id); else delete x.superset_id; }
     const notes = `Planned by Apex Velo Lab${day ? ` for ${day}` : ''}.${eased ? ' Eased for today.' : ''} Warm up first.`;
     return { routine: { title: `${VeloHevySync.ROUTINE_PREFIX}${title}`, notes, exercises }, missing };
   }

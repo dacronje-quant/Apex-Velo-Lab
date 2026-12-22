@@ -532,7 +532,7 @@
             <div class="coach-head-text">
               <span class="eyebrow">Your AI coach</span>
               <h2 class="section-title">AI Coach</h2>
-              <p class="section-sub">Ask about your riding, create a workout or plan your training, in your own words.</p>
+              <p class="section-sub">Ask about your training, create a ride or a Hevy workout, or plan ahead, in your own words.</p>
             </div>
             <div class="coach-head-tools">
               <button type="button" class="btn btn-sm btn-ghost coach-plan-link" id="btnCoachShowPlan"><svg class="ic"><use href="#i-calendar"/></svg>Your plan</button>
@@ -545,8 +545,9 @@
 
           <form class="coach-composer" id="askForm" autocomplete="off">
             <div class="coach-intents" id="coachIntents" role="radiogroup" aria-label="What should the coach do?">
-              <button type="button" class="coach-intent active" role="radio" data-intent="chat" aria-label="Ask about my riding" aria-checked="true"><svg class="ic ci-icon" aria-hidden="true"><use href="#i-chat"/></svg><svg class="ic ci-check" aria-hidden="true"><use href="#i-check"/></svg><span class="ci-long">Ask about my riding</span><span class="ci-short" aria-hidden="true">Ask</span></button>
-              <button type="button" class="coach-intent" role="radio" data-intent="workout" aria-label="Create a workout" aria-checked="false" tabindex="-1"><svg class="ic ci-icon" aria-hidden="true"><use href="#i-bolt"/></svg><svg class="ic ci-check" aria-hidden="true"><use href="#i-check"/></svg><span class="ci-long">Create a workout</span><span class="ci-short" aria-hidden="true">Workout</span></button>
+              <button type="button" class="coach-intent active" role="radio" data-intent="chat" aria-label="Ask about my training" aria-checked="true"><svg class="ic ci-icon" aria-hidden="true"><use href="#i-chat"/></svg><svg class="ic ci-check" aria-hidden="true"><use href="#i-check"/></svg><span class="ci-long">Ask about my training</span><span class="ci-short" aria-hidden="true">Ask</span></button>
+              <button type="button" class="coach-intent" role="radio" data-intent="workout" aria-label="Create a ride" aria-checked="false" tabindex="-1"><svg class="ic ci-icon" aria-hidden="true"><use href="#i-bolt"/></svg><svg class="ic ci-check" aria-hidden="true"><use href="#i-check"/></svg><span class="ci-long">Create a ride</span><span class="ci-short" aria-hidden="true">Ride</span></button>
+              <button type="button" class="coach-intent" role="radio" data-intent="lift" aria-label="Create a Hevy workout" aria-checked="false" tabindex="-1"><svg class="ic ci-icon" aria-hidden="true"><use href="#i-dumbbell"/></svg><svg class="ic ci-check" aria-hidden="true"><use href="#i-check"/></svg><span class="ci-long">Create a Hevy workout</span><span class="ci-short" aria-hidden="true">Lift</span></button>
               <button type="button" class="coach-intent" role="radio" data-intent="plan" aria-label="Plan my training" aria-checked="false" tabindex="-1"><svg class="ic ci-icon" aria-hidden="true"><use href="#i-calendar"/></svg><svg class="ic ci-check" aria-hidden="true"><use href="#i-check"/></svg><span class="ci-long">Plan my training</span><span class="ci-short" aria-hidden="true">Plan</span></button>
             </div>
             <button type="button" class="coach-opt-toggle" id="btnCoachOptions" aria-expanded="false" aria-controls="coachTray"><svg class="ic ic-xs coach-opt-gear" aria-hidden="true"><use href="#i-gear"/></svg><span class="coach-go-hint" id="coachGoHint"></span><span class="coach-opt-label">Options</span><svg class="ic ic-xs coach-opt-caret" aria-hidden="true"><use href="#i-chevron"/></svg></button>
@@ -570,6 +571,16 @@
                     <pre class="ask-data" id="askDataText"></pre>
                   </details>
                 </div>
+              </div>
+              <div class="coach-pane" data-pane="lift" hidden>
+                <label class="field"><span>Start from</span><select id="selectLiftBase" class="input-field"><option value="auto">Coach decides</option><option value="new">Something new, outside my plan</option></select></label>
+              </div>
+              <div class="coach-pane" data-pane="chat workout lift">
+                <details class="coach-more coach-own">
+                  <summary>Your own plan <small class="dim" id="coachOwnPlanState">None yet</small></summary>
+                  <label class="field"><span>Paste a plan you follow</span><textarea id="inputCoachOwnPlan" class="input-field" rows="6" placeholder="e.g. Week of 4 January: Tue Lift A squat 3x5 at 100 kg, Thu 4x8 min intervals, Sun long ride 2.5 h"></textarea></label>
+                  <p class="field-help">The coach reads it with every question, ride and lifting session, and tailors the day you ask for. It is sent to your AI provider with your request.</p>
+                </details>
               </div>
               <div class="coach-pane" data-pane="workout plan">
                 <div class="field"><span>Goal</span>
@@ -2032,6 +2043,7 @@
   <script src="js/velo-ride-summary.js"></script>
   <script src="js/velo-ask.js"></script>
   <script src="js/velo-training.js"></script>
+  <script src="js/velo-lift-coach.js"></script>
   <script src="js/velo-coach-chat.js"></script>
   <script src="js/app.js"></script>
   <script src="js/app-analytics.js"></script>
@@ -2051,6 +2063,7 @@
   <script src="js/app-coach-chat.js"></script>
   <script src="js/app-block.js"></script>
   <script src="js/app-training.js"></script>
+  <script src="js/app-lift-coach.js"></script>
   <script src="js/app-strava.js"></script>
   <script src="js/app-strava-sync.js"></script>
   <script src="js/app-hevy-sync.js"></script>

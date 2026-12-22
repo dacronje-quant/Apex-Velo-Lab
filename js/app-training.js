@@ -90,7 +90,13 @@
 
     /** The combined plan for the AI coach, or '' when there is none. */
     trainingBrief() {
-      try { const { state, env } = this.trainingNow(); return T().brief(state, env); } catch (e) { console.warn('Training summary failed', e); return ''; }
+      try { const { state, env } = this.trainingNow(); return [T().brief(state, env), this.ownPlanBrief()].filter(Boolean).join('\n'); } catch (e) { console.warn('Training summary failed', e); return ''; }
+    },
+
+    /** The plan the rider pasted for the coach (js/app-lift-coach.js), as part of its data, or ''. */
+    ownPlanBrief() {
+      const own = this.coachOwnPlan ? this.coachOwnPlan() : '';
+      return own ? `THE RIDER'S OWN PLAN (text they pasted; find the week and day that fits the date. Where it differs from the combined plan, this one leads):\n${own}` : '';
     },
 
     /** Today's open sessions as they stand after the check-in, or null without a plan (the Android app's Today line). */
@@ -152,6 +158,8 @@
       else if (act === 'skip') this.changeTrainingSession(id, { skipped: v === '1' });
       else if (act === 'load') this.loadTrainingRide(id);
       else if (act === 'hevy') this.sendTrainingToHevy(id);
+      else if (act === 'tailor') { this.openCoach('lift', { text: '' }); if (this.renderLiftBase) { this.renderLiftBase(id); this.updateCoachGoButton(); } }
+      else if (act === 'uncustom') save({ ...state, custom: { ...state.custom, [id]: { at: Date.now() } } }, 'Back to the planned exercises.');
       else if (act === 'ride') this.showRideSummaryById(id);
       else if (act === 'settings') { this._trSettings = !this._trSettings; this.renderTraining(); if (this._trSettings) document.getElementById('trForm')?.scrollIntoView({ block: 'nearest' }); }
       else if (act === 'day') { b.classList.toggle('active'); b.setAttribute('aria-pressed', String(b.classList.contains('active'))); }
@@ -216,7 +224,7 @@
       const d = s.date === env.today && s.status === 'planned' ? T().today(s, state, env) : null;
       if (d && d.action === 'rest') return null;
       const eased = !!d && d.action !== 'keep', rows = T().liftPlan(d ? d.session : s, state, env, { ease: eased });
-      return { eased, rows, sig: JSON.stringify([s.id, s.date, eased, rows.map((x) => [x.hevyName, x.sets, x.target, x.weight])]) };
+      return { eased, rows, sig: JSON.stringify([s.id, s.date, eased, rows.map((x) => [x.hevyName, x.sets, x.target, x.weight, ...(x.setList ? [x.setList] : [])])]) };
     },
 
     hevySent() { try { return JSON.parse(localStorage.getItem(HEVY_SENT_KEY)) || {}; } catch (e) { return {}; } },
@@ -226,12 +234,32 @@
       const lift = this.trainingLift(s, state, env);
       if (!lift) return '';
       const sent = this.hevySent()[s.kind], same = !!sent && sent.sig === lift.sig, busy = this._hevySending === s.id;
-      return `<button type="button" class="btn ${same ? '' : 'btn-primary'}" data-tr="hevy" data-id="${esc(s.id)}"${busy ? ' disabled' : ''}>${icon(same && !busy ? 'check' : 'upload')}${busy ? 'Sending...' : same ? 'Sent to Hevy' : sent && sent.id === s.id ? 'Update in Hevy' : 'Send to Hevy'}</button>`;
+      return `<button type="button" class="btn ${same ? '' : 'btn-primary'}" data-tr="hevy" data-id="${esc(s.id)}"${busy ? ' disabled' : ''}>${icon(same && !busy ? 'check' : 'upload')}${busy ? 'Sending...' : same ? 'Sent to Hevy' : sent && sent.id === s.id ? 'Update in Hevy' : 'Send to Hevy'}</button><button type="button" class="btn" data-tr="tailor" data-id="${esc(s.id)}">${icon('sparkles')}Change with the coach</button>`;
     },
 
     /** Sends one planned lifting session to Hevy as a routine. Each lifting day keeps one routine, updated every time. */
+    /** Remembers which version of a planned lifting session is in Hevy, for the button in My Training. */
+    markSentToHevy(s, state, env) {
+      const lift = this.trainingLift(s, state, env);
+      if (lift) try { localStorage.setItem(HEVY_SENT_KEY, JSON.stringify({ ...this.hevySent(), [s.kind]: { id: s.id, sig: lift.sig } })); } catch (e) { /* the button just says Send again */ }
+    },
+    /** Makes or updates the routine "Apex: <title>" in Hevy. Returns { routine, missing }; throws with words for the rider. */
+    async postRoutineToHevy({ title, day, rows, eased }) {
+      const ask = async (path, options) => {
+        let r;
+        try { r = await fetch(path, { cache: 'no-store', ...options }); } catch (e) { throw new Error('The app server is not running, so nothing was sent to Hevy.'); }
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || `Hevy did not answer (HTTP ${r.status}).`);
+        return j;
+      };
+      const { exercises } = await ask('api/hevy/exercises');
+      const made = VeloHevySync.buildRoutine({ title, day, rows, list: exercises, eased });
+      if (!made.routine.exercises.length) throw new Error('None of these exercises are in your Hevy list.');
+      await ask('api/hevy/routine', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(made.routine) });
+      return made;
+    },
     async sendTrainingToHevy(id) {
-      if (this._hevySending) return;
+      if (this._hevySending || this._liftSending) return;
       if (window.__APEX_DEMO_MODE__) { this.showToast('Hevy is not connected in Demo mode.', 'info'); return; }
       const { state, env } = this.trainingNow(), s = T().viewWeek(state, T().mondayOf(env.today), env).sessions.find((x) => x.id === id);
       const lift = s && s.sport === 'lift' && s.status === 'planned' ? this.trainingLift(s, state, env) : null;
@@ -239,19 +267,11 @@
       this._hevySending = id;
       this.renderTraining();
       try {
-        const ask = async (path, options) => {
-          const r = await fetch(path, { cache: 'no-store', ...options }), j = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(j.error || `Hevy did not answer (HTTP ${r.status}).`);
-          return j;
-        };
-        const { exercises } = await ask('api/hevy/exercises');
-        const { routine, missing } = VeloHevySync.buildRoutine({ title: T().LIFT_DAYS[s.kind].title, day: fmtDay(s.date), rows: lift.rows, list: exercises, eased: lift.eased });
-        if (!routine.exercises.length) throw new Error('None of these exercises are in your Hevy list.');
-        await ask('api/hevy/routine', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(routine) });
-        try { localStorage.setItem(HEVY_SENT_KEY, JSON.stringify({ ...this.hevySent(), [s.kind]: { id: s.id, sig: lift.sig } })); } catch (e) { /* the button just says Send again */ }
+        const { routine, missing } = await this.postRoutineToHevy({ title: T().LIFT_DAYS[s.kind].title, day: fmtDay(s.date), rows: lift.rows, eased: lift.eased });
+        this.markSentToHevy(s, state, env);
         this.showToast(`In Hevy under Routines: "${routine.title}".${missing.length ? ` Not in your Hevy list, so left out: ${missing.join(', ')}.` : ''}`, missing.length ? 'warning' : 'success');
       } catch (e) {
-        this.showToast(/fetch|network/i.test(e.message) && !/Hevy/.test(e.message) ? 'The app server is not running, so nothing was sent to Hevy.' : e.message, 'warning');
+        this.showToast(e.message, 'warning');
       } finally {
         this._hevySending = null;
         this.refreshTraining();
@@ -321,12 +341,12 @@
     },
 
     trainingLiftHtml(rows) {
-      return `<ul class="tr-lifts">${rows.map((x) => `<li><div class="tr-lift"><b>${esc(x.name)}</b><span class="num">${x.sets} x ${x.target}${x.weight ? ` at ${x.weight} kg` : ''}</span></div><small>${esc(x.why)}</small></li>`).join('')}</ul>`;
+      return `<ul class="tr-lifts">${rows.map((x) => `<li><div class="tr-lift"><b>${esc(x.name)}</b><span class="num">${esc(VeloLiftCoach.setsText(x))}</span></div>${x.why ? `<small>${esc(x.why)}</small>` : ''}</li>`).join('')}</ul>`;
     },
 
     /** What a session asks for: exercises, the run steps, or the ride. */
     trainingDoseHtml(s, state, env, ease = false) {
-      if (s.sport === 'lift') return this.trainingLiftHtml(T().liftPlan(s, state, env, { ease })) + '<p class="hint">Weights are for your best set. Warm up first, and keep about two reps in reserve.</p>';
+      if (s.sport === 'lift') return this.trainingLiftHtml(T().liftPlan(s, state, env, { ease })) + (T().customLift(s, state) ? `<p class="hint">Your version, made with the coach. <button type="button" class="link-btn" data-tr="uncustom" data-id="${esc(s.id)}">Back to the planned exercises</button></p>` : '<p class="hint">Weights are for your best set. Warm up first, and keep about two reps in reserve.</p>');
       if (s.sport === 'run') {
         if (s.walk) return '<p class="tr-dose">30 minutes at a pace where you can talk easily.</p>';
         const r = T().runProgress(state, env.activities, env.today);

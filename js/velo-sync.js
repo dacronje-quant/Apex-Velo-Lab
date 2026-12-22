@@ -29,6 +29,7 @@
     'apex_coach_goal',
     'apex_coach_lookback_days',
     'apex_coach_intent',
+    'apex_coach_own_plan',
     'apex_coach_provider',
     'apex_coach_model',
     'apex_coach_effort',
@@ -415,7 +416,7 @@
     const plan = (Number(older.optAt) || 0) > (Number(newer.optAt) || 0) ? older : newer;
     const value = JSON.stringify({
       v: 1, startedAt: plan.startedAt || null, optAt: Number(plan.optAt) || 0, options: plan.options,
-      weeks: byAt('weeks'), log: byAt('log'), rpe: both('rpe'), keep: both('keep'), dismissed: both('dismissed')
+      weeks: byAt('weeks'), log: byAt('log'), rpe: both('rpe'), keep: both('keep'), dismissed: both('dismissed'), custom: byAt('custom')
     });
     return { value, updatedAt };
   }

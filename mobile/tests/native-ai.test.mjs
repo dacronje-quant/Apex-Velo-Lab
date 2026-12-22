@@ -263,8 +263,9 @@ test('Send to Hevy goes through the paired computer, also with its AI switched o
   cfg = { url: 'https://mac-mini.tailnet.ts.net', token: 'tok123' };
   assert.deepEqual((await ai.hevy('/api/hevy/exercises', 'GET')).body, { exercises: [] });
   assert.equal(http.log[0].headers.Authorization, 'Bearer tok123');
+  assert.equal((await ai.hevy('/api/hevy/routines', 'GET')).status, 400, 'the coach may read the routines');
   r = await ai.hevy('/api/hevy/routine', 'POST', { title: 'Apex: x' });
-  assert.deepEqual([r.status, r.body.error, http.log[1].data], [400, 'Hevy is not set up yet.', { title: 'Apex: x' }]);
+  assert.deepEqual([r.status, r.body.error, http.log[2].data], [400, 'Hevy is not set up yet.', { title: 'Apex: x' }]);
   ai.http = { request: async () => { throw new Error('ECONNREFUSED'); } };
   assert.match((await ai.hevy('/api/hevy/exercises', 'GET')).body.error, /Could not reach your computer/);
 });

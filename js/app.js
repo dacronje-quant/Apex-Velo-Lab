@@ -2445,7 +2445,7 @@ class VeloApp {
 
   // ---------------------------------------------------------- navigation --
   switchTab(tabKey) {
-    // Ask is part of the AI Coach chat now: the old tab opens the coach with "Ask about my riding" ticked.
+    // Ask is part of the AI Coach chat now: the old tab opens the coach with "Ask about my training" ticked.
     if (tabKey === 'ask') { tabKey = 'ai-coach'; if (this.setCoachIntent) this.setCoachIntent('chat'); }
     const btn = document.querySelector(`.nav-btn[data-tab="${tabKey}"]`);
     if (!btn) return;

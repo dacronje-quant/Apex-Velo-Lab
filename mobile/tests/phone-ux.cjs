@@ -796,6 +796,8 @@ const TRAIN_PARITY = [
   ['workout: goal', 'train/coach', '#aiCoachGoalPills [data-goal="vo2"]', trayOf('workout')],
   ['workout: time available', 'train/coach', '#selectAiCoachDuration + .chip-select', trayOf('workout')],
   ['workout: focus, look-back', 'train/coach', '#selectAiCoachFocus', trayOf('workout')],
+  ['lift: start from', 'train/coach', '#selectLiftBase', trayOf('lift')],
+  ['lift: your own plan', 'train/coach', '#coachTray .coach-pane:not([hidden]) details:has(#inputCoachOwnPlan) > summary', trayOf('lift')],
   ['plan: weeks', 'train/coach', '#selectBlockWeeks + .chip-select', trayOf('plan')],
   ['plan: days, long day, start', 'train/coach', '#blockDays [data-dow="5"]', trayOf('plan')],
   ['plan: hours per week', 'train/coach', '#inputBlockHours', trayOf('plan')],
@@ -1182,6 +1184,23 @@ FLOWS.push(['UI polish: visual workouts, explicit actions, form validation and r
   assert.equal(await route(setup),'onboarding/devices');
   assert.match(await setup.locator('#onbPairTrainer').innerText(),/Pair/);
   await setup.context().close();
+}]);
+
+FLOWS.push(['train: a Hevy workout from the coach chat fits the phone, and its card can be changed', async (browser) => {
+  const page = await openPhone(browser, { route: 'train/coach' });
+  await tap(page, '#coachIntents [data-intent="lift"]');
+  await page.fill('#askInput', 'push day');
+  await tap(page, '#btnAskSend');
+  await page.waitForSelector('#askThread .coach-lift', { state: 'visible', timeout: 30000 });
+  assert.match(await page.locator('#askThread .coach-lift').innerText(), /Upper body[\s\S]*Send to Hevy/i);
+  const over = await page.evaluate(() => [...document.querySelectorAll('#view-ai-coach .coach-lift *, #coachIntents *')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.className || e.tagName));
+  assert.deepEqual(over, [], 'nothing runs off the side');
+  await screenshot(page, 'train-coach-lift');
+  await page.evaluate(() => app.toggleCoachOptions(true));
+  await tap(page, '#coachTray .coach-pane:not([hidden]) .coach-own > summary');
+  assert.ok(await page.locator('#inputCoachOwnPlan').isVisible());
+  await screenshot(page, 'train-coach-lift-options');
+  await page.context().close();
 }]);
 
 if (require.main === module) {

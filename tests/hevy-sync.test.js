@@ -451,6 +451,12 @@ test('server.js sends a routine to Hevy: made once, then updated, and only its o
   assert.equal((await send(routine())).body.updated, true, 'found on the second page and updated');
   assert.deepEqual([mock.writes[1].method, mock.writes[1].path, 'folder_id' in mock.writes[1].routine], ['PUT', '/v1/routines/new-12', false]);
   assert.equal(mock.routines.length, 13, 'no copies');
+  const read = (await (await fetch(`${base}/routines`)).json()).routines;
+  assert.equal(read.length, 13, 'the coach can read every routine');
+  assert.deepEqual(Object.keys(read[0]), ['title', 'exercises']);
+  await send(routine({ exercises: [{ ...routine().exercises[0], superset_id: 0, sets: [{ type: 'warmup', weight_kg: 20, reps: 8 }, { type: 'odd', weight_kg: 40, reps: 8 }] }] }));
+  const last = mock.writes[mock.writes.length - 1].routine.exercises[0];
+  assert.deepEqual([last.superset_id, last.sets.map((x) => x.type)], [0, ['warmup', 'normal']]);
 
   // Never the rider's own routines, never something malformed, never from another site or the wrong kind of request.
   const count = mock.writes.length, ex = (e) => routine({ exercises: [{ ...routine().exercises[0], ...e }] });

@@ -119,7 +119,7 @@ export function installUiPolish({ shell, win = window }) {
     }
     const focus = doc.querySelector('#selectAiCoachFocus option[value=auto]'); if (focus) focus.textContent = 'Auto · based on your training';
     // Few hidden menus on the phone: short option groups are shown open, without their disclosure row.
-    for (const details of doc.querySelectorAll('#view-ai-coach details.coach-more')) { details.open = true; details.classList.add('av-open'); }
+    for (const details of doc.querySelectorAll('#view-ai-coach details.coach-more:not(.coach-own)')) { details.open = true; details.classList.add('av-open'); }
     const hcIntro = doc.querySelector('#nativeHc > .field-help');
     if (hcIntro) hcIntro.textContent = 'Choose which recovery data and rides Apex Velo can read or save.';
     const groupLabels = { recovery: 'Allow recovery data', rides: 'Allow ride imports', write: 'Allow saving rides' };

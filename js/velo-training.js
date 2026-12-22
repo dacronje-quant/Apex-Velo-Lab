@@ -73,7 +73,7 @@ class VeloTraining {
     };
   }
 
-  static emptyState() { return { v: 1, startedAt: null, optAt: 0, options: VeloTraining.normaliseOptions(), weeks: {}, log: {}, rpe: {}, keep: {}, dismissed: {} }; }
+  static emptyState() { return { v: 1, startedAt: null, optAt: 0, options: VeloTraining.normaliseOptions(), weeks: {}, log: {}, rpe: {}, keep: {}, dismissed: {}, custom: {} }; }
 
   static parse(raw) {
     let s = null;
@@ -82,7 +82,7 @@ class VeloTraining {
     s = obj(s);
     return {
       v: 1, startedAt: VeloTraining.isDay(s.startedAt) ? s.startedAt : null, optAt: VeloTraining.num(s.optAt), options: VeloTraining.normaliseOptions(obj(s.options)),
-      weeks: obj(s.weeks), log: obj(s.log), rpe: obj(s.rpe), keep: obj(s.keep), dismissed: obj(s.dismissed)
+      weeks: obj(s.weeks), log: obj(s.log), rpe: obj(s.rpe), keep: obj(s.keep), dismissed: obj(s.dismissed), custom: obj(s.custom)
     };
   }
 
@@ -93,6 +93,7 @@ class VeloTraining {
     s.weeks = keepFrom(s.weeks, T.addDays(today, -7 * 26));
     s.log = keepFrom(s.log, T.addDays(today, -730));
     s.keep = keepFrom(s.keep, T.addDays(today, -14));
+    s.custom = keepFrom(s.custom, T.addDays(today, -28)); // session ids start with the Monday of their week
     s.dismissed = Object.fromEntries(Object.entries(s.dismissed).slice(-80));
     s.rpe = Object.fromEntries(Object.entries(s.rpe).slice(-400));
     return s;
@@ -297,7 +298,22 @@ class VeloTraining {
     return { ...base, weight, target, why, last: { weight: w, reps, day: last.day } };
   }
 
+  /** The rider's own version of a planned lifting session, made in the coach chat: { kind, rows, eased, at }, or null. */
+  static customLift(session, state) {
+    const c = state.custom && state.custom[session.id];
+    return c && c.kind === session.kind && Array.isArray(c.rows) && c.rows.length ? c : null;
+  }
+
+  /** One working set less per exercise, further from failure: a session of the rider's own, eased for today. */
+  static easeRow(x) {
+    const sets = Math.max(1, x.sets - 1), list = x.setList;
+    let left = sets;
+    return { ...x, sets, rir: Math.max(4, x.rir || 0), why: 'Eased for today: one set less, and stop well before failure.', ...(list ? { setList: list.filter((s) => s.type === 'warmup' || left-- > 0) } : {}) };
+  }
+
   static liftPlan(session, state, env, { ease = false } = {}) {
+    const custom = VeloTraining.customLift(session, state);
+    if (custom) return ease && !custom.eased ? custom.rows.map(VeloTraining.easeRow) : custom.rows;
     const T = VeloTraining, info = T.weekInfo(state, T.mondayOf(session.date));
     const recent = Object.values(T.weeklySets(env.activities, env.today)).reduce((a, b) => a + b, 0);
     const easeIn = info.index <= 2 && recent < 12; // little lifting lately: two weeks of two sets each
