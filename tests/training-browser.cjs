@@ -53,12 +53,12 @@ const add = (page, rec) => page.evaluate(async (r) => { app.completedWorkouts = 
     await page.evaluate(() => { document.getElementById('trForm').noValidate = true; });
     await page.locator('#trForm [type="submit"]').click();
     assert.equal((await plan(page)).startedAt, null, 'impossible hours are refused');
-    await page.locator('#trHours').fill('7');
+    await page.locator('#trHours').fill('');
     await page.locator('#trForm [type="submit"]').click();
     await page.locator('.tr-week').waitFor();
     let s = await plan(page);
     assert.equal(s.startedAt, '2026-12-22');
-    assert.equal(s.options.hours, 7);
+    assert.equal(s.options.hours, null, 'an empty field means no limit');
     assert.ok(s.weeks['2026-12-21'].sessions.every((x) => x.date >= '2026-12-22'), 'nothing is planned in the past');
 
     // Put the squat session on today so the rest of the test does not depend on where the planner puts it.

@@ -47,6 +47,15 @@ test('a normal week keeps a rest day, uses only the chosen days and fits the hou
   assert.equal(few[0].sport === 'lift' || few.some((x) => x.sport === 'lift'), true, 'the main goal is kept when time is short');
 });
 
+test('without an hours limit nothing is cut or shortened, and older saved limits still hold', () => {
+  assert.equal(T.normaliseOptions({}).hours, null);
+  assert.equal(T.normaliseOptions({ hours: '' }).hours, null);
+  assert.equal(T.normaliseOptions({ hours: 6.5 }).hours, 6.5);
+  const w = T.buildWeek(start(MON, { lifts: 4, rides: 4, runs: 3 }), MON, env(MON)).sessions;
+  assert.equal(w.length, 11);
+  assert.ok(w.filter((x) => x.sport === 'lift').every((x) => x.min === 55));
+});
+
 test('the fourth week is lighter, and starting midweek plans less', () => {
   assert.equal(T.weekInfo(start(MON), day(21)).light, true);
   assert.equal(T.weekInfo(start(MON), day(28)).light, false);

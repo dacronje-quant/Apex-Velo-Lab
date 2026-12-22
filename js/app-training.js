@@ -194,8 +194,8 @@
       const form = document.getElementById('trForm');
       const days = [...form.querySelectorAll('[data-tr="day"].active')].map((b) => Number(b.dataset.v));
       if (days.length < 2) { this.showToast('Pick at least two days you can train.', 'warning'); return; }
-      const hours = Number(val('trHours'));
-      if (!(hours >= 1.5 && hours <= 20)) { this.showToast('Enter between 1.5 and 20 hours a week.', 'warning'); return; }
+      const hours = val('trHours') === '' ? null : Number(val('trHours'));
+      if (hours !== null && !(hours >= 1.5 && hours <= 20)) { this.showToast('Enter between 1.5 and 20 hours a week, or leave it empty for no limit.', 'warning'); return; }
       const { state, env } = this.trainingNow(), first = !state.startedAt;
       const options = { focus: form.querySelector('[data-tr="focus"].active')?.dataset.v, weeks: val('trWeeks'), lifts: val('trLifts'), rides: val('trRides'), runs: val('trRuns'), hours, days, runLevel: val('trRunLevel') };
       if (![options.lifts, options.rides, options.runs].some((n) => Number(n) > 0)) { this.showToast('Plan at least one session a week.', 'warning'); return; }
@@ -254,10 +254,10 @@
       return `<form class="card tr-form" id="trForm">
         <h3 class="card-title">${on ? 'Plan settings' : 'Set up your plan'}</h3>
         <div class="field"><span>What matters most now</span><div class="tr-pills">${Object.entries(T().FOCUS).map(([k, f]) => `<button type="button" class="day-chip ${o.focus === k ? 'active' : ''}" data-tr="focus" data-v="${k}" aria-pressed="${o.focus === k}">${f.label}</button>`).join('')}</div></div>
-        <p class="field-help">The other goals keep going at a lower dose. Your main goal is planned first when time or recovery is short.</p>
+        <p class="field-help">The other goals keep going at a lower dose. Your main goal is planned first. Without an hours limit, recovery decides how much fits.</p>
         <div class="tr-fields">
           ${sel('trLifts', 'Lifting a week', o.lifts, n(4))}${sel('trRides', 'Rides a week', o.rides, n(4))}${sel('trRuns', 'Runs a week', o.runs, n(3))}
-          <label class="field"><span>Hours a week</span><input type="number" id="trHours" class="input-field" min="1.5" max="20" step="0.5" inputmode="decimal" value="${o.hours}"></label>
+          <label class="field"><span>Hours limit</span><input type="number" id="trHours" class="input-field" min="1.5" max="20" step="0.5" inputmode="decimal" value="${o.hours || ''}" placeholder="No limit"></label>
           ${sel('trWeeks', 'Length', o.weeks, [4, 6, 8, 10, 12, 16].map((w) => [w, `${w} weeks`]))}
           ${sel('trRunLevel', 'Running now', o.runLevel, [['auto', 'Judge from my runs'], ['new', 'New to running'], ['5k', 'I run 5 km already']])}
         </div>

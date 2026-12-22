@@ -27,7 +27,8 @@ class VeloTraining {
     ftp: { label: 'Raise FTP', lead: 'riding' },
     run: { label: 'Run 5 km easily', lead: 'running' }
   };
-  static DEFAULTS = { focus: 'muscle', weeks: 10, lifts: 3, rides: 2, runs: 2, hours: 6.5, days: [0, 1, 2, 3, 4, 5, 6], runLevel: 'auto' };
+  /** hours: null = no limit, so recovery alone decides how much fits in a week. */
+  static DEFAULTS = { focus: 'muscle', weeks: 10, lifts: 3, rides: 2, runs: 2, hours: null, days: [0, 1, 2, 3, 4, 5, 6], runLevel: 'auto' };
 
   static GRADES = { A: 'strong evidence', B: 'good evidence', C: 'expert consensus or early evidence', E: 'our estimate, no proven formula' };
   /** What each rule rests on. `plain` is shown to the rider; only these references are ever displayed. */
@@ -64,7 +65,7 @@ class VeloTraining {
     const int = (v, lo, hi, d) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? d : T.clamp(Math.round(Number(v)), lo, hi));
     let days = Array.isArray(o.days) ? [...new Set(o.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b) : [];
     if (days.length < 2) days = [...D.days];
-    const hours = Number(o.hours) > 0 ? T.clamp(Math.round(Number(o.hours) * 2) / 2, 1.5, 20) : D.hours;
+    const hours = Number(o.hours) > 0 ? T.clamp(Math.round(Number(o.hours) * 2) / 2, 1.5, 20) : null;
     return {
       focus: T.FOCUS[o.focus] ? o.focus : D.focus, weeks: int(o.weeks, 4, 16, D.weeks),
       lifts: int(o.lifts, 0, 4, D.lifts), rides: int(o.rides, 0, 4, D.rides), runs: int(o.runs, 0, 3, D.runs),
@@ -322,12 +323,12 @@ class VeloTraining {
     const rideKinds = left([[], ['key'], ['key', 'easy'], o.focus === 'ftp' ? ['key', 'easy', 'key2'] : ['key', 'easy', 'easy2'], ['key', 'easy', 'key2', 'easy2']][o.rides], (k) => k.startsWith('key'), counts.ridesDone, counts.rides);
     rideKinds.forEach((k) => {
       const key = k.startsWith('key'), focus = key ? (k === 'key2' ? 'sweetspot' : focusOf) : 'endurance';
-      add(k, { sport: 'ride', kind: key ? 'key' : 'easy', focus, title: key ? names[focus] : 'Easy endurance ride', hard: key, min: info.light ? 45 : key ? 60 : 60 + (info.stage - 1) * 5 });
+      add(k, { sport: 'ride', kind: key ? 'key' : 'easy', focus, title: key ? names[focus] : 'Easy endurance ride', hard: key, min: info.light ? 45 : key ? 60 : (o.hours ? 60 : 75) + (info.stage - 1) * 5 });
     });
     for (let i = 1; i <= counts.runs; i++) add(i === 1 ? 'run' : 'run' + i, { sport: 'run', kind: 'run', title: 'Easy run', min: 35 });
     S.sort((a, b) => T.PRIORITY[o.focus].indexOf(a.tag) - T.PRIORITY[o.focus].indexOf(b.tag));
     // Shorten the easy parts first, then leave out the least important sessions.
-    const total = () => S.reduce((a, s) => a + s.min, 0), limit = o.hours * 60 * (counts.share || 1);
+    const total = () => S.reduce((a, s) => a + s.min, 0), limit = o.hours ? o.hours * 60 * (counts.share || 1) : Infinity;
     if (total() > limit) S.forEach((s) => { s.min = s.sport === 'ride' ? 45 : s.sport === 'lift' ? Math.min(s.min, 45) : s.min; });
     while (S.length > 1 && total() > limit * 1.1) S.pop();
     return S;
