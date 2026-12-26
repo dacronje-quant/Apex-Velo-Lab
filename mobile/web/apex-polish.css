@@ -1,80 +1,90 @@
 /* Android UI polish. Kept in the native layer so the desktop app retains its layout. */
 html.apex-native {
-  --bg-0: #080d17; --bg-1: #0b1020; --bg-2: #111a2b; --bg-3: #151e30;
-  --text-1: #f5f8ff; --text-2: #c4cedf; --text-3: #adbcd0;
-  --cyan: #78caff; --line: #344157; --line-strong: #536780;
-  --surface: #151e30; --surface-2: #1b263b;
+  /* The night sky's colours, until native-scene.js sets those of the time of day (skyTokens there; the Android
+     resources in values/colors.xml use the same). Every surface is the page's own colour, only lighter. Zone, sport and
+     warning colours are data and stay the same under every sky. */
+  --av-accent: #8fe0d0; --av-accent-press: #b1e9de; --av-on-accent: #060f17; --av-tonal: #284448; --av-on-tonal: #c9f0e8;
+  --bg-0: #050d14; --bg-1: #07131d; --bg-2: #0d1f2a; --bg-3: #0f232e; --av-card-top: #142c37; --av-field: #050f17;
+  --surface: #0f232e; --surface-2: #173240; --surface-sunk: rgba(0, 0, 0, .28);
+  --text-1: #fffaf4; --text-2: #bccacd; --text-3: #9db0b5;
+  --av-sun-1: #fbfff6; --av-sun-2: #cfe6dc; --av-ink: #07131d; --av-sky-1: #040814; --av-sky-2: #14405a; --av-halo: #9fd9cf;
+  --cyan: var(--av-accent); --cyan-soft: rgba(143, 224, 208, .16); --line-glow: rgba(143, 224, 208, .4);
+  --av-blue: #7cc8ff; --av-shape: 26px;
+  --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .22);
 }
+/* Cyan is also a data colour (cadence, "under target", the optimal form band): there it keeps the charts' own blue. */
+.apex-native :is(.av-ride, .metric-cell, .pmc-stat-pill, .form-badge) { --cyan: var(--av-blue); --cyan-soft: rgba(124, 200, 255, .14); }
+/* The live zone light belongs to the ride screen. Everywhere else a selected control is the calm tonal accent. */
+.apex-native body:not([data-av-route="ride/live"]) > * { --zone-a: var(--av-tonal); --zone-b: var(--av-tonal); }
 .apex-native body:not(.av-fullscreen)::before { background: none; }
-.apex-native body[data-av-route^="onboarding/"]::before { background: none; }
+.apex-native body:is([data-av-route^="onboarding/"], [data-av-route^="ride/summary/"])::before { background: none; }
 .apex-native button.chip { min-height: 48px; }
 .apex-native :is(#coachReadinessChip, #cockpitReadinessChip, #anaReadinessChip) { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; cursor: pointer; }
-.apex-native button.chip[aria-pressed=true] { background: #56b9ff; color: #071525; border-color: #56b9ff; }
+/* Selected is one look everywhere: the tonal accent. The filled accent is kept for the one main action. */
+.apex-native :is(button.chip[aria-pressed=true], .av-hist-chips .chip.on) { background: var(--av-tonal); color: var(--av-on-tonal); border-color: transparent; }
 .apex-native body { font-size: 16px; line-height: 1.5; }
-.apex-native .card { background: var(--bg-3); box-shadow: none; border-color: var(--line); }
+.apex-native .card { background: var(--bg-3); box-shadow: none; border-color: transparent; }
+.apex-native :is(.av-list, .av-sheet) .card { background: var(--surface-2); }
 .apex-native :is(.av-title, .av-plan-title, .av-prog-verdict, .av-onb h2, .av-sheet-head h3) {
   font-family: var(--font-sans); font-weight: 700; letter-spacing: -.025em;
 }
-.apex-native .av-title { font-size: 25px; }
 .apex-native .av-actions { flex: none; }
-.apex-native .av-labelled-action { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 8px 12px; border-radius: 12px; font: 600 14px var(--font-sans); color: var(--cyan); }
+.apex-native .av-labelled-action { display: inline-flex; align-items: center; gap: 6px; width: auto; height: 44px; padding: 0 14px; border-radius: 99px; border: 0; background: var(--surface-2); font: 600 14px var(--font-sans); color: var(--text-1); }
 .apex-native .av-workout-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
 .apex-native .av-workout-card {
   display: flex; flex-direction: column; align-items: stretch; gap: 12px; width: 100%; min-width: 0;
-  padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg-3);
+  padding: 16px; border: 0; border-radius: var(--av-shape); background: var(--bg-3);
   text-align: left; transition: border-color .16s ease, background-color .16s ease;
 }
-.apex-native .av-workout-card:last-child { border-bottom: 1px solid var(--line); }
-.apex-native .av-workout-card:hover { border-color: var(--line-strong); }
-.apex-native .av-workout-card:active { background: #1d2c43; }
+.apex-native .av-workout-card:active { background: var(--surface-2); }
 .apex-native .av-workout-card .av-row-text b { font-size: 20px; line-height: 1.3; }
 .apex-native .av-workout-card .av-row-text b::after { content: none; }
 .apex-native .av-workout-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .apex-native .av-workout-type { display: inline-flex; align-items: center; gap: 6px; color: color-mix(in srgb, var(--workout-accent) 75%, white); font-size: 13px; font-weight: 650; }
 .apex-native .av-workout-type .ic { width: 16px; height: 16px; }
-.apex-native .av-workout-selected { color: var(--text-1); font-size: 12px; border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 7px; }
+.apex-native .av-workout-selected { color: var(--av-on-tonal); background: var(--av-tonal); font-size: 12px; font-weight: 600; border-radius: 99px; padding: 3px 10px; }
 .apex-native .av-workout-profile { display: block; width: 100%; height: 64px; color: var(--text-2); }
 .apex-native .av-workout-open { display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--text-2); font-size: 13px; }
 .apex-native .av-workout-open .ic { width: 16px; height: 16px; }
-.apex-native .av-workout-card.av-wk-loaded { border-color: #78caff; }
+.apex-native .av-workout-card.av-wk-loaded { box-shadow: inset 0 0 0 2px var(--av-accent); }
 .apex-native .av-workout-grid .av-wk-all { grid-column: 1/-1; }
 @media (min-width: 650px) { .apex-native .av-workout-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 .apex-native :is(.av-note, .av-row-text small, .av-row-end, .field-help, .form-hint) {
   font-size: 14px; line-height: 1.5; color: var(--text-2);
 }
-.apex-native :is(.av-label, .eyebrow, .form-group > label, .field > span, .av-field > span) {
-  font-size: 12px; font-weight: 650; letter-spacing: .05em; color: var(--text-2);
+/* Sentence case throughout: small spaced capitals are what dated the app most. */
+.apex-native :is(.eyebrow, .form-group > label, .field > span, .av-field > span, .av-prog-kpis span, .av-kpi span, .av-tile-lbl, .av-today-main small, .metric-cell-lbl, .card-title, .pmc-stat-pill .title) {
+  font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-2);
 }
-.apex-native .av-page { gap: 16px; }
-.apex-native .av-page .card { border-radius: 18px; }
+.apex-native :is(.av-page, .av-page-body) { gap: 12px; }
+/* The app's own cards bring a margin from the desktop grid; on a page the gap spaces them. */
+.apex-native :is(.av-page, #anaStage, .av-today-notices, .av-plan-rail) :is(.card, .welcome-card, .ana-hero, .ana-grid, .pmc-stat-strip, #coachSide, details.ana-more) { margin-block: 0; }
 .apex-native .av-row { min-height: 64px; padding: 12px 4px; }
 .apex-native .av-row-text b { line-height: 1.35; }
 .apex-native .av-row-text small { margin-top: 3px; }
 .apex-native .av-action-row { padding: 0; }
 .apex-native .av-action-row > .av-row-main { flex: 1; min-width: 0; border: 0; padding: 12px 4px; }
 .apex-native .av-action-row > :last-child { flex: none; }
-.apex-native .av-tab { color: var(--text-2); font-size: 12px; }
-.apex-native .av-tab.on, .apex-native .av-tab.on .ic { color: var(--cyan); }
-.apex-native .av-tab.on .av-tab-pill { background: #16364c; }
 .apex-native :is(.btn, .av-seg > button, .av-icon-btn, .icon-btn, summary) { min-height: 48px; }
 .apex-native :is(.av-icon-btn, .icon-btn) { min-width: 48px; }
-.apex-native .btn { border-radius: 14px; font-weight: 650; white-space: normal; text-align: center; }
+.apex-native .btn { border-radius: 99px; font-weight: 650; white-space: normal; text-align: center; }
 .apex-native :is(.btn-primary, .btn-ai, .btn-start) {
-  background: #56b9ff; color: #071525; border: 1px solid #56b9ff; box-shadow: none;
+  background: var(--av-accent); color: var(--av-on-accent); border: 1px solid var(--av-accent); box-shadow: none;
 }
 .apex-native .btn-ai .ic, .apex-native .btn-start .ic { color: inherit; }
-.apex-native .btn-ghost { background: transparent; color: var(--text-1); border-color: var(--line-strong); }
+.apex-native :is(.btn:not(.btn-primary, .btn-ai, .btn-start, .btn-danger, .btn-pause, .btn-strava, .btn-strava-link), .btn-ghost) { background: var(--surface-2); color: var(--text-1); border-color: transparent; box-shadow: none; }
+.apex-native :is(.av-list, .av-sheet) .card .btn:not(.btn-primary, .btn-ai, .btn-start, .btn-danger) { background: rgba(255, 255, 255, .1); }
 .apex-native :is(button, a, summary, input, textarea, select):focus-visible {
   outline: 3px solid var(--cyan); outline-offset: 3px;
 }
 .apex-native :is(button, .btn):disabled { opacity: .5; cursor: default; box-shadow: none; }
 .apex-native :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]):not([type=file]), textarea, select, .input-field) {
   box-sizing: border-box; min-height: 48px; max-width: 100%; min-width: 0;
-  padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px;
-  background: #0e1728; color: var(--text-1); font: 400 16px/1.45 var(--font-sans);
+  padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 14px;
+  background: var(--av-field); color: var(--text-1); font: 400 16px/1.45 var(--font-sans);
   box-shadow: none; text-overflow: clip;
 }
-.apex-native :is(input, textarea)::placeholder { color: #a8b7cb; opacity: 1; }
+.apex-native :is(input, textarea)::placeholder { color: var(--text-3); opacity: 1; }
 .apex-native :is(input, textarea, select):focus { border-color: var(--cyan); }
 .apex-native textarea { width: 100%; min-height: 112px; resize: vertical; }
 .apex-native select { appearance: auto; padding-right: 32px; }
@@ -88,40 +98,34 @@ html.apex-native {
 .apex-native a[href]:not(.btn) { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
 .apex-native button.av-text-action { color: var(--cyan); border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; font: inherit; padding: 8px 0; min-height: 48px; cursor: pointer; }
 .apex-native :is(.chip, .av-row-end):not(button):not(a) { cursor: default; }
-.apex-native button.av-row:active, .apex-native .btn:active { background-color: #23334b; }
-.apex-native :is(.btn-primary, .btn-start, .btn-ai):active { background: #87ceff; color: #071525; }
-.apex-native .btn-pause:active { background: #ffcc74; color: #071525; }
+.apex-native button.av-row:active, .apex-native .btn:active { background-color: var(--surface-2); }
+.apex-native :is(.btn-primary, .btn-start, .btn-ai):active { background: var(--av-accent-press); color: var(--av-on-accent); }
+.apex-native .btn-pause:active { background: #ffcc74; color: #1c1400; }
 .apex-native :is(span, label)[data-term] { text-decoration: none; border-bottom: 0; cursor: inherit; }
 .apex-native details.av-more > summary { justify-content: space-between; gap: 12px; }
 .apex-native details.av-more > summary::after { content: '+'; flex: none; font-size: 22px; }
 .apex-native details.av-more[open] > summary::after { content: '−'; }
-.apex-native .av-sheet { border-radius: 22px 22px 0 0; background: #111a2b; }
-.apex-native .av-sheet-head { position: sticky; top: -10px; background: #111a2b; z-index: 2; padding: 8px 0; }
-.apex-native .av-sheet-head h3 { font-size: 21px; }
-.apex-native .av-seg { border-radius: 16px; }
-.apex-native .av-seg > button { border-radius: 12px; }
-.apex-native .av-seg > button.on { background: #56b9ff; color: #071525; }
+.apex-native .av-sheet-head { position: sticky; top: -10px; background: var(--bg-2); z-index: 2; padding: 8px 0; }
 .apex-native .av-plan-more { display: flex; flex-wrap: wrap; gap: 8px; }
 .apex-native .av-plan-more .btn { flex: 1 1 132px; }
-.apex-native .av-devices-chip { max-width: 200px; height: auto; min-height: 48px; white-space: normal; line-height: 1.25; text-align: left; }
 .apex-native .av-dot[data-on=on] { box-shadow: none; }
-.apex-native .av-plan-title { font-size: 25px; line-height: 1.25; }
+.apex-native .av-plan-title { font-size: 24px; line-height: 1.25; }
 .apex-native .av-plan .av-note { margin-top: 6px; }
 .apex-native .av-week-strip { gap: 4px; }
-.apex-native .av-day { min-height: 80px; border-radius: 12px; }
+.apex-native .av-day { min-height: 76px; border-radius: 16px; border: 2px solid transparent; background: var(--bg-3); }
 .apex-native .av-day b { font-size: 16px; }
-.apex-native .av-day i { font-style: normal; font-size: 12px; line-height: 1; height: 12px; width: 12px; }
-.apex-native .av-day.on { border: 2px solid var(--cyan); background: #16364c; }
+.apex-native .av-day.today { border-color: var(--line-strong); }
+.apex-native .av-day.on { border-color: transparent; background: var(--av-tonal); color: var(--av-on-tonal); }
 .apex-native .av-wk-search input { width: 100%; }
 .apex-native .av-prog-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.apex-native .av-prog-kpis b { font-family: var(--font-sans); font-size: 26px; }
+.apex-native .av-prog-kpis b { font-family: var(--font-sans); font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
 .apex-native .av-prog-kpis small { white-space: normal; overflow: visible; font-size: 13px; }
 .apex-native .av-prog-range { flex: none; }
 .apex-native .av-period { color: var(--text-2); font-size: 14px; white-space: nowrap; }
 .apex-native body[data-av-prog=health] #anaHero { order: -3; }
 .apex-native .av-prog-answer .eyebrow { margin-bottom: 4px; }
 .apex-native .av-split > .btn { margin-right: 8px; }
-.apex-native .av-split > .btn { background: transparent; color: var(--cyan); border-color: var(--line-strong); }
+.apex-native .av-split > .btn { background: var(--av-tonal); color: var(--av-on-tonal); border-color: transparent; min-height: 44px; padding: 0 16px; font-size: 14px; }
 .apex-native .av-profile-editing .active-profile [data-act=edit] { display: none; }
 .apex-native .av-train-builder .interval-table td { background: transparent !important; }
 .apex-native .link-btn { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
@@ -184,7 +188,7 @@ html.apex-native {
 .apex-native .av-train-builder .interval-table { display: block; min-width: 0; width: 100%; }
 .apex-native .av-train-builder .interval-table thead { display: none; }
 .apex-native .av-train-builder .interval-table tbody { display: flex; flex-direction: column; gap: 12px; }
-.apex-native .av-train-builder .interval-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px; background: #0e1728; border: 1px solid var(--line); border-radius: 14px; }
+.apex-native .av-train-builder .interval-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px; background: var(--av-field); border: 1px solid var(--line); border-radius: 14px; }
 .apex-native .av-train-builder .interval-table td { min-width: 0; padding: 0; border: 0; }
 .apex-native .av-train-builder .interval-table td::before { content: attr(data-av-label); display: block; color: var(--text-2); font-size: 12px; margin-bottom: 5px; }
 .apex-native .av-train-builder .interval-table td:first-child { grid-column: 1/-1; font-weight: 700; }
@@ -200,9 +204,8 @@ html.apex-native {
 .apex-native #avProfileSummary { display: none; }
 .apex-native .profile-item-row { flex-wrap: wrap; }
 @media (max-width: 380px) {
-  .apex-native .av-title { font-size: 22px; }
+  .apex-native .av-title { font-size: 24px; }
   .apex-native .av-topbar { padding-left: 12px; padding-right: 12px; }
-  .apex-native .av-devices-chip { max-width: 172px; font-size: 12px; padding: 8px; }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   .apex-native .av-ride-grid > .av-tile { grid-column: span 3; }
@@ -223,8 +226,8 @@ html.apex-native {
 .apex-native #aiCoachInsights .insight:last-child:nth-child(odd) { grid-column: 1/-1; }
 /* Editing the active rider: the back arrow already leaves the page, so Cancel only shows for a new rider. */
 .apex-native #avProfileForm.av-profile-editing #btnCancelEditProfile { display: none !important; }
-/* One modern typeface across the phone app. */
-html.apex-native { --font-display: var(--font-sans); }
+/* Two voices: tall poster capitals for verdicts, titles and figures, Figtree for everything one reads. */
+html.apex-native { --font-display: 'Big Shoulders', var(--font-sans); }
 /* Motion: pages ease in, sheets slide up, controls respond to touch. */
 @keyframes av-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes av-fade { from { opacity: 0; } }
@@ -238,8 +241,6 @@ html.apex-native { --font-display: var(--font-sans); }
 }
 .apex-native :is(.btn, .av-workout-card, button.chip, .av-day, .goal-pill):active { transform: scale(.97); }
 .apex-native :is(button.av-row, .av-seg > button, .av-tab):active { transform: scale(.985); }
-.apex-native .av-tab-pill { transition: background-color .22s ease, transform .22s cubic-bezier(.2, .8, .2, 1); }
-.apex-native .av-tab.on .av-tab-pill { transform: scale(1.04); }
 /* Chart series toggles as compact pills: the whole pill is the tap target, colour dot shows the line. */
 .apex-native :is(.ftp-metrics-tools, .ftp-metrics-controls) { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .apex-native :is(.ftp-metrics-tools .ftp-band-toggle, .ftp-metrics-controls label) {
@@ -251,19 +252,16 @@ html.apex-native { --font-display: var(--font-sans); }
 .apex-native .ftp-metrics-controls i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .apex-native .ftp-band-check, body[data-av-prog] .ftp-metrics-controls label::before { display: none; }
 body[data-av-prog] .ftp-metrics-controls label { padding: 0 14px; border-radius: 999px; }
-.apex-native :is(.ftp-band-toggle, .ftp-metrics-controls label):has(input:checked) { border-color: var(--cyan); background: #16364c; color: var(--text-1); }
+.apex-native :is(.ftp-band-toggle, .ftp-metrics-controls label):has(input:checked) { border-color: var(--cyan); background: var(--av-tonal); color: var(--text-1); }
 .apex-native :is(.ftp-band-toggle, .ftp-metrics-controls label):has(input:focus-visible) { outline: 3px solid var(--cyan); outline-offset: 2px; }
 /* A row with its own action button (Connect, Set up) needs no second arrow. */
 .apex-native :is(.av-action-row, .av-split) .av-row-chevron { display: none; }
-/* Depth: frosted bars and a faint top highlight on cards. */
-.apex-native .av-tabbar { background: color-mix(in srgb, var(--bg-0) 72%, transparent); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); border-top-color: color-mix(in srgb, var(--line) 70%, transparent); }
-.apex-native .av-topbar { background: color-mix(in srgb, var(--bg-1) 78%, transparent); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); }
-.apex-native .av-page .card, .apex-native .av-workout-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .045); }
 @media (prefers-reduced-motion: reduce) {
   .apex-native *, .apex-native *::before, .apex-native *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
 .apex-native #profileListContainer + .btn, .apex-native #avProfileForm .profile-item-row + .btn { margin-top: 12px; }
-.apex-native .av-workout-card { gap: 8px; }
+/* The card is an .av-row too, whose row padding would press its text against the edge. */
+.apex-native .av-row.av-workout-card { gap: 8px; padding: 16px; }
 .apex-native .av-workout-card .av-row-text { margin: 0; }
 
 /* Ride screen: tap the power number to step its averaging; intensity and interval-length buttons on the screen */
@@ -280,3 +278,129 @@ body[data-av-prog] .ftp-metrics-controls label { padding: 0 14px; border-radius:
 .apex-native .av-quick > span b { font-size: 17px; font-weight: 600; }
 .apex-native #avPowerViews .btn[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
 .apex-native .av-ride[data-quick="2"] .av-graph-view canvas { height: 112px; }
+
+/* --- The app's own review, calendar and analytics blocks at phone size: tone instead of glass and borders --- */
+.apex-native :is(.metric-cell, .pmc-stat-pill, .av-pow-tile, .record-row, .calendar-day-col, .cal-cell, .strava-panel, .coach-ride-link, .review-block, .so-notice, .coach-start-card, .week-stat) {
+  background: var(--surface-2); border-color: transparent; box-shadow: none;
+}
+.apex-native .metric-cell::after { content: none; }
+.apex-native .metric-cell-val { font-family: var(--font-sans); font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+.apex-native :is(.metric-cell, .pmc-stat-pill) :is(.delta, .metric-cell-sub, .desc) { font-family: var(--font-sans); font-size: 12.5px; font-weight: 500; }
+/* Longer or shorter than usual is neither good nor bad, so it is not coloured like an alarm. */
+.apex-native .inspector-header-stats .delta { color: var(--text-2); }
+
+/* Ride details: one flat page with the numbers first; sending and asking come after them. */
+.apex-native .av-ride-detail > .modal-content { padding: 0; border: 0; background: none; box-shadow: none; border-radius: 0; }
+.apex-native .av-ride-detail .modal-header { align-items: center; margin: 0 4px 12px; padding: 0; border: 0; }
+.apex-native .av-ride-detail .modal-header .eyebrow { display: none; }
+.apex-native #modalRideDetails { display: flex; flex-direction: column; gap: 12px; }
+.apex-native #modalRideDetails > * { margin-block: 0; min-width: 0; }
+.apex-native #modalRideDetails > .inspector-header-stats { order: -2; }
+.apex-native #modalRideDetails > .peak-grid { order: -1; }
+.apex-native #modalRideDetails > :is(.coach-ride-link, .strava-panel) { order: 5; }
+.apex-native #modalRideDetails > .modal-actions { order: 6; }
+.apex-native #modalRideDetails :is(.metric-cell, .strava-panel, .coach-ride-link, .review-block) { background: var(--bg-3); }
+.apex-native .coach-ride-link .btn-primary { background: var(--surface-2); border-color: transparent; color: var(--text-1); }
+.apex-native .av-sync-unavailable { padding: 12px 16px; }
+
+/* Ride details: the title leads, stepping to the next activity sits beside it, and every figure has the same shape. */
+.apex-native .av-ride-detail .modal-header { flex-wrap: nowrap; align-items: flex-start; gap: 8px; }
+.apex-native .av-ride-detail .modal-header > div:first-child { flex: 1; min-width: 0; }
+.apex-native .av-ride-detail .modal-header > .btn-row { flex: none; flex-wrap: nowrap; gap: 0; margin: -4px -8px 0 0; }
+.apex-native .av-ride-detail .modal-header .icon-btn { border: 0; background: none; box-shadow: none; }
+.apex-native .av-ride-detail #btnRideShareCard { width: 48px; padding: 0; font-size: 0; gap: 0; background: none; justify-content: center; }
+.apex-native .av-ride-detail #btnRideShareCard .ic { width: 20px; height: 20px; }
+.apex-native #modalRideTitle { font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
+.apex-native .av-ride-detail .modal-sub { display: block; margin-top: 4px; font-size: 14px; color: var(--text-2); }
+.apex-native #modalRideDetails :is(.inspector-header-stats, .peak-grid) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.apex-native #modalRideDetails :is(.inspector-header-stats, .peak-grid, .metric-cell, .strava-panel)[hidden] { display: none; }
+.apex-native #modalRideDetails .metric-cell { display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; min-height: 0; padding: 14px 16px; }
+.apex-native #modalRideDetails .metric-cell > * { margin: 0; }
+.apex-native #modalRideDetails .metric-cell-val { font-size: 20px; white-space: nowrap; }
+.apex-native #modalRideDetails .metric-cell .plain { display: none; }
+.apex-native #modalRideDetails .exercise-list { margin: 4px 0 0; padding: 0; list-style: none; }
+.apex-native #modalRideDetails .exercise-list li { padding: 12px 0; border-top: 1px solid var(--line); font-size: 15px; color: var(--text-1); }
+.apex-native #modalRideDetails .exercise-list li:first-child { border-top: 0; }
+.apex-native #modalRideDetails .sub-title { font-size: 15px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+
+/* Calendar: arrows either side of the period, figures without boxes, days as a list. */
+.apex-native #view-calendar .calendar-header-strip { gap: 14px; padding: 16px; margin-bottom: 12px; }
+.apex-native #view-calendar .cal-toolbar { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.apex-native #view-calendar .cal-preset-pills { display: grid; grid-template-columns: repeat(4, 1fr); }
+.apex-native #view-calendar .calendar-week-nav { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 4px; }
+.apex-native #view-calendar #calWeekRangeTitle { grid-column: 2; grid-row: 1; text-align: center; font-size: 16px; font-weight: 650; }
+.apex-native #view-calendar :is(#btnCalPrevWeek, #btnCalNextWeek) { grid-row: 1; width: 48px; height: 48px; padding: 0; justify-content: center; font-size: 0; background: none; }
+.apex-native #view-calendar #btnCalPrevWeek { grid-column: 1; }
+.apex-native #view-calendar #btnCalNextWeek { grid-column: 3; }
+.apex-native #view-calendar :is(#btnCalPrevWeek, #btnCalNextWeek)::before { content: ''; width: 9px; height: 9px; border: solid currentColor; border-width: 2px 0 0 2px; transform: rotate(-45deg); }
+.apex-native #view-calendar #btnCalNextWeek::before { transform: rotate(135deg); }
+.apex-native #view-calendar #btnCalToday { grid-column: 1 / -1; justify-self: center; min-height: 44px; padding: 0 18px; }
+.apex-native #view-calendar :is(.calendar-tss-rollup, .calendar-recovery-rollup:not([hidden])) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; margin: 0; padding: 14px 0 0; border-top: 1px solid var(--line); }
+.apex-native #view-calendar .calendar-stat-group { padding: 0; border: 0; background: none; box-shadow: none; }
+.apex-native #view-calendar .calendar-stat-group .plain { display: none; }
+.apex-native #view-calendar .calendar-stat-lbl { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-2); }
+.apex-native #view-calendar .calendar-stat-val { font-family: var(--font-sans); font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.apex-native #view-calendar #calRecoveryHint { grid-column: 1 / -1; font-size: 13px; }
+.apex-native #view-calendar .calendar-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.apex-native #view-calendar .calendar-day-col { min-height: 0; border-radius: var(--av-shape); padding: 14px 16px; background: var(--bg-3); }
+.apex-native #view-calendar .calendar-day-col.today { box-shadow: inset 0 0 0 2px var(--av-accent); }
+
+/* Train: the plan and what the coach sees, without boxes inside boxes. */
+.apex-native .av-plan-rail .ai-coach-card { padding: 16px; }
+.apex-native .av-plan-rail .ai-coach-card-title { font: 800 25px/1.1 var(--font-display); letter-spacing: 0; }
+#planWelcomeCard .ai-coach-card-title .chip { display: none; }
+.apex-native .av-plan-rail .ai-coach-card-title .chip { border: 0; background: var(--surface-2); }
+.apex-native .av-plan-rail #planWelcomeCard .empty-state { padding: 0; border: 0; background: none; text-align: left; align-items: stretch; }
+.apex-native .av-plan-rail #planWelcomeCard .empty-state .ic-lg { display: none; }
+.apex-native .av-plan-rail #planWelcomeCard .empty-state p { margin: 0 0 14px; max-width: none; font-size: 15px; color: var(--text-2); }
+.apex-native .av-plan-rail #planWelcomeCard .empty-state .btn { width: 100%; justify-content: center; background: var(--av-tonal); color: var(--av-on-tonal); }
+.apex-native .av-plan-rail .coach-status-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.apex-native .av-plan-rail .coach-status-line > span:not(.readiness-chip) { display: flex; justify-content: space-between; min-height: 40px; align-items: center; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font-size: 14px; }
+.apex-native .av-plan-rail .readiness-chip { grid-column: 1 / -1; justify-content: flex-start; border: 0; background: var(--surface-2); border-radius: 14px; padding: 0 14px; }
+.apex-native .av-plan-rail #aiCoachInsights .insight { padding: 8px 0; border: 0; background: none; text-align: left; }
+.apex-native .av-plan-rail #aiCoachInsights .insight :is(small, b) { text-align: left; letter-spacing: 0; }
+.apex-native .av-plan-rail #aiCoachInsights .insight small { font-size: 13px; color: var(--text-2); }
+
+/* Coach: a flat message box on the page's own colour. */
+.apex-native .coach-composer::before { background: linear-gradient(to top, var(--bg-1), transparent) !important; }
+.apex-native .coach-composer:focus-within { box-shadow: none; }
+.apex-native .coach-welcome h3 { font-weight: 700; letter-spacing: -.02em; }
+.apex-native .coach-composer :is(.segmented, .coach-intents) { border: 0; background: var(--bg-1); border-radius: 18px; }
+.apex-native .coach-start-chips .ask-chip { border: 0; background: var(--surface-2); border-radius: 16px; }
+.apex-native .coach-start-card { background: var(--bg-3); }
+
+/* First-run and demo notes: one compact card, not a poster. */
+.apex-native .av-today-notices:not(:has(> :not([hidden]))) { display: none; }
+.apex-native .av-today-notices .welcome-card { padding: 14px 16px; }
+.apex-native .av-today-notices .welcome-card h2 { font-size: 17px; font-weight: 700; margin: 0; }
+.apex-native .av-today-notices .welcome-card p { font-size: 14px; margin: 4px 0 0; color: var(--text-2); }
+.apex-native .av-today-notices .welcome-card .btn-row { margin-top: 10px; }
+.apex-native .av-today-notices .welcome-card .eyebrow { display: none; }
+.apex-native .av-today-notices .welcome-card .btn-primary[hidden] { display: none; }
+.apex-native #view-calendar #btnCalToday[data-now] { display: none !important; }
+.apex-native #view-calendar .calendar-day-header { align-items: baseline; }
+.apex-native #view-calendar :is(.calendar-day-name, .calendar-day-date) { font-family: var(--font-sans); font-size: 15px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--text-1); }
+.apex-native #view-calendar .calendar-stat-val .rd { display: block; margin: 2px 0 0; font-size: 12px; font-weight: 600; }
+.apex-native #view-calendar .calendar-recovery-rollup { align-items: start; }
+.apex-native .av-plan-rail #aiCoachInsights .insight { justify-content: flex-start; }
+/* What the page already says, or offers under the three dots. */
+.apex-native .av-ride-detail .sub-title:has(+ .btn-row) .hint, .apex-native .av-ride-detail .btn-row:has(+ .exercise-list), .apex-native .av-ride-detail .modal-actions { display: none; }
+.apex-native .av-ride-detail .summary-only { display: block; padding: 14px 16px; }
+/* Sheets and the ride's controls. */
+.apex-native .av-sheet-head .icon-btn { border: 0; background: var(--surface-2); border-radius: 50%; }
+.apex-native .av-sheet .av-label { margin: 8px 4px 8px; }
+.apex-native .av-controls .av-row:has(> .av-steps) > .av-steps { flex: 1 0 100%; justify-content: stretch; gap: 8px; padding-bottom: 6px; }
+.apex-native .av-controls .av-row > .av-steps .btn { flex: 1; min-height: 48px; font-size: 15px; }
+.apex-native .av-wk-sheet .w-card-tag { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; border-radius: 99px; padding: 4px 12px; }
+.apex-native .btn-pause { background: var(--amber); border-color: transparent; color: #1a1102; box-shadow: none; }
+.apex-native .av-ride-step { border-color: transparent; background: color-mix(in srgb, var(--zone-a) 26%, var(--bg-3)); }
+.apex-native .av-hist-empty .btn { margin-top: 14px; }
+.apex-native .native-licence { border: 0; border-top: 1px solid var(--line); border-radius: 0; margin: 0; padding: 4px 0; }
+.apex-native .native-licence summary { display: block; padding: 10px 0; font-size: 15px; }
+.apex-native .native-licence summary b { display: block; }
+.apex-native #view-analytics :is(.lg-toggle, .ana-pin-btn, .ana-expand-btn) { border-color: transparent; background: var(--surface-2); }
+.apex-native :is(.pmc-stat-pill .title, .ana-kpi .title) { letter-spacing: 0; }
+.apex-native #avDataFolder .btn { margin: 8px 0 12px; }
+
+/* The page range in the top bar: a pill (its 44 px hit area comes from apex-shell.css). */
+.av-topbar .chip.av-prog-range { min-height: 36px; height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--surface-2); color: var(--text-1); font-size: 13.5px; font-weight: 600; white-space: nowrap; }

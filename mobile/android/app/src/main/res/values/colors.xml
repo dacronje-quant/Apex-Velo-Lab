@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's colours outside the web page: launch screen, widget and shortcuts. app_background is the night ground of
+     src/native-scene-draw.js, the sun and the card's sky are its dawn. -->
+<resources>
+    <color name="app_background">#07131D</color>
+    <color name="app_sky_low">#111528</color>
+    <color name="app_sky_mid">#2C2C52</color>
+    <color name="app_sky_high">#6B4066</color>
+    <color name="app_sun_high">#FFF6DF</color>
+    <color name="app_sun_low">#FFC98A</color>
+    <color name="app_on_sun">#1D1712</color>
+    <color name="app_tonal">#2C2C52</color>
+    <color name="app_on_tonal">#FFC98A</color>
+    <color name="app_text">#FFFAF4</color>
+    <color name="app_text_2">#D9D3DC</color>
+</resources>

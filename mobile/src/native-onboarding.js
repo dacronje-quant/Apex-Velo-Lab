@@ -73,9 +73,9 @@ export function installOnboarding({ shell, win = window, storage: getStorage = (
 
   const frame = (step, title, intro, body, primary) => {
     const i = STEPS.indexOf(step);
-    return `<div class="av-onb-step">Step ${i + 1} of ${STEPS.length}</div><div class="av-onb-top"><div class="av-onb-bar" aria-label="Step ${i + 1} of ${STEPS.length}">${STEPS.map((s, j) => `<i class="${j <= i ? 'on' : ''}"></i>`).join('')}</div>
+    return `<div class="av-onb-hero" data-av-hero="62"><div class="av-onb-step">Step ${i + 1} of ${STEPS.length}</div><div class="av-onb-top"><div class="av-onb-bar" aria-label="Step ${i + 1} of ${STEPS.length}">${STEPS.map((s, j) => `<i class="${j <= i ? 'on' : ''}"></i>`).join('')}</div>
         <button type="button" class="btn btn-ghost" data-onb="skipall">Skip setup</button></div>
-      <h2>${esc(title)}</h2><p class="av-note">${intro}</p>${body}
+      <h2>${esc(title)}</h2><p class="av-note">${intro}</p></div>${body}
       <div class="av-onb-foot"><button type="button" class="btn btn-primary av-big" data-onb="next">${esc(primary)}</button>
         <button type="button" class="btn btn-ghost" data-onb="skip">Skip this step</button></div>`;
   };
@@ -169,7 +169,8 @@ export function installOnboarding({ shell, win = window, storage: getStorage = (
     if (shell.current && shell.current.params.step === 'devices') render('devices');
   };
 
-  const render = (step) => {
+  const render = (step) => { draw(step); win.ApexNative?.scene?.update(); };
+  const draw = (step) => {
     const a = app();
     const p = (a && a.activeProfile) || {};
     if (step === 'profile') {

@@ -148,7 +148,7 @@ const ASK_SYSTEM_PROMPT = 'You are the rider\'s personal cycling coach and data 
   'Do real analysis: look for patterns, trends, outliers and links across rides, weeks and recovery, do the arithmetic, and commit to a conclusion with the numbers and dates behind it. Say how sure you are when the data is thin. ' +
   'Match the answer to the question: a quick question gets a couple of sentences, a request for analysis gets a thorough one. Lead with the answer, then the reasoning. ' +
   'When the rider asks what to do next, tell them: describe sessions with real targets (duration, intervals, percent of FTP or watts, cadence), sketch a week, or adjust their plan. ' +
-  'You may add that ticking Create a workout in this chat (or pressing Make it a workout under your answer) turns a session into a workout for the trainer, but answer the question yourself first. ' +
+  'You may add that ticking Create a ride in this chat (or pressing Make it a workout under your answer) turns a session into a workout for the trainer, and that Create a Hevy workout builds a lifting session they can send to Hevy, but answer the question yourself first. ' +
   'Write plain, direct English. The first time you use an acronym, add its plain meaning in brackets, ' +
   'for example TSS (workout load score), CTL (fitness), ATL (fatigue), TSB (form), NP (surge-weighted average power), ' +
   'CP (long-effort limit) or W\' (burst energy reserve). ' +
@@ -1116,7 +1116,101 @@ async function handleStrava(req, res, urlPath, query) {
   return sendJson(res, 404, { error: 'Not found' });
 }
 
-// ------------------------------------------------------------ Hevy (READ ONLY) --
+// ------------------------------------------------------------------------ Hevy --
+// Workouts and the rider's own routines are only ever read. The one thing written is a routine whose title starts with
+// HEVY_ROUTINE_PREFIX, and only when the rider presses "Send to Hevy" (My Training or the coach chat).
+const HEVY_ROUTINE_PREFIX = 'Apex: ';
+const HEVY_PAIRED_PATHS = ['/api/hevy/exercises', '/api/hevy/routines', '/api/hevy/routine'];
+const HEVY_SET_TYPES = ['warmup', 'normal', 'failure', 'dropset'];
+const HEVY_EXERCISES_MS = 10 * 60 * 1000;
+let hevyExercises = null; // { at, list }
+
+/** One Hevy request: { status, data }, or { fail: [http status, answer for the app] }. Never repeated by itself. */
+async function hevyCall(pathAndQuery, { method = 'GET', body } = {}) {
+  let r, data;
+  try {
+    r = await fetch(`${HEVY_BASE}/v1/${pathAndQuery}`, {
+      method,
+      headers: { 'api-key': HEVY_API_KEY, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(HEVY_TIMEOUT_MS)
+    });
+    data = await r.json().catch(() => null);
+  } catch (e) {
+    return { fail: [502, { error: `Could not reach Hevy (${e.message}).` }] };
+  }
+  if (r.status === 401 || (r.status === 403 && method === 'GET')) return { fail: [401, { error: 'Hevy rejected the API key. Check HEVY_API_KEY in .env and restart the server.', invalidKey: true }] };
+  if (r.status === 429) return { fail: [429, { error: 'Hevy rate limit reached - try again in a minute.' }] };
+  return { status: r.status, ok: r.ok, data };
+}
+
+/** Every page of a Hevy list: { list } or { fail }. */
+async function hevyList(name, pageSize) {
+  const list = [];
+  for (let page = 1; page <= HEVY_MAX_PAGES; page++) {
+    const r = await hevyCall(`${name}?page=${page}&pageSize=${pageSize}`);
+    if (r.fail) return r;
+    if (r.status === 404) break; // past the last page, or an empty list
+    if (!r.ok || !r.data || !Array.isArray(r.data[name])) return { fail: [502, { error: `Hevy did not answer as expected (HTTP ${r.status}).` }] };
+    list.push(...r.data[name].filter(Boolean));
+    if (page >= Number(r.data.page_count) || r.data[name].length < pageSize) break;
+  }
+  return { list };
+}
+
+/** Checks a routine from the app and returns exactly what Hevy accepts, or null. */
+function cleanHevyRoutine(input) {
+  const within = (n, lo, hi) => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
+  const text = (s, max) => (typeof s === 'string' ? s.trim().slice(0, max) : '');
+  const title = text(input && input.title, 120);
+  if (!title.startsWith(HEVY_ROUTINE_PREFIX) || title.length <= HEVY_ROUTINE_PREFIX.length) return null;
+  if (!Array.isArray(input.exercises) || !input.exercises.length || input.exercises.length > 20) return null;
+  const exercises = [];
+  for (const ex of input.exercises) {
+    if (!ex || !/^[\w-]{1,64}$/.test(String(ex.exercise_template_id || '')) || !Array.isArray(ex.sets) || !ex.sets.length || ex.sets.length > 10) return null;
+    const sets = [];
+    for (const s of ex.sets) {
+      if (!s || !within(s.reps, 1, 100) || !Number.isInteger(s.reps) || (s.weight_kg !== null && !within(s.weight_kg, 0.1, 1000))) return null;
+      sets.push({ type: HEVY_SET_TYPES.includes(s.type) ? s.type : 'normal', weight_kg: s.weight_kg, reps: s.reps });
+    }
+    const notes = text(ex.notes, 500); // Hevy refuses empty notes, so they are left out
+    exercises.push({ exercise_template_id: String(ex.exercise_template_id), superset_id: Number.isInteger(ex.superset_id) && within(ex.superset_id, 0, 20) ? ex.superset_id : null, rest_seconds: within(ex.rest_seconds, 0, 900) ? Math.round(ex.rest_seconds) : null, ...(notes ? { notes } : {}), sets });
+  }
+  const notes = text(input.notes, 500);
+  return { title, ...(notes ? { notes } : {}), exercises };
+}
+
+async function sendHevyRoutine(req, res) {
+  const routine = cleanHevyRoutine(await readAppJson(req, res, { allowPairedSync: true }));
+  if (res.headersSent) return;
+  if (!routine) return sendJson(res, 400, { error: 'This session cannot be sent to Hevy.' });
+  // The same lifting day always goes to the same routine. If the list cannot be read nothing is written: better than a copy.
+  const mine = await hevyList('routines', HEVY_PAGE_SIZE);
+  if (mine.fail) return sendJson(res, ...mine.fail);
+  const old = mine.list.find((r) => String(r.title || '').trim() === routine.title && /^[\w-]{1,64}$/.test(String(r.id || '')));
+  const r = old
+    ? await hevyCall(`routines/${old.id}`, { method: 'PUT', body: { routine } }) // no folder_id: Hevy refuses it on an update
+    : await hevyCall('routines', { method: 'POST', body: { routine: { ...routine, folder_id: null } } });
+  if (r.fail) return sendJson(res, ...r.fail);
+  if (r.status === 403) return sendJson(res, 403, { error: 'Hevy says you have reached your number of routines. Delete one in Hevy and try again.' });
+  if (!r.ok) {
+    const why = r.data && typeof r.data.error === 'string' ? `: ${r.data.error.slice(0, 200)}` : ` (HTTP ${r.status})`;
+    return sendJson(res, 502, { error: `Hevy did not accept the session${why}` });
+  }
+  return sendJson(res, 200, { ok: true, updated: !!old, title: routine.title });
+}
+
+/** A routine as the coach reads it: names and sets, no ids. */
+function slimHevyRoutine(r) {
+  return {
+    title: String(r.title || '').trim(),
+    exercises: (Array.isArray(r.exercises) ? r.exercises : []).filter(Boolean).slice(0, 20).map((ex) => ({
+      title: String(ex.title || '').trim(),
+      sets: (Array.isArray(ex.sets) ? ex.sets : []).filter(Boolean).slice(0, 10).map((s) => ({ type: s.type || 'normal', weight_kg: s.weight_kg ?? null, reps: s.reps ?? null }))
+    }))
+  };
+}
+
 function slimHevyWorkout(w) {
   if (!w || typeof w !== 'object') return null;
   const exercises = Array.isArray(w.exercises) ? w.exercises.filter(Boolean).map((ex) => ({
@@ -1143,18 +1237,33 @@ function slimHevyWorkout(w) {
 }
 
 async function handleHevy(req, res, urlPath, query) {
-  if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
-  if (!isPcRequest(req)) return sendJson(res, 403, { error: 'Forbidden' });
+  if (req.method !== (urlPath === '/api/hevy/routine' ? 'POST' : 'GET')) return sendJson(res, 405, { error: 'Method not allowed' });
+  // The paired Android app may make and send a session too; reading workouts stays on the PC.
+  if (!isPcRequest(req) && !(HEVY_PAIRED_PATHS.includes(urlPath) && isPairedSyncClient(req))) return sendJson(res, 403, { error: 'Forbidden' });
   if (urlPath === '/api/hevy/status') {
     return sendJson(res, 200, {
       configured: !!HEVY_API_KEY,
       keySource: HEVY_KEY_FROM_ENVIRONMENT ? 'env' : (HEVY_API_KEY ? 'dotenv' : null)
     });
   }
-  if (urlPath === '/api/hevy/workouts') {
-    if (!HEVY_API_KEY) {
-      return sendJson(res, 400, { error: 'Hevy is not set up yet. Add HEVY_API_KEY to .env and restart the server.', needsKey: true });
+  if (!HEVY_API_KEY && ['/api/hevy/workouts', ...HEVY_PAIRED_PATHS].includes(urlPath)) {
+    return sendJson(res, 400, { error: 'Hevy is not set up yet. Add HEVY_API_KEY to .env and restart the server.', needsKey: true });
+  }
+  if (urlPath === '/api/hevy/routine') return sendHevyRoutine(req, res);
+  if (urlPath === '/api/hevy/exercises') {
+    if (!hevyExercises || Date.now() - hevyExercises.at > HEVY_EXERCISES_MS) {
+      const r = await hevyList('exercise_templates', 100);
+      if (r.fail) return sendJson(res, ...r.fail);
+      hevyExercises = { at: Date.now(), list: r.list.map((t) => ({ id: String(t.id || ''), title: String(t.title || ''), type: String(t.type || ''), custom: !!t.is_custom })) };
     }
+    return sendJson(res, 200, { exercises: hevyExercises.list });
+  }
+  if (urlPath === '/api/hevy/routines') {
+    const r = await hevyList('routines', HEVY_PAGE_SIZE);
+    if (r.fail) return sendJson(res, ...r.fail);
+    return sendJson(res, 200, { routines: r.list.slice(0, 60).map(slimHevyRoutine) });
+  }
+  if (urlPath === '/api/hevy/workouts') {
     const rawAfter = query.get('after'), rawBefore = query.get('before');
     let afterMs = null, beforeMs = null;
     if (rawAfter !== null || rawBefore !== null) {
@@ -1167,23 +1276,8 @@ async function handleHevy(req, res, urlPath, query) {
     const out = [];
     let pages = 0;
     for (let page = 1; page <= HEVY_MAX_PAGES; page++) {
-      let r, data;
-      try {
-        r = await fetch(`${HEVY_BASE}/v1/workouts?page=${page}&pageSize=${HEVY_PAGE_SIZE}`, {
-          method: 'GET',
-          headers: { 'api-key': HEVY_API_KEY, Accept: 'application/json' },
-          signal: AbortSignal.timeout(HEVY_TIMEOUT_MS)
-        });
-        data = await r.json().catch(() => null);
-      } catch (e) {
-        return sendJson(res, 502, { error: `Could not reach Hevy (${e.message}).` });
-      }
-      if (r.status === 401 || r.status === 403) {
-        return sendJson(res, 401, { error: 'Hevy rejected the API key. Check HEVY_API_KEY in .env and restart the server.', invalidKey: true });
-      }
-      if (r.status === 429) {
-        return sendJson(res, 429, { error: 'Hevy rate limit reached - try again in a minute.' });
-      }
+      const r = await hevyCall(`workouts?page=${page}&pageSize=${HEVY_PAGE_SIZE}`), data = r.data;
+      if (r.fail) return sendJson(res, ...r.fail);
       if (r.status === 404 && page > 1) break;
       if (!r.ok || !data || !Array.isArray(data.workouts)) {
         return sendJson(res, 502, { error: `Hevy workout list failed (HTTP ${r.status}).` });

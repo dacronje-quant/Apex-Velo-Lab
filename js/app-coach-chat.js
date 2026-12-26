@@ -2,11 +2,12 @@
  * APEX VELO // LAB - AI Coach chat: one conversation for everything AI (mixin on VeloApp).
  *
  * The rider ticks what they want above the message box and types in their own words:
- *  - Ask about my riding: the question, the conversation and the period's data summary go to /api/ask
+ *  - Ask about my training: the question, the conversation and the period's data summary go to /api/ask
  *    (js/app-ask.js builds the summary); the answer is a message in the thread.
- *  - Create a workout: the coach (js/velo-ai-coach.js, /api/coach, or the built-in engine without a key)
+ *  - Create a ride: the coach (js/velo-ai-coach.js, /api/coach, or the built-in engine without a key)
  *    builds one session from the rider's form, the options and their words; it shows as a workout card
  *    in the thread to ride, save, change or rebuild.
+ *  - Create a Hevy workout: lifting sessions built, tailored or updated and sent to Hevy (js/app-lift-coach.js).
  *  - Plan my training: the block planner (js/velo-block-planner.js) builds a 4-12 week plan from the
  *    options and their words; it shows as a plan card, and the full plan sits beside the chat.
  * Every turn sees the conversation so far (js/velo-coach-chat.js), so a question can become a workout
@@ -20,7 +21,7 @@
   const TIMEOUT_MS = 190000;
   const MAX_STORED = 60;
   const MAX_TEXT = 4000;
-  const ROLES = ['user', 'assistant', 'note', 'workout', 'plan'];
+  const ROLES = ['user', 'assistant', 'note', 'workout', 'lift', 'plan'];
   const DAY = 86400000;
   const CC = () => VeloCoachChat;
   const newMsgId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `msg_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
@@ -35,6 +36,11 @@
     { text: '5x3 min VO2 max with 3 min easy between', label: '5x3 min VO2 max' },
     { text: 'Easy 60 min spin, my legs are tired', label: 'Easy spin, legs tired' }
   ];
+  const LIFT_EXAMPLES = [
+    { text: '', label: 'My next session, fitted to today' },
+    { text: 'Push day, 45 minutes', label: 'Push day, 45 min' },
+    { text: "All of this week's lifting sessions from my plan", label: "This week's sessions" }
+  ];
   const PLAN_EXAMPLES = ['8 weeks to raise my FTP', 'Gran fondo in 10 weeks, 4 rides a week', '6 hours a week, no rides on Friday'];
   const ASK_EXAMPLES = [0, 1, 3, 7];  // indexes into VeloAsk.SUGGESTIONS
 
@@ -42,6 +48,7 @@
   function storedMessage(m) {
     if (!m || !ROLES.includes(m.role)) return false;
     if (m.role === 'workout') return !!(m.workout && Array.isArray(m.workout.intervals) && m.workout.intervals.length);
+    if (m.role === 'lift') return !!(m.lift && Array.isArray(m.lift.rows) && m.lift.rows.length);
     if (m.role === 'plan') return !!(m.plan && typeof m.plan === 'object');
     return typeof m.content === 'string';
   }
@@ -109,6 +116,7 @@
         const ride = e.target.closest && e.target.closest('[data-coach-discuss]');
         if (ride) { e.preventDefault(); this.discussRideWithCoach(ride.dataset.coachDiscuss); }
       });
+      if (this.initLiftCoach) this.initLiftCoach();
       this.syncCoachOptionStates();
       this._coachShown = this.askMessages.length;  // a saved chat appears as it was; only new turns ease in
       this.setCoachIntent(this.coachIntent, { persist: false });
@@ -141,7 +149,7 @@
       if (input && desktop && !this._askBusy) requestAnimationFrame(() => input.focus({ preventScroll: true }));
     },
 
-    /** Ticks what the coach should do with the next message: 'chat', 'workout' or 'plan'. */
+    /** Ticks what the coach should do with the next message: 'chat', 'workout' (a ride), 'lift' or 'plan'. */
     setCoachIntent(intent, { persist = true, focus = false } = {}) {
       const I = CC().INTENTS;
       if (!I[intent]) intent = 'chat';
@@ -157,6 +165,7 @@
       });
       document.querySelectorAll('#coachTray .coach-pane').forEach((p) => { p.hidden = !String(p.dataset.pane || '').split(/\s+/).includes(intent); });
       this.syncCoachOptionStates();
+      if (intent === 'lift' && this.renderLiftBase) this.renderLiftBase();
       const input = $('askInput');
       const narrow = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
       if (input) input.placeholder = (narrow && I[intent].placeholderShort) || I[intent].placeholder;
@@ -200,7 +209,7 @@
       const tray = $('coachTray'), btn = $('btnCoachOptions');
       if (!tray) return;
       const show = open === null ? tray.hidden : !!open;
-      if (show) this.syncCoachOptionStates();
+      if (show) { this.syncCoachOptionStates(); if (this.syncOwnPlan) this.syncOwnPlan(); }
       tray.hidden = !show;
       if (btn) btn.setAttribute('aria-expanded', String(show));
       const view = $('view-ai-coach');
@@ -233,6 +242,10 @@
         const focus = focusSel && focusSel.value !== 'auto' ? ` · ${esc(focusSel.options[focusSel.selectedIndex].textContent.split(' (')[0])}` : '';
         const len = parsed.durationMin ? mine(`${parsed.durationMin} min`) : dur === 'auto' ? 'coach picks the length' : `${esc(dur)} min`;
         hint = `${goal} · ${len}${focus} · ${engine}`;
+      } else if (intent === 'lift') {
+        const base = $('selectLiftBase');
+        const from = !base || base.value === 'auto' ? 'From your plan and lifts' : esc(base.options[base.selectedIndex].textContent);
+        hint = `${from} · ${engine}`;
       } else {
         const weeks = parsed.weeks ? mine(`${parsed.weeks} weeks`) : `${parseInt(val('selectBlockWeeks') || '8', 10)} weeks`;
         const dayCount = (parsed.days || this.selectedBlockDays()).length;
@@ -253,6 +266,7 @@
       if (btn && !this._askBusy) btn.disabled = intent === 'chat' && !String(input ? input.value : '').trim();
       this.setText('coachTrayHelp', intent === 'chat'
         ? 'Pick the period the coach reads. It sees the summary below, not your raw files.'
+        : intent === 'lift' && c.isLive ? 'The coach reads your plan, your lifts of the last four months, today\'s check-in, your recovery and your Hevy routines. Nothing goes to Hevy until you press Send.'
         : c.isLive
           ? 'Your own words come first: the coach builds what you ask for and says so if your data argues against it. Lengths you type set these options.'
           : 'Without an AI key the built-in coach builds from your form and these options; it cannot read your words. Add a key in AI settings for workouts and plans built from what you ask.');
@@ -281,6 +295,10 @@
 
     sendCoachMessage(raw) {
       this.toggleCoachOptions(false);
+      if (!this._askBusy && this.coachSendTyped && this.coachSendTyped(raw)) return;
+      // "Make me a push day" is a gym session, whatever is ticked.
+      if (['chat', 'workout'].includes(this.coachIntent) && !this._askBusy && VeloLiftCoach.wantsLift(raw, this.coachIntent)) this.setCoachIntent('lift');
+      if (this.coachIntent === 'lift') return this.coachBuildLift(raw);
       if (this.coachIntent === 'workout') return this.coachBuildWorkout(raw);
       if (this.coachIntent === 'plan') return this.coachBuildPlan(raw);
       return this.sendAsk(raw);
@@ -313,7 +331,7 @@
       this.setAskBusyUi(false);
       this.updateCoachGoButton();
       const last = (this.askMessages || [])[this.askMessages.length - 1];
-      if (last) this.coachAnnounce(last.role === 'workout' ? `Workout ready: ${String(last.workout.title || '').replace(/^AI Coach:\s*/i, '')}` : last.role === 'plan' ? `Plan ready: ${last.plan.title}` : last.role === 'error' ? last.content : last.role === 'assistant' ? 'The coach answered.' : '');
+      if (last) this.coachAnnounce(last.role === 'workout' ? `Workout ready: ${String(last.workout.title || '').replace(/^AI Coach:\s*/i, '')}` : last.role === 'lift' ? `Lifting session ready: ${last.lift.title}` : last.role === 'plan' ? `Plan ready: ${last.plan.title}` : last.role === 'error' ? last.content : last.role === 'assistant' ? 'The coach answered.' : '');
     },
 
     /** Stop: a question is cancelled; a workout being built is left behind (a plan cannot be stopped half-way). */
@@ -374,7 +392,7 @@
       }
     },
 
-    /** "Create a workout": the coach builds one session from the form, the options and the rider's words. */
+    /** "Create a ride": the coach builds one session from the form, the options and the rider's words. */
     async coachBuildWorkout(raw, { focusIndex = -1 } = {}) {
       const text = String(raw || '').trim();
       if (this._askBusy || !this.aiCoach) return;
@@ -529,6 +547,7 @@
     coachCardAction(act, i, el) {
       const m = this.askMessages[i];
       if (!m) return;
+      if (m.role === 'lift' && act !== 'settings') { this.liftCardAction(act, m, i); return; }
       const input = $('askInput');
       if (act === 'ride' && m.workout) {
         const before = this.currentWorkout;
@@ -546,6 +565,8 @@
         this.coachBuildWorkout(text);
       } else if (act === 'to-workout') {
         this.coachBuildWorkout('Build the session you just described as a workout for the trainer.', { focusIndex: i });
+      } else if (act === 'to-lift') {
+        this.coachBuildLift('Turn the lifting session you just described into a Hevy workout.', { focusIndex: i });
       } else if (act === 'settings') { if (this.openSettings) this.openSettings('ai'); }
       else if (act === 'plan') this.openTrainingPlan();
       else if (act === 'calendar') { const b = $('btnBlockToCalendar'); if (b) b.click(); }
@@ -595,7 +616,7 @@
       input.style.height = `${Math.min(160, input.scrollHeight)}px`;
     },
 
-    renderAskThread() {
+    renderAskThread({ scroll = true } = {}) {
       const thread = $('askThread');
       if (!thread || !this._coachReady) return;
       const has = this.askMessages.length > 0;
@@ -620,8 +641,8 @@
       // A new answer or card is read from its top; anything else (a question, the "thinking" line) just comes into view.
       const last = thread.lastElementChild;
       const lastMsg = this.askMessages[this.askMessages.length - 1];
-      const fromTop = !this._askBusy && lastMsg && ['assistant', 'workout', 'plan'].includes(lastMsg.role);
-      if (last && this.activeTab === 'ai-coach') requestAnimationFrame(() => last.scrollIntoView({ block: fromTop ? 'start' : 'nearest', behavior: 'smooth' }));
+      const fromTop = !this._askBusy && lastMsg && ['assistant', 'workout', 'lift', 'plan'].includes(lastMsg.role);
+      if (scroll && last && this.activeTab === 'ai-coach') requestAnimationFrame(() => last.scrollIntoView({ block: fromTop ? 'start' : 'nearest', behavior: 'smooth' }));
     },
 
     coachWelcomeHtml() {
@@ -629,6 +650,7 @@
       const ask = ASK_EXAMPLES.slice(0, 3).map((n) => VeloAsk.SUGGESTIONS[n]).filter(Boolean)
         .map((s) => `<button type="button" class="ask-chip" data-suggest="${esc(s)}">${esc(s)}</button>`).join('');
       const work = WORKOUT_EXAMPLES.slice(0, 3).map((x) => `<button type="button" class="ask-chip" data-example="workout" data-text="${esc(x.text)}">${esc(x.label)}</button>`).join('');
+      const lift = LIFT_EXAMPLES.map((x) => `<button type="button" class="ask-chip" data-example="lift" data-text="${esc(x.text)}">${esc(x.label)}</button>`).join('');
       const plan = PLAN_EXAMPLES.map((x) => `<button type="button" class="ask-chip" data-example="plan" data-text="${esc(x)}">${esc(x)}</button>`).join('');
       const card = (k, chips) => `<section class="coach-start-card${k === this.coachIntent ? ' active' : ''}" data-intent-card="${k}">
           <button type="button" class="coach-start-head" data-coach-pick="${k}">${icon(I[k].icon)}<span><b>${esc(I[k].label)}</b><small>${esc(I[k].help)}</small></span></button>
@@ -636,8 +658,8 @@
       return `<div class="coach-welcome">
           <div class="ask-empty-icon" aria-hidden="true">${icon('i-sparkles')}</div>
           <h3>What shall we work on?</h3>
-          <p>Choose <b>Ask</b>, <b>Workout</b> or <b>Plan</b> below and say it in your own words, or start from an example.</p>
-          <div class="coach-start">${card('chat', ask)}${card('workout', work)}${card('plan', plan)}</div>
+          <p>Choose <b>Ask</b>, <b>Ride</b>, <b>Lift</b> or <b>Plan</b> below and say it in your own words, or start from an example.</p>
+          <div class="coach-start">${card('chat', ask)}${card('workout', work)}${card('lift', lift)}${card('plan', plan)}</div>
         </div>`;
     },
 
@@ -653,9 +675,10 @@
         return `<div class="ask-msg ask-user" data-intent="${intent}"><div class="coach-user-col">${tag}<div class="ask-bubble">${text ? esc(text).replace(/\n/g, '<br>') : `<em>${esc(CC().EMPTY_REQUEST[intent] || '')}</em>`}</div>${said}</div></div>`;
       }
       const body = m.role === 'workout' ? this.coachWorkoutCardHtml(m, i)
+        : m.role === 'lift' ? this.coachLiftCardHtml(m, i)
         : m.role === 'plan' ? this.coachPlanCardHtml(m, i)
           : `<div class="ask-bubble md">${md(m.content)}</div>
-             <div class="ask-meta"><span>${esc(m.meta || '')}</span><button type="button" class="link-btn" data-copy="${i}">Copy</button>${CC().looksLikeSession(m.content) ? `<button type="button" class="coach-chip-action coach-to-workout" data-coach-act="to-workout" data-i="${i}">${icon('i-bolt', 'ic ic-xs')}Make it a workout</button>` : ''}</div>`;
+             <div class="ask-meta"><span>${esc(m.meta || '')}</span><button type="button" class="link-btn" data-copy="${i}">Copy</button>${VeloLiftCoach.looksLikeLift(m.content) ? `<button type="button" class="coach-chip-action coach-to-workout" data-coach-act="to-lift" data-i="${i}">${icon('i-dumbbell', 'ic ic-xs')}Make it a Hevy workout</button>` : CC().looksLikeSession(m.content) ? `<button type="button" class="coach-chip-action coach-to-workout" data-coach-act="to-workout" data-i="${i}">${icon('i-bolt', 'ic ic-xs')}Make it a workout</button>` : ''}</div>`;
       return `<div class="ask-msg ask-ai${m.role === 'assistant' ? '' : ' coach-result'}">
           <div class="ask-avatar" aria-hidden="true">${icon('i-sparkles')}</div>
           <div class="ask-body">${body}</div>

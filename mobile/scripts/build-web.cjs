@@ -1,5 +1,5 @@
 // Builds mobile/www/ for Capacitor from the desktop app in the repository root, unchanged except for
-// four tags added to index.html: the Android layer (src/, bundled) and its stylesheets.
+// the tags added to index.html: the Android layer (src/, bundled) and its stylesheets.
 // The PC-only parts (server.js, live.html, sw.js, tests, docs, tools) are left out.
 const fs = require('node:fs'), path = require('node:path');
 const esbuild = require('esbuild');
@@ -35,7 +35,9 @@ esbuild.buildSync({
   outfile: path.join(www, 'mobile', 'apex-native.js'),
   bundle: true, format: 'iife', target: ['chrome89'], legalComments: 'none', logLevel: 'warning'
 });
-for (const css of ['apex-native.css', 'apex-shell.css', 'apex-ride.css', 'apex-train.css', 'apex-progress.css', 'apex-polish.css']) fs.copyFileSync(path.join(mobile, 'web', css), path.join(www, 'mobile', css));
+for (const css of ['apex-native.css', 'apex-shell.css', 'apex-ride.css', 'apex-train.css', 'apex-progress.css', 'apex-polish.css', 'apex-scene.css', 'apex-training.css']) fs.copyFileSync(path.join(mobile, 'web', css), path.join(www, 'mobile', css));
+
+fs.cpSync(path.join(mobile, 'web', 'fonts'), path.join(www, 'mobile', 'fonts'), { recursive: true });
 
 const indexPath = path.join(www, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
@@ -53,5 +55,11 @@ inject('</head>', '<link rel="stylesheet" href="mobile/apex-ride.css">');
 inject('</head>', '<link rel="stylesheet" href="mobile/apex-train.css">');
 inject('</head>', '<link rel="stylesheet" href="mobile/apex-progress.css">');
 inject('</head>', '<link rel="stylesheet" href="mobile/apex-polish.css">');
+inject('</head>', '<link rel="stylesheet" href="mobile/apex-scene.css">');
+inject('</head>', '<link rel="stylesheet" href="mobile/apex-training.css">');
+// The page reaches under the status bar and the gesture bar (the sky does); apex-*.css keeps controls clear of both.
+const viewport = 'content="width=device-width, initial-scale=1.0"';
+if (!html.includes(viewport)) throw new Error('build-web: the viewport tag changed in index.html - update scripts/build-web.cjs');
+html = html.replace(viewport, 'content="width=device-width, initial-scale=1.0, viewport-fit=cover"');
 fs.writeFileSync(indexPath, html);
 console.log(`build-web: ${path.relative(root, www)} ready (Strava sign-in: ${BROKER_URL ? `broker ${BROKER_URL}` : 'own API application'})`);

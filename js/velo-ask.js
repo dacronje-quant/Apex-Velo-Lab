@@ -89,6 +89,7 @@ class VeloAsk {
       out.push(`FORM TODAY: fitness base (CTL) ${VeloAsk.n(f.ctl, 1)}, recent strain (ATL) ${VeloAsk.n(f.atl, 1)}, freshness (TSB) ${f.tsb > 0 ? '+' : ''}${VeloAsk.n(f.tsb, 1)} (${f.formLabel}); ramp ${f.ramp === null ? '-' : `${f.ramp > 0 ? '+' : ''}${f.ramp}`} CTL per week - ${f.rampLabel}.`);
     }
     if (x.readiness) out.push(`READINESS TODAY (Apple Health): ${x.readiness}`);
+    if (x.training) out.push(x.training);
     out.push(x.model ? `CRITICAL POWER MODEL (best efforts ${x.model.from} to ${x.model.to}): CP (long-effort limit) ${x.model.cp} W, W' (burst energy reserve) ${(x.model.w / 1000).toFixed(1)} kJ, Pmax (top sprint) ${x.model.pmax} W.`
       : `CRITICAL POWER MODEL: none (${x.modelNote || 'not enough hard efforts with power'}).`);
 

@@ -412,7 +412,7 @@ function folderSection() {
           <button type="button" class="btn" id="btnNativeImportScan">Scan now</button>
           <button type="button" class="btn btn-ghost" id="btnNativeImportRemove">Remove</button>
         </div>
-        <p class="field-help">You can also share ride files to Apex Velo from Garmin Connect, the Wahoo app, Files or an email: they are imported straight away. The sport filter of History &gt; Import history applies to both.</p>
+        <p class="field-help">You can also share ride files to Apex Velo from Garmin Connect, the Wahoo app, Files or an email: they are imported straight away. The sport filter under Activity &gt; Import applies to both.</p>
       </section>`;
 }
 
@@ -480,7 +480,7 @@ export function installNativeImportUi({ win = window, nativeImport, jobs, App })
       }));
       app.on(doc.getElementById('btnNativeImportRemove'), 'click', () => busy(async () => {
         await nativeImport.removeFolder();
-        app.showToast('Folder removed. Rides already imported stay in History.', 'success');
+        app.showToast('Folder removed. Rides already imported stay in Activity.', 'success');
       }));
       render().catch(() => {});
     };

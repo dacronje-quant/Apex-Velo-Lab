@@ -111,6 +111,7 @@
 
       this.updateCoachEngineStatus();
       if (this.initTrainingBlockUi) this.initTrainingBlockUi();
+      if (this.initTrainingUi) this.initTrainingUi();
       this.refreshCoachEngine(false);
     },
 

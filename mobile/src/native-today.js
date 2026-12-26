@@ -1,11 +1,14 @@
 /**
- * Ride tab, first screen ("Today", docs/ANDROID-UX.md 2.1): readiness, the planned or loaded workout with Start
- * ride, Change workout and Free ride, device status, last ride and the week. Plus the devices sheet. Everything
- * reads the app's own state and presses the app's own buttons; the ride screen itself is native-ride-view.js.
+ * First tab ("Today", docs/ANDROID-UX.md 2.1): recovery, the planned or loaded workout with Start ride, Change
+ * workout and Free ride, the week and the latest activities of every sport, and the home server's sync state.
+ * Plus the devices sheet. Everything reads the app's own state and presses the app's own buttons; the ride screen
+ * itself is native-ride-view.js.
  */
 
 import { RideView } from './native-ride-view.js';
-import { workoutName, durationText } from './native-ui.js';
+import { workoutName, durationText, stageProfile } from './native-ui.js';
+import { SPORTS, sportKey, sportTile, activityFacts, mainFigure, figureHtml, countSports, weekDays, agoText, dayText } from './native-sport.js';
+import { planSport } from './native-training.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -56,23 +59,24 @@ export function deviceSummary(doc) {
 }
 
 export class TodayScreen {
-  constructor({ shell, win = window }) {
-    this.shell = shell; this.win = win; this.doc = win.document;
+  constructor({ shell, win = window, sync = null }) {
+    this.shell = shell; this.win = win; this.doc = win.document; this.sync = sync;
+    if (sync && sync.onChange) sync.onChange(() => { if (this.shell.current && this.shell.current.route === 'ride') this.render(); });
     this.el = this.doc.createElement('div');
     this.el.className = 'av-page-body av-today';
-    this.el.innerHTML = `<div class="av-today-notices"></div>
-      <div class="card av-ready" hidden></div>
+    this.el.innerHTML = `<div class="av-ready"></div>
+      <div class="av-today-notices"></div>
       <div class="card av-plan"></div>
-      <div class="av-label">Recent activity</div>
-      <div class="card av-list av-week"></div>`;
+      <button type="button" class="card av-week" id="avWeek"></button>
+      <div class="card av-list av-recent" hidden></div>
+      <div class="av-sync-line" hidden></div>`;
     this.chip = this.doc.createElement('button');
     this.chip.type = 'button';
     this.chip.id = 'avDevicesChip';
-    this.chip.className = 'chip av-devices-chip';
+    this.chip.className = 'av-devices-chip';
     this.chip.addEventListener('click', () => this.openDevices());
     shell.registerPage('ride', {
       title: 'Today', el: this.el,
-      actions: () => this.chip,
       mount: () => this.render()
     });
   }
@@ -83,6 +87,11 @@ export class TodayScreen {
   adoptNotices() {
     const box = this.el.querySelector('.av-today-notices');
     for (const id of NOTICES) { const n = this.doc.getElementById(id); if (n && n.parentNode !== box) box.appendChild(n); }
+    if (this.win.__APEX_DEMO_MODE__) {
+      const text = this.doc.getElementById('firstRunText'), setup = this.doc.getElementById('btnSetupProfile');
+      if (text) text.textContent = 'You are looking at made-up rides. Your own data is separate and untouched.';
+      if (setup) setup.hidden = true;
+    }
   }
 
   render() {
@@ -93,26 +102,61 @@ export class TodayScreen {
     this.renderReadiness(app);
     this.renderPlan(app);
     this.renderWeek(app);
+    this.renderSync().catch((e) => console.error(e));
   }
 
   renderChip() {
     const s = deviceSummary(this.doc);
     const trainer = this.doc.getElementById('hwTrainerStatusBadge');
-    const text = s.attention ? 'Devices · needs attention' : s.connected ? `Devices · ${s.connected} connected` : 'Devices · connect';
-    this.chip.innerHTML = `<span class="av-dot" data-on="${s.connected ? (s.attention ? 'warn' : 'on') : 'off'}"></span>${esc(text)}`;
+    const text = s.attention ? 'A device needs attention' : s.connected ? `${s.connected} device${s.connected === 1 ? '' : 's'} connected` : 'Connect your trainer';
+    this.chip.innerHTML = `<span class="av-dot" data-on="${s.connected ? (s.attention ? 'warn' : 'on') : 'off'}"></span><span>${esc(text)}</span>${icon('i-bluetooth')}`;
     this.chip.setAttribute('aria-label', `Devices: ${s.connected} connected. Trainer ${trainer?.dataset.state === 'connected' ? 'connected' : 'not connected'}`);
   }
 
+  /**
+   * The top of the landscape: the readiness verdict in the sky, the sun as high as that verdict, and last night's
+   * figures under the ridge. The 0-100 score only moves the sun within its verdict: a number here could read 83 beside
+   * "Go easier"; the readiness page explains both. Without recovery data it says hello and sums up the week.
+   */
   renderReadiness(app) {
     const el = this.el.querySelector('.av-ready');
     const r = app.healthReadiness ? app.healthReadiness() : null;
-    el.hidden = !r || r.level === 'none';
-    if (el.hidden) return;
+    if (!r || r.level === 'none') {
+      const hour = new Date().getHours(), name = String((app.activeProfile && app.activeProfile.name) || '').trim().split(/\s+/)[0];
+      const week = weekDays(app.completedWorkouts || []).flatMap((d) => d.activities);
+      el.innerHTML = `<div class="av-ready-row" data-av-hero="70" data-level="none"><span class="av-ready-text"><b>${hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon'}</b>
+        <small>${esc(week.length ? `${countSports(week)} so far this week.` : name && !/^(rider|demo)$/i.test(name) ? `Your road starts here, ${name}.` : 'Your road starts here.')}</small></span><span class="av-sun" data-av-sun style="--up:.7" aria-hidden="true"></span></div>`;
+      return;
+    }
     const label = app.readinessText ? app.readinessText(r) : r.label;
-    el.innerHTML = `<button type="button" class="av-ready-row" data-level="${esc(r.level)}"><span class="av-ready-dot"></span>
-      <span><span class="eyebrow">Readiness</span><b>${esc(label)}</b><small>${esc(r.advice || (r.reasons || []).join(' · '))}</small></span></button>`;
+    const scored = this.win.VeloWellness && this.win.VeloWellness.readinessScore ? this.win.VeloWellness.readinessScore(r) : null;
+    const [low, high, mark] = { green: [.72, 1, 'i-check'], amber: [.36, .6, 'i-activity'], red: [0, .2, 'i-moon'] }[r.level] || [.6, .6, ''];
+    const up = low + (high - low) * (scored ? scored.score / 100 : .5);
+    const figures = this.recoveryFigures(app, r);
+    el.innerHTML = `<button type="button" class="av-ready-row" data-av-hero="70" data-level="${esc(r.level)}">
+      <span class="av-ready-text"><span class="eyebrow">Readiness</span><b${label.length > 14 ? ' class="long"' : ''}>${esc(label)}</b><small>${esc(r.advice || (r.reasons || []).join(' · '))}</small></span>
+      <span class="av-sun" data-av-sun style="--up:${up.toFixed(2)}" aria-hidden="true">${mark ? icon(mark) : ''}</span></button>
+      ${figures.length ? `<dl class="av-ready-figures">${figures.map((f) => `<div><dt>${esc(f.label)}</dt><dd class="num">${esc(f.value)}<small>${esc(f.unit)}</small></dd><dd class="av-ready-sub num">${esc(f.sub)}</dd></div>`).join('')}</dl>` : ''}`;
     el.querySelector('button').addEventListener('click', () => app.showReadinessDetail && app.showReadinessDetail());
   }
+
+  /** Sleep, HRV and resting HR of the day the readiness is about, each next to the rider's own normal. */
+  recoveryFigures(app, r) {
+    const day = (app.healthDays || []).find((d) => d.day === r.day);
+    if (!day || r.level === 'stale') return [];
+    const H = this.win.VeloHealth;
+    const out = [];
+    if (day.sleepH) out.push({ label: 'Sleep', value: H ? H.fmtH(day.sleepH) : day.sleepH.toFixed(1), unit: ' h', sub: r.sleep && r.sleep.avg && H ? `usually ${H.fmtH(r.sleep.avg)}` : '' });
+    if (day.hrv) out.push({ label: 'HRV', value: String(Math.round(day.hrv)), unit: ' ms', sub: r.hrv ? `normal ${r.hrv.normalLow}–${r.hrv.normalHigh}` : '' });
+    if (day.rhr) out.push({ label: 'Resting HR', value: String(Math.round(day.rhr)), unit: ' bpm', sub: r.rhr ? `usually ${r.rhr.base}` : '' });
+    return out;
+  }
+
+  /** My Training (native-training.js) while its plan runs, else null. */
+  get mine() { const t = this.win.ApexNative && this.win.ApexNative.training; return t && t.on ? t : null; }
+
+  /** Today's ride of My Training as it stands after the check-in, or null. */
+  myRide() { const day = this.mine ? this.mine.today() : null; return (day && day.open.find((o) => o.s.sport === 'ride' && !o.rest)) || null; }
 
   /** Today's session from the plan when there is one, else the loaded workout. */
   plannedToday(app) {
@@ -124,6 +168,8 @@ export class TodayScreen {
 
   renderPlan(app) {
     const el = this.el.querySelector('.av-plan');
+    const busy = app.isPlaying || app.totalElapsedSeconds > 0;
+    if (this.mine && !busy) { this.renderMyDay(el); return; }
     const planned = this.plannedToday(app);
     const w = app.currentWorkout || { title: '', intervals: [] };
     const loadedIsPlanned = planned && (w.blockSessionId === planned.id || w.title === planned.title);
@@ -132,31 +178,66 @@ export class TodayScreen {
     const eyebrow = riding ? 'Ride in progress' : planned ? 'Planned today' : 'Ready to ride';
     const meta = planned && !loadedIsPlanned && !riding ? `${planned.durationMin} min · from your plan`
       : `${this.text('hudWorkoutDuration')}${loadedIsPlanned ? ' · from your plan' : title?.includes(' - ') ? ' · ' + title.split(' - ')[0] : ''}`;
-    const total = w.intervals.reduce((a, iv) => a + (Number(iv.duration) || 0), 0) || 1;
-    const M = this.win.VeloMetrics;
-    const bars = (planned && !loadedIsPlanned && !riding) ? '' : w.intervals.slice(0, 80).map((iv) => {
-      const z = M ? M.zoneForPct(iv.pctFtp) : null;
-      return `<i style="flex:${(Number(iv.duration) || 0) / total};height:${Math.max(12, Math.min(100, iv.pctFtp / 1.3))}%;background:${z ? z.color : 'var(--cyan)'}"></i>`;
-    }).join('');
-    el.innerHTML = `<span class="eyebrow">${esc(eyebrow)}</span>
+    const stage = planned && !loadedIsPlanned && !riding ? '' : stageProfile(w.intervals, this.win.VeloMetrics);
+    el.innerHTML = `<div class="av-plan-devices"><span class="eyebrow">${esc(eyebrow)}</span></div>
       <h3 class="av-plan-title" title="${esc(title)}">${esc(workoutName(title))}</h3>
       <p class="av-note">${esc(meta)}</p>
-      ${bars ? `<div class="av-profile" aria-hidden="true">${bars}</div>` : ''}
+      ${stage}
       <button type="button" class="btn btn-start av-big" id="avStartRide">${icon('i-play')}${riding ? 'Return to ride' : 'Start ride'}</button>
       <div class="btn-row av-plan-more">
         <button type="button" class="btn btn-ghost btn-grow" id="avChangeWorkout">Change workout</button>
         <button type="button" class="btn btn-ghost btn-grow" id="avFreeRide">Free ride</button>
       </div>`;
-    el.querySelector('#avStartRide').addEventListener('click', () => {
-      if (!riding && planned && !loadedIsPlanned && app.loadBlockSession) app.loadBlockSession(planned.id);
-      this.startRide();
-    });
+    el.querySelector('.av-plan-devices').appendChild(this.chip);
+    el.querySelector('#avStartRide').addEventListener('click', () => this.start());
     el.querySelector('#avChangeWorkout').addEventListener('click', () => this.shell.go('train/workouts'));
     el.querySelector('#avFreeRide').addEventListener('click', () => this.freeRide());
     el.querySelector('#avFreeRide').disabled = el.querySelector('#avChangeWorkout').disabled = riding;
   }
 
+  /** The card while My Training runs: today's first session (a ride starts here, the others open), or the rest day. */
+  renderMyDay(el) {
+    const T = this.mine, now = T.now(), day = T.today(now), first = day.open.find((o) => !o.rest) || day.open[0], ride = first && first.s.sport === 'ride' && !first.rest;
+    const others = day.open.filter((o) => o !== first), later = !ride && others.some((o) => o.s.sport === 'ride' && !o.rest); // a planned ride after the lift
+    let title, note, body = '', flag = '';
+    if (first) {
+      const eased = first.d.action !== 'keep' && !first.rest;
+      title = first.rest ? first.d.title : first.x.title;
+      note = first.rest ? first.d.reasons.join(' ') : `about ${first.x.min} min · ${T.short(first.x, now)}`;
+      flag = eased ? '<span class="av-tr-flag">Eased</span>' : '';
+      if (ride) body = stageProfile(T.rideSteps(first.s, first.x), this.win.VeloMetrics);
+      else if (!first.rest && first.s.sport === 'lift') body = T.liftBrief(first, now, eased);
+      else if (!first.rest && !first.x.walk) body = T.stairs(T.T.runProgress(now.state, now.env.activities, now.env.today));
+    } else {
+      title = day.done.length ? 'Done for today' : 'Rest day';
+      note = day.next ? `Next: ${workoutName(day.next.title)} on ${new Date(day.next.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long' })}.` : 'Recovery is part of the plan.';
+    }
+    el.innerHTML = `<div class="av-plan-devices"><span class="eyebrow">Today in My Training</span>${flag}</div>
+      <h3 class="av-plan-title${title.length > 17 ? ' long' : ''}">${esc(workoutName(title))}</h3><p class="av-note">${esc(note)}</p>${body}
+      ${others.map((o) => `<p class="av-day-also">${icon(planSport(o.s).icon)}<span>Also today: ${esc(workoutName(o.rest ? o.d.title : o.x.title))}</span></p>`).join('')}
+      ${ride ? `<button type="button" class="btn btn-start av-big" id="avStartRide">${icon('i-play')}Start ride</button>` : `<button type="button" class="btn ${first && !first.rest ? 'btn-primary ' : ''}av-big" id="avOpenSession">${first && !first.rest ? 'Open session' : 'Open My Training'}</button>`}
+      <div class="btn-row av-plan-more"><button type="button" class="btn btn-ghost btn-grow" id="${ride ? 'avOpenSession' : later ? 'avStartRide' : 'avChangeWorkout'}">${ride ? 'Open session' : later ? `${icon('i-play')}Start ride` : 'Ride instead'}</button>
+        <button type="button" class="btn btn-ghost btn-grow" id="avFreeRide">Free ride</button></div>`;
+    if (ride) el.querySelector('.av-plan-devices').appendChild(this.chip);
+    const on = (id, fn) => { const b = el.querySelector(id); if (b) b.addEventListener('click', fn); };
+    on('#avStartRide', () => this.start());
+    on('#avOpenSession', () => T.open());
+    on('#avChangeWorkout', () => this.shell.go('train/workouts'));
+    on('#avFreeRide', () => this.freeRide());
+  }
+
   text(id) { const n = this.doc.getElementById(id); return n ? n.textContent.trim() : ''; }
+
+  /** Start ride, from here, the widget or the icon's shortcut: today's planned session, or the loaded workout. */
+  start() {
+    const app = this.app;
+    if (!app) return;
+    const riding = app.isPlaying || app.totalElapsedSeconds > 0;
+    const mine = this.myRide(), planned = this.mine ? null : this.plannedToday(app), w = app.currentWorkout || {};
+    if (!riding && mine) app.loadTrainingRide(mine.s.id);
+    else if (!riding && planned && w.blockSessionId !== planned.id && w.title !== planned.title && app.loadBlockSession) app.loadBlockSession(planned.id);
+    this.startRide();
+  }
 
   /** Opens the ride screen and starts (or arms) the loaded workout; a ride in progress is only reopened. */
   startRide() {
@@ -174,22 +255,67 @@ export class TodayScreen {
     this.startRide();
   }
 
+  /** The week, one column a day with the sports done, then the latest activities whatever their sport. */
   renderWeek(app) {
-    const el = this.el.querySelector('.av-week');
-    el.innerHTML = '';
-    const rides = (app.completedWorkouts || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    const last = rides[0];
-    if (last) {
-      const when = new Date(last.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-      const mins = Math.round((last.duration || 0) / 60) || last.durationMin || 0;
-      const bits = [workoutName(last.title || 'Ride'), durationText(mins * 60), when];
-      el.appendChild(this.shell.row({ icon: 'i-history', id: 'avLastRide', title: 'Last ride', sub: bits.join(' · '), onClick: () => this.shell.go('history/' + encodeURIComponent(last.id)) }));
-    }
-    const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-    const week = rides.filter((r) => new Date(r.date) >= monday);
-    const tss = Math.round(week.reduce((a, r) => a + (Number(r.tss) || 0), 0));
+    const all = (app.completedWorkouts || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const days = weekDays(all);
+    const week = days.flatMap((d) => d.activities);
     const secs = week.reduce((a, r) => a + (Number(r.duration) || 0), 0);
-    el.appendChild(this.shell.row({ icon: 'i-calendar', id: 'avWeek', title: 'This week', sub: `${week.length} ride${week.length === 1 ? '' : 's'} · ${durationText(secs)} · view plan`, onClick: () => this.shell.go('train/plan') }));
+    const planned = this.plannedDays(app);
+    const summary = week.length ? `${countSports(week)} · ${durationText(secs)}` : 'Nothing yet';
+    const el = this.el.querySelector('.av-week');
+    el.setAttribute('aria-label', `This week: ${summary}. Open the plan`);
+    const minutes = (r) => (Number(r.duration) || 0) / 60;
+    const most = Math.max(60, ...days.map((d) => d.activities.reduce((a, r) => a + minutes(r), 0)), ...[...planned.values()].map((list) => list.reduce((a, s) => a + s.min, 0)));
+    const tall = (min) => `${Math.max(30, Math.round(min / most * 84))}px`;
+    el.innerHTML = `<span class="av-week-head"><b>This week</b><small class="num">${esc(week.length ? durationText(secs) : 'Nothing yet')}</small>${icon('i-right')}</span>
+      <span class="av-week-days" aria-hidden="true">${days.map((d) => {
+        const todo = planned.get(d.date.toDateString());
+        const blocks = d.activities.slice().reverse().map((r) => { const s = SPORTS[sportKey(r)]; return `<i style="--sport:${s.color};height:${tall(minutes(r))}">${icon(s.icon)}</i>`; }).join('');
+        const ahead = (todo || []).map((s) => `<i class="planned" style="${s.sport ? `--av-accent:${s.sport.color};` : ''}height:${tall(s.min)}">${s.sport ? icon(s.sport.icon) : ''}</i>`).join('');
+        return `<span class="av-week-day${d.today ? ' today' : ''}"><span class="av-week-bars">${this.mine ? ahead + blocks || '<i class="none"></i>' : blocks || ahead || '<i class="none"></i>'}</span>
+          <small>${d.date.toLocaleDateString('en-GB', { weekday: 'narrow' })}</small></span>`;
+      }).join('')}</span>`;
+    el.onclick = () => this.shell.go('train/plan');
+
+    const list = this.el.querySelector('.av-recent');
+    const latest = all.slice(0, 3);
+    list.hidden = !latest.length;
+    list.innerHTML = '';
+    latest.forEach((r, i) => {
+      const main = mainFigure(r);
+      const row = this.shell.row({ title: workoutName(r.title || 'Ride'), sub: [dayText(r.date), ...activityFacts(r).filter((f) => f !== (main && main.text))].join(' · '), id: i ? '' : 'avLastRide', onClick: () => this.shell.go('history/' + encodeURIComponent(r.id)) });
+      row.insertAdjacentHTML('afterbegin', sportTile(r));
+      if (main) row.querySelector('.av-row-chevron').outerHTML = figureHtml(main);
+      list.appendChild(row);
+    });
+  }
+
+  /** The open sessions of the plan by day, Map(Date.toDateString() -> [{ min, sport }]); a cycling plan has no sport to name. */
+  plannedDays(app) {
+    if (this.mine) return new Map([...this.mine.byDay()].map(([day, list]) => [new Date(day + 'T12:00:00').toDateString(), list.filter((s) => s.status === 'planned').map((s) => ({ min: s.min, sport: planSport(s) }))]));
+    const bp = app.blockPlanner;
+    if (!bp || !bp.block || !bp.sessionsByDate) return new Map();
+    return new Map([...bp.sessionsByDate()].filter(([, list]) => list.some((s) => s.status === 'planned'))
+      .map(([day, list]) => [new Date(day + 'T12:00:00').toDateString(), [{ min: list.reduce((a, s) => a + (s.status === 'planned' ? Number(s.durationMin) || 45 : 0), 0), sport: null }]]));
+  }
+
+  /** The home server in one line: when it last synced, or that it could not be reached. A tap syncs now. */
+  async renderSync() {
+    const el = this.el.querySelector('.av-sync-line');
+    const st = this.sync ? await this.sync.status().catch(() => null) : null;
+    el.hidden = !st;
+    if (!st) return;
+    const last = st.lastAt ? agoText(st.lastAt) : '';
+    const text = !st.configured ? 'Connect your home server' : st.syncing ? 'Syncing with your home server…'
+      : st.lastError ? `Home server not reached${last ? ` · last synced ${last}` : ''}` : last ? `Home server synced ${last}` : 'Home server ready to sync';
+    el.dataset.state = !st.configured ? 'off' : st.syncing ? 'busy' : st.lastError ? 'error' : 'ok';
+    el.innerHTML = `<button type="button" id="avSyncNow"${st.syncing ? ' disabled' : ''}>${icon('i-av-server')}<span>${esc(text)}</span>${st.configured ? icon('i-refresh') : icon('i-right')}</button>`;
+    el.querySelector('button').setAttribute('aria-label', st.configured ? `${text}. Sync now` : text);
+    el.querySelector('button').addEventListener('click', () => {
+      if (!st.configured) { this.shell.go('you/connections/sync'); return; }
+      this.sync.sync({ reason: 'manual', announce: true }).catch((e) => console.error(e));
+    });
   }
 
   // ------------------------------------------------------------------------------------------- devices --
@@ -259,8 +385,8 @@ export class TodayScreen {
  * The Ride tab: Today, the ride screen and its sheets. When the app ends a ride (End, or the workout finishing),
  * the ride screen gives way to Today under the app's ride summary.
  */
-export function installRideTab({ shell, win = window }) {
-  const today = new TodayScreen({ shell, win });
+export function installRideTab({ shell, win = window, sync = null }) {
+  const today = new TodayScreen({ shell, win, sync });
   const ride = new RideView({ shell, win });
   ride.today = today;
   win.addEventListener('DOMContentLoaded', () => {

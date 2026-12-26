@@ -39,21 +39,12 @@ export function fitnessVerdict(pmc, weeks = 6) {
   return { key: 'flat', text: 'Holding steady', delta };
 }
 
-/** A small fitness line (SVG polyline) over the last days of the CTL series. */
-export function sparkline(values, { w = 320, h = 48 } = {}) {
-  const v = (values || []).map(Number).filter(Number.isFinite);
-  if (v.length < 2) return '';
-  const max = Math.max(...v), min = Math.min(Math.min(...v), max - 10), span = max - min || 1; // at least 10 CTL tall, so day-to-day noise stays flat
-  const pts = v.map((y, i) => `${((i / (v.length - 1)) * w).toFixed(1)},${(h - 3 - ((y - min) / span) * (h - 6)).toFixed(1)}`).join(' ');
-  return `<svg class="av-prog-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--cyan)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
-}
-
 export class ProgressTab {
   constructor({ shell, win = window }) {
     this.shell = shell; this.win = win; this.doc = win.document;
     this.el = this.doc.createElement('div');
     this.el.className = 'av-page-body av-progress';
-    this.el.innerHTML = `<div class="card av-prog-answer" id="avProgAnswer"></div>
+    this.el.innerHTML = `<div class="av-prog-answer" id="avProgAnswer"></div>
       <div class="card av-list" id="avProgTopics"></div>`;
     const list = this.el.querySelector('#avProgTopics');
     for (const t of TOPICS) {
@@ -67,7 +58,7 @@ export class ProgressTab {
 
   register() {
     const shell = this.shell;
-    shell.registerPage('progress', { title: 'Progress', el: this.el, actions: () => { const n = this.doc.createElement('span'); n.className = 'av-period'; n.textContent = '6 weeks'; return n; }, mount: () => this.renderAnswer(), unmount: () => this.leave() });
+    shell.registerPage('progress', { title: 'Progress', el: this.el, mount: () => this.renderAnswer(), unmount: () => this.leave() });
     for (const t of TOPICS) {
       shell.registerPage('progress/' + t.id, {
         title: t.title, view: 'analytics', parent: 'progress',
@@ -256,7 +247,7 @@ export class ProgressTab {
     }
     /* global VeloMetrics */
     let pmc = null;
-    try { pmc = app.analytics.calculatePmcHistory(app.completedWorkouts, 90, app.pmcOpts ? app.pmcOpts() : {}); } catch (e) { pmc = null; }
+    try { pmc = app.analytics.calculatePmcHistory(app.completedWorkouts, 180, app.pmcOpts ? app.pmcOpts() : {}); } catch (e) { pmc = null; }
     const has = !!(app.completedWorkouts?.length && pmc && pmc.ctlData && pmc.ctlData.length);
     const v = fitnessVerdict(pmc);
     const tsb = has ? pmc.currentTsb : 0;
@@ -265,16 +256,19 @@ export class ProgressTab {
     const wkg = p.ftp && p.weightKg ? (p.ftp / p.weightKg).toFixed(2) : null;
     const signed = (n) => `${n > 0 ? '+' : ''}${Number(n).toFixed(1)}`;
     box.dataset.trend = v.key;
-    box.innerHTML = `<span class="eyebrow">Training load trend</span>
-      <h2 class="av-prog-verdict" id="avProgVerdict">${has ? esc(v.text) : 'Your progress starts here'}</h2>
-      <p class="av-note">${has ? 'Estimated from your training load.' : 'Record or import rides to see your training trend.'}</p>
-      ${has ? sparkline(pmc.ctlData.slice(-43)) : '<button type="button" class="btn btn-primary av-big" id="avProgImport">Import rides</button>'}
+    const top = has ? Math.max(...pmc.ctlData.map(Number)) : 0;
+    const kpi = (label, id, value, sub) => `<div><span>${label}</span><b class="num" id="${id}">${value}</b>${sub}</div>`;
+    box.innerHTML = `<div class="av-hero-text" data-av-hero="84"><h2 class="av-prog-verdict" id="avProgVerdict">${has ? esc(v.text) : 'Your progress starts here'}</h2>
+      <small>${has ? `The ridge is your fitness over six months, from your training load.${top > pmc.currentCtl * 1.04 ? ' The flag marks its highest point.' : ''}` : 'Record or import rides to see your training trend.'}</small></div>
+      ${has ? '' : '<button type="button" class="btn btn-primary av-big" id="avProgImport">Import rides</button>'}
       <div class="av-prog-kpis">
-        <div><span>Fitness</span><b class="num" id="avProgCtl">${has ? esc(pmc.currentCtl.toFixed(1)) : '--'}</b><small>${v.delta != null ? esc(signed(v.delta)) + ' in 6 wk' : 'CTL'}</small></div>
-        <div><span>Fatigue</span><b class="num" id="avProgAtl">${has ? esc(pmc.currentAtl.toFixed(1)) : '--'}</b><small>last 7 days</small></div>
-        <div><span>Form</span><b class="num" id="avProgTsb">${has ? esc(signed(tsb)) : '--'}</b><small class="form-badge ${zone ? 'form-' + esc(zone.key) : ''}">${zone ? esc(zone.label) : '--'}</small></div>
-        <div><span>FTP</span><b class="num" id="avProgFtpVal">${p.ftp ? esc(p.ftp) + ' W' : '--'}</b><small>${wkg ? esc(wkg) + ' W/kg' : 'set in You'}</small></div>
-      </div><details class="av-more"><summary>About these numbers</summary><p class="av-note">Fitness and fatigue estimate longer-term and recent training load. Form is the difference between them. These estimates do not measure performance or recovery on their own.</p></details>`;
+        ${kpi('Fitness', 'avProgCtl', has ? esc(pmc.currentCtl.toFixed(1)) : '--', `<small>${v.delta != null ? esc(signed(v.delta)) + ' in 6 weeks' : 'long-term load'}</small>`)}
+        ${kpi('Fatigue', 'avProgAtl', has ? esc(pmc.currentAtl.toFixed(1)) : '--', '<small>last 7 days</small>')}
+        ${kpi('Form', 'avProgTsb', has ? esc(signed(tsb)) : '--', `<small class="${zone ? 'av-form form-' + esc(zone.key) : ''}">${zone ? esc(zone.label) : 'fresh or tired'}</small>`)}
+        ${kpi('FTP', 'avProgFtpVal', p.ftp ? `${esc(p.ftp)}<small> W</small>` : '--', `<small>${wkg ? esc(wkg) + ' W/kg' : 'set in You'}</small>`)}
+      </div>
+      <details class="av-more"><summary>About these numbers</summary><p class="av-note">Fitness and fatigue estimate longer-term and recent training load. Form is the difference between them. These estimates do not measure performance or recovery on their own.</p></details>`;
+    this.win.ApexNative?.scene?.refresh();
     box.querySelector('#avProgImport')?.addEventListener('click', () => { this.shell.go('history'); this.doc.getElementById('avHistAdd')?.click(); });
   }
 }

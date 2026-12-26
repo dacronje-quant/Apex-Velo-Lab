@@ -7,7 +7,6 @@
 .av-prog-verdict { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 22px; letter-spacing: -.02em; line-height: 1.2; }
 .av-prog-answer[data-trend="up"] .av-prog-verdict { color: var(--lime, var(--text-1)); }
 .av-prog-answer[data-trend="down"] .av-prog-verdict { color: var(--amber, var(--text-1)); }
-.av-prog-spark { width: 100%; height: 48px; display: block; }
 .av-prog-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .av-prog-kpis > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .av-prog-kpis span { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }

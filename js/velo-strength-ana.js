@@ -145,6 +145,8 @@ class VeloStrengthAnalytics {
       cur.volumeKg += ex.volumeKg;
       if (ex.bestE1rmKg > cur.bestE1rmKg || (ex.bestE1rmKg === cur.bestE1rmKg && ex.bestWeightKg > cur.bestWeightKg)) {
         cur.bestE1rmKg = ex.bestE1rmKg;
+        cur.bestSetWeightKg = ex.bestSetWeightKg;
+        cur.rawTitle = ex.rawTitle;
         cur.bestWeightKg = Math.max(cur.bestWeightKg, ex.bestWeightKg);
         cur.bestReps = ex.bestReps;
         cur.bestSetLabel = ex.bestSetLabel;
@@ -172,14 +174,14 @@ class VeloStrengthAnalytics {
         const rawSets = Array.isArray(ex.sets) ? ex.sets.filter(Boolean) : [];
         const nonWarmup = rawSets.filter(s => s.type !== 'warmup');
         const work = nonWarmup.length ? nonWarmup : rawSets;
-        let volumeKg = 0, bestWeightKg = 0, bestReps = 0, bestE1rmKg = 0, bestSetLabel = '', rpeSum = 0, rpeN = 0;
+        let volumeKg = 0, bestWeightKg = 0, bestReps = 0, bestE1rmKg = 0, bestSetWeightKg = 0, bestSetLabel = '', rpeSum = 0, rpeN = 0;
         work.forEach(s => {
           const w = n(s.weight_kg), r = n(s.reps), rpe = n(s.rpe);
           if (rpe > 0) { rpeSum += rpe; rpeN++; }
           if (w > 0 && r > 0) volumeKg += w * r;
           const e = VeloStrengthAnalytics.e1rm(w, r);
           if (e > bestE1rmKg || (e === bestE1rmKg && w > bestWeightKg)) {
-            bestE1rmKg = e; bestWeightKg = Math.max(bestWeightKg, w); bestReps = r;
+            bestE1rmKg = e; bestWeightKg = Math.max(bestWeightKg, w); bestReps = r; bestSetWeightKg = w;
             bestSetLabel = `${fmtW(w)} kg x ${r}`;
           } else if (w > bestWeightKg) {
             bestWeightKg = w;
@@ -191,12 +193,14 @@ class VeloStrengthAnalytics {
         const exTitle = VeloStrengthAnalytics.canonicalName(ex.title);
         out.push({
           title: exTitle,
+          rawTitle: String(ex.title).trim(),
           muscleGroup: VeloStrengthAnalytics.classifyMuscle(exTitle),
           sets: work.length,
           volumeKg: Math.round(volumeKg),
           bestWeightKg,
           bestReps,
           bestE1rmKg,
+          bestSetWeightKg,
           bestSetLabel,
           avgRpe: rpeN ? Math.round((rpeSum / rpeN) * 10) / 10 : 0
         });
@@ -209,14 +213,16 @@ class VeloStrengthAnalytics {
     const SET_LINE_RE = /^Set\s*\d+\s*[:—–-]\s*(.+)$/i;
     const isMultiLine = lines.some(l => SET_LINE_RE.test(String(l || '').trim()));
 
-    const makeEntry = (title) => ({
+    const makeEntry = (title, rawTitle) => ({
       title,
+      rawTitle,
       muscleGroup: VeloStrengthAnalytics.classifyMuscle(title),
       sets: 0,
       volumeKg: 0,
       bestWeightKg: 0,
       bestReps: 0,
       bestE1rmKg: 0,
+      bestSetWeightKg: 0,
       bestSetLabel: '',
       avgRpe: 0,
       _rpeSum: 0,
@@ -228,7 +234,7 @@ class VeloStrengthAnalytics {
       if (w > 0 && r > 0) entry.volumeKg += count * w * r;
       const e = VeloStrengthAnalytics.e1rm(w, r);
       if (e > entry.bestE1rmKg || (e === entry.bestE1rmKg && w > entry.bestWeightKg)) {
-        entry.bestE1rmKg = e; entry.bestWeightKg = Math.max(entry.bestWeightKg, w); entry.bestReps = r;
+        entry.bestE1rmKg = e; entry.bestWeightKg = Math.max(entry.bestWeightKg, w); entry.bestReps = r; entry.bestSetWeightKg = w;
         entry.bestSetLabel = `${fmtW(w)} kg x ${r}`;
       } else if (w > entry.bestWeightKg) {
         entry.bestWeightKg = w;
@@ -239,12 +245,14 @@ class VeloStrengthAnalytics {
     };
     const finishEntry = (e) => ({
       title: e.title,
+      rawTitle: e.rawTitle,
       muscleGroup: e.muscleGroup,
       sets: e.sets,
       volumeKg: Math.round(e.volumeKg),
       bestWeightKg: e.bestWeightKg,
       bestReps: e.bestReps,
       bestE1rmKg: e.bestE1rmKg,
+      bestSetWeightKg: e.bestSetWeightKg,
       bestSetLabel: e.bestSetLabel,
       avgRpe: e._rpeN ? Math.round((e._rpeSum / e._rpeN) * 10) / 10 : 0
     });
@@ -274,7 +282,7 @@ class VeloStrengthAnalytics {
         }
         if (cur && cur.sets > 0) out.push(finishEntry(cur));
         const cname = VeloStrengthAnalytics.canonicalName(line);
-        cur = makeEntry(cname);
+        cur = makeEntry(cname, line);
       }
       if (cur && cur.sets > 0) out.push(finishEntry(cur));
       return VeloStrengthAnalytics.mergeSessionExercises(out);
@@ -289,7 +297,7 @@ class VeloStrengthAnalytics {
       const body = line.slice(colonIdx + 2).trim();
       if (!rawTitle || !body || /^(?:Set\s*\d+|Warm\s*up|TVL|Duration|Calories|Exercises|Superset|Time|Rest|Note)$/i.test(rawTitle)) continue;
 
-      const entry = makeEntry(VeloStrengthAnalytics.canonicalName(rawTitle));
+      const entry = makeEntry(VeloStrengthAnalytics.canonicalName(rawTitle), rawTitle);
       const chunks = body.split(/\s*,\s*/);
       for (const ch of chunks) {
         let m;

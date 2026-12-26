@@ -1,6 +1,6 @@
 # Apex Velo for Android: phone UX proposal
 
-Status: **implemented** (five tabs, simple ride view by default, phone only, "You" plus 3-step onboarding). Sections 1–4 are the original approved UX proposal; Section 5 records the implemented design.
+Status: **implemented** (five tabs, simple ride view by default, phone only, "You" plus 3-step onboarding). Sections 1–4 are the original approved UX proposal, Section 5 records the implemented design, and **Section 6 is the current structure**: where it differs from the sections above it, Section 6 is right.
 
 The owner's brief: the look is fine, but the app is hard to use on a phone. Too much happens on each screen, finding
 tabs and sections takes too much scrolling, and moving around is hard. Make it simpler and easier to browse without
@@ -495,3 +495,90 @@ live telemetry that zooms, and a graph that can never rewind or fast-forward the
 | Tapped to 3 minutes | ![](ux/after/ride-graph-zoom.png) |
 | Metrics | ![](ux/after/ride-metrics-sheet.png) |
 | Six tiles on | ![](ux/after/ride-more-metrics.png) |
+
+## 6. One app for every sport (current structure)
+
+The owner's brief: the app feels outdated, should fit the rest of the setup better, and should be as intuitive as the
+best apps in the store. The setup is a home server (iPhone health data, Hevy, Strava), a smart trainer and the phone.
+
+### 6.1 Tabs
+
+| Tab | Root route | What it answers |
+|---|---|---|
+| Today | `ride` | How am I, and what do I do now? |
+| Train | `train/plan` | What does my week look like, and what can I pick? |
+| Coach | `train/coach` (its page has `tab: 'coach'`) | Ask, build a workout, build a plan |
+| Activity | `history` | What did I do? Every sport, one list |
+| Progress | `progress` | Is it working? |
+
+- **You** (`you/...`) is behind the avatar on every tab root (`shell.avatar()`), and goes back to Today. Settings are
+  opened rarely; the coach is used daily, so it has the tab.
+- `train/ask` opens `train/coach` and `train/block` opens `train/plan`. Routes and ids are otherwise unchanged.
+
+### 6.2 Every sport reads the same way
+
+`src/native-sport.js` is the one place that decides an activity's sport, icon, colour and figures: NP or average
+watts for a ride, sets and volume for a lift, distance and pace for a run. Today, Train, Activity and the detail page
+use it. An empty figure ("--") is left out, and a lift shows no cycling analysis.
+
+### 6.3 The setup is visible
+
+- Today ends with the home server's last sync; a tap syncs now, and a failed sync says so in amber.
+- You > Connections says what each source brought last ("HRV, resting HR · today", "Last lift yesterday") and marks
+  recovery data older than two days.
+
+### 6.4 Look
+
+A landscape stands behind the top of every page, and the whole app takes its colours from that sky: dawn, day, dusk or
+night by the clock, or one of them always (You > App settings). It is data, not decoration:
+
+| Page | The landscape shows |
+|---|---|
+| Today | front ridge: six weeks of load and the planned week, the rider on today; the sun is readiness, higher when readier |
+| Train | one peak over each day of the week, as high as the day is long, with the athlete of today's sport on today |
+| My Training | one summit a week, lower in the lighter weeks, a flag on the last; the athlete stands on this week |
+| Activity | a tree for every activity of the last 30 days: colour = sport, height = time |
+| Progress | fitness over six months, a flag on its highest day |
+| An activity | the sky at the hour it started; a ride's ridge is its power. A lift shows its bar with the plates that were on it |
+| Ride screen | the zone's colour fills the screen; the power stands in a sun that reaches further with the effort; a rider turns the cranks at the live cadence |
+
+- `src/native-scene-draw.js` draws and knows nothing of the app; `src/native-scene.js` decides what is drawn and sets the
+  colours (`skyTokens`). A page marks its text block with `data-av-hero="<ridge height>"` and, for the sun's place,
+  `data-av-sun`; it calls `ApexNative.scene.refresh()` after its text and `.update()` after its data changed. Without data
+  the ridge is plain hills.
+- A headline that stands low or in the middle of the picture (`headline` in the page's spec) gets part of the shade that
+  small text has: the hills differ per day, so check a change over several days (`scene.seed`), not only today.
+- The picture is drawn once per page, because drawing costs a slow phone several frames. Only the sunrise when the app
+  opens on Today is animated on the canvas. With reduced motion nothing moves.
+- Text on the landscape needs 4.5:1 (3:1 from 24 px) under all four skies; `tests/phone-ux.cjs` measures it on the canvas.
+- `web/apex-scene.css` is loaded after the shared styles, `web/apex-training.css` (My Training) last: Big Shoulders for verdicts, titles and figures, Figtree for reading. Big Shoulders
+  has no figures of one width, so live numbers go through `digits()` in `native-ride-view.js`.
+- The ride screen measures itself and steps down (`data-fit` 0 to 5) until it fits the phone without scrolling.
+- The page reaches under the system bars (`viewport-fit=cover`, set by `scripts/build-web.cjs`): anything fixed to an
+  edge adds `env(safe-area-inset-*)`.
+- Android's own colours (launch screen, icon, widget) are in `res/values/colors.xml`. Never name a token `--accent`:
+  `css/style.css` has one.
+
+### 6.5 My Training on the phone
+
+One plan for lifting, riding and running. Its rules, saved state and `data-tr` actions are the desktop's
+(`js/velo-training.js`, `js/app-training.js`); `src/native-training.js` replaces only the functions that draw, so a change
+to the plan needs no phone code and the desktop looks as before.
+
+- `train/my` is the plan, `train/my/settings` its form (also shown on `train/my` before there is a plan).
+- With a plan running, Today and Train show its sessions in place of a loaded workout: a ride starts from there, a lift or
+  a run opens. The coach's top line and the widget show them too. Without a plan, Train offers
+  My Training first and the coach's cycling plan ("Only cycling?") below it.
+- Every sport has its colour everywhere (`src/native-sport.js`): lifting pink, riding blue, running orange.
+- The coach's lifting card draws its exercises with the same functions.
+- A limit in hours is optional and stands behind "Limit the hours".
+
+### 6.6 Outside the app
+
+- **Widget** `home/TodayWidget.kt`: the page sends `glanceData()` after each change; `TodayGlance.kt` picks the day's
+  part, so a widget drawn tomorrow shows tomorrow's session and asks to open the app for readiness. Of My Training only
+  rides get the Start button. Demo data is never sent.
+- **Links** `apexvelo://open/{today,start,train,coach,activity,progress}` are explicit intents from the widget and the
+  shortcuts. The manifest does not offer them to web pages, and a launch from Recents does not repeat one.
+- **Haptics**: a light tick on tabs, days and switches, a firmer one on start and pause; Android's touch-feedback
+  setting decides.

@@ -1,6 +1,6 @@
 /**
- * Phone navigation shell (docs/ANDROID-UX.md, "Shell contract"): five bottom tabs, one top bar, pages,
- * bottom sheets, Android back and hash routes (#/ride, #/history/<rideId>, ...). Android app only (.apex-native);
+ * Phone navigation shell (docs/ANDROID-UX.md, "Shell contract"): five bottom tabs, the rider's own pages behind
+ * the avatar in the top bar, pages, bottom sheets, Android back and hash routes (#/ride, #/history/<rideId>, ...). Android app only (.apex-native);
  * the desktop page never loads it.
  *
  * Screens are registered as pages. A page either hosts one of the app's existing views (`view: 'history'`:
@@ -9,11 +9,13 @@
  * so U2-U5 take over the interim pages U1 registers below.
  */
 
-export const TAB_IDS = ['ride', 'train', 'history', 'progress', 'you'];
+export const TAB_IDS = ['ride', 'train', 'coach', 'history', 'progress'];
+/** `you` has pages and a root like the others but no place in the bar: the avatar on every tab root opens it. */
 const TAB_DEFAULTS = {
-  ride: { label: 'Ride', icon: 'i-play', root: 'ride' },
-  train: { label: 'Train', icon: 'i-calendar', root: 'train/coach' },
-  history: { label: 'History', icon: 'i-history', root: 'history' },
+  ride: { label: 'Today', icon: 'i-av-today', root: 'ride' },
+  train: { label: 'Train', icon: 'i-calendar', root: 'train/plan' },
+  coach: { label: 'Coach', icon: 'i-chat', root: 'train/coach' },
+  history: { label: 'Activity', icon: 'i-history', root: 'history' },
   progress: { label: 'Progress', icon: 'i-activity', root: 'progress' },
   you: { label: 'You', icon: 'i-user', root: 'you' }
 };
@@ -43,7 +45,7 @@ export class Shell {
   constructor({ doc = document, win = window, getApp = () => win.app, exit = () => {} } = {}) {
     this.doc = doc; this.win = win; this.getApp = getApp; this.exit = exit;
     this.tabs = {};
-    for (const id of TAB_IDS) this.tabs[id] = { id, ...TAB_DEFAULTS[id] };
+    for (const id of Object.keys(TAB_DEFAULTS)) this.tabs[id] = { id, ...TAB_DEFAULTS[id] };
     this.pages = new Map(); // pattern -> page
     this.viewRoutes = {}; // legacy view key -> route, for app.switchTab calls made by the app itself
     this.sheets = [];
@@ -305,6 +307,7 @@ export class Shell {
     if (parent) bar.querySelector('.av-back').addEventListener('click', () => this.back());
     const actions = page.actions ? page.actions(params) : null;
     if (actions) for (const n of [].concat(actions)) if (n) bar.querySelector('.av-actions').appendChild(n);
+    if (TAB_IDS.some((id) => this.tabs[id].root === this.current.route)) bar.querySelector('.av-actions').appendChild(this.avatar());
     this.seg.hidden = !page.seg;
     this.seg.innerHTML = '';
     if (page.seg) {
@@ -321,12 +324,31 @@ export class Shell {
     }
   }
 
+  /** The rider's initial, on every tab root: profile, devices, connections, data and settings. */
+  avatar() {
+    const app = this.getApp();
+    const name = ((app && app.activeProfile && app.activeProfile.name) || '').trim();
+    const b = this.button({ icon: 'i-user', label: 'Your profile, devices and settings', id: 'avProfileBtn', className: 'av-avatar', onClick: () => this.go('you') });
+    if (name) b.textContent = name.charAt(0).toUpperCase();
+    else if (!app) this.whenApp((a) => { const n = ((a && a.activeProfile && a.activeProfile.name) || '').trim(); if (n) b.textContent = n.charAt(0).toUpperCase(); });
+    return b;
+  }
+
+  /** The dock is built once and then only updated, so the light under the open tab can slide to the next one. */
   renderTabbar() {
-    const cur = this.current && this.current.tab;
-    this.tabbar.innerHTML = TAB_IDS.map((id) => {
-      const t = this.tabs[id];
-      return `<button type="button" class="av-tab${id === cur ? ' on' : ''}" data-av-tab="${id}"${id === cur ? ' aria-current="page"' : ''}><span class="av-tab-pill">${icon(t.icon)}</span><span>${esc(t.label)}</span></button>`;
-    }).join('');
+    const cur = this.current && this.current.tab, i = TAB_IDS.indexOf(cur);
+    const key = TAB_IDS.map((id) => this.tabs[id].label + this.tabs[id].icon).join();
+    if (this._tabKey !== key) {
+      this._tabKey = key;
+      this.tabbar.innerHTML = `<span class="av-dock-light" aria-hidden="true"></span>${TAB_IDS.map((id) => `<button type="button" class="av-tab" data-av-tab="${id}"><span class="av-tab-pill">${icon(this.tabs[id].icon)}</span><span>${esc(this.tabs[id].label)}</span></button>`).join('')}`;
+    }
+    this.tabbar.style.setProperty('--at', String(Math.max(0, i)));
+    this.tabbar.classList.toggle('av-none', i < 0);
+    for (const b of this.tabbar.querySelectorAll('.av-tab')) {
+      const on = b.dataset.avTab === cur;
+      b.classList.toggle('on', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
   }
 
   adoptPage(el) {
@@ -389,10 +411,10 @@ export function registerInterimPages(shell) {
   shell.registerPage('train/plan', { title: 'Train', view: 'ai-coach', seg: trainSeg, parent: null });
   shell.registerPage('train/workouts', { title: 'Train', view: 'workouts', seg: trainSeg, parent: null });
   shell.registerPage('train/calendar', { title: 'Train', view: 'calendar', seg: trainSeg, parent: null });
-  shell.registerPage('train/coach', { title: 'Train', view: 'ai-coach', seg: trainSeg, parent: null });
-  shell.registerPage('history', { title: 'History', view: 'history' });
+  shell.registerPage('train/coach', { title: 'Coach', tab: 'coach', view: 'ai-coach', parent: null });
+  shell.registerPage('history', { title: 'Activity', view: 'history' });
   shell.registerPage('history/:rideId', {
-    title: 'History', view: 'history',
+    title: 'Activity', view: 'history',
     mount: (el, { rideId }) => {
       const a = app();
       const ride = a && a.completedWorkouts && a.completedWorkouts.find((r) => r.id === rideId);

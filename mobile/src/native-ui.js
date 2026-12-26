@@ -6,9 +6,33 @@ export function workoutName(title) {
   return name.replace(/(\d+)x(\d+)/g, '$1 × $2');
 }
 
+/** Hours and minutes for poster-sized type: 5 h 25 with small units (HTML). */
+export function bigTime(seconds) {
+  const minutes = Math.max(0, Math.round((Number(seconds) || 0) / 60)), h = Math.floor(minutes / 60);
+  return h ? `${h}<small>h</small>${minutes % 60 ? `${String(minutes % 60).padStart(2, '0')}<small>min</small>` : ''}` : `${minutes}<small>min</small>`;
+}
+
 export function durationText(seconds) {
   const minutes = Math.max(0, Math.round((Number(seconds) || 0) / 60));
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}` : `${minutes} min`;
+}
+
+/**
+ * A workout as a stage profile: a column of light per step, as wide as it is long and as high as it is hard, in its power
+ * zone's colour, with the time underneath. `M` is VeloMetrics.
+ */
+export function stageProfile(intervals = [], M = null) {
+  const steps = intervals.filter((iv) => Number(iv.duration) > 0).slice(0, 120);
+  const total = steps.reduce((a, iv) => a + Number(iv.duration), 0);
+  if (!total) return '';
+  const top = Math.max(120, ...steps.map((iv) => Number(iv.pctFtp) || 0));
+  const bars = steps.map((iv) => {
+    const pct = Number(iv.pctFtp) || 0, z = M ? M.zoneForPct(pct) : null;
+    return `<i style="flex-grow:${(Number(iv.duration) / total * 100).toFixed(2)};height:${Math.max(9, pct / top * 100).toFixed(1)}%;--z:${z ? z.color : 'var(--av-accent)'}"></i>`;
+  }).join('');
+  const min = total / 60, every = [5, 10, 15, 20, 30, 60, 120].find((x) => min / x <= 5) || 240;
+  const marks = Array.from({ length: Math.floor((min - every * .4) / every) + 1 }, (_, k) => k * every).map((m) => `<s style="left:${(m / min * 100).toFixed(2)}%">${m ? m : '0 min'}</s>`).join('');
+  return `<div class="av-stage" aria-hidden="true"><div class="av-stage-bars"><u style="bottom:${(100 / top * 100).toFixed(1)}%"><b>FTP</b></u>${bars}</div><div class="av-stage-time num">${marks}</div></div>`;
 }
 
 export function labelIntervalFields(doc) {
@@ -119,7 +143,7 @@ export function installUiPolish({ shell, win = window }) {
     }
     const focus = doc.querySelector('#selectAiCoachFocus option[value=auto]'); if (focus) focus.textContent = 'Auto · based on your training';
     // Few hidden menus on the phone: short option groups are shown open, without their disclosure row.
-    for (const details of doc.querySelectorAll('#view-ai-coach details.coach-more')) { details.open = true; details.classList.add('av-open'); }
+    for (const details of doc.querySelectorAll('#view-ai-coach details.coach-more:not(.coach-own)')) { details.open = true; details.classList.add('av-open'); }
     const hcIntro = doc.querySelector('#nativeHc > .field-help');
     if (hcIntro) hcIntro.textContent = 'Choose which recovery data and rides Apex Velo can read or save.';
     const groupLabels = { recovery: 'Allow recovery data', rides: 'Allow ride imports', write: 'Allow saving rides' };

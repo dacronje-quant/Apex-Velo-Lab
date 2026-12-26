@@ -17,14 +17,19 @@
 (function (root) {
   const INTENTS = {
     chat: {
-      label: 'Ask about my riding', short: 'Ask', icon: 'i-chat', send: 'Ask', sendShort: 'Ask',
-      placeholder: 'Ask about your rides, fitness, power or recovery...', placeholderShort: 'Ask about your riding...',
+      label: 'Ask about my training', short: 'Ask', icon: 'i-chat', send: 'Ask', sendShort: 'Ask',
+      placeholder: 'Ask about your rides, lifting, fitness or recovery...', placeholderShort: 'Ask about your training...',
       help: 'Questions, analysis and advice from your rides, power, heart rate and recovery.'
     },
     workout: {
-      label: 'Create a workout', short: 'Workout', icon: 'i-bolt', send: 'Create workout', sendShort: 'Create',
+      label: 'Create a ride', short: 'Ride', icon: 'i-bolt', send: 'Create ride', sendShort: 'Create',
       placeholder: 'Describe it, or leave it to the coach: e.g. 45 min sweet spot, legs tired', placeholderShort: 'e.g. 45 min sweet spot',
       help: 'One session for the trainer, built from your form and your own words.'
+    },
+    lift: {
+      label: 'Create a Hevy workout', short: 'Lift', icon: 'i-dumbbell', send: 'Create workout', sendShort: 'Create',
+      placeholder: 'e.g. push day, 45 min, or: tailor today, long ride tomorrow', placeholderShort: 'e.g. push day, 45 min',
+      help: 'Lifting sessions built or changed from your plan, lifts and own words, ready to send to Hevy.'
     },
     plan: {
       label: 'Plan my training', short: 'Plan', icon: 'i-calendar', send: 'Build plan', sendShort: 'Build',
@@ -36,6 +41,7 @@
   /** What a request with no words means, so every rider turn has text for the API. */
   const EMPTY_REQUEST = {
     workout: "Create today's workout from my form and history.",
+    lift: 'Give me my next lifting session.',
     plan: 'Build my training plan.'
   };
   const DURATION_OPTIONS = [30, 45, 60, 75, 90, 120];
@@ -166,6 +172,12 @@
       + (advice && a.trainingAdvice ? ` Coach's advice: ${clip(a.trainingAdvice, 360)}` : '');
   }
 
+  /** A lifting session as text the AI can read back. */
+  function liftText(m) {
+    const f = typeof VeloLiftCoach !== 'undefined' ? VeloLiftCoach : require('./velo-lift-coach.js');
+    return `${f.liftText(m.lift || {})}${m.sent ? ' Sent to Hevy.' : ''}`;
+  }
+
   /** A plan card as text the AI can read back. */
   function planText(m) {
     const p = (m && m.plan) || {};
@@ -187,6 +199,7 @@
       if (m.role === 'user') lines.push(`Rider: ${clip(String(m.content || '').trim() || EMPTY_REQUEST[m.intent] || '', 300)}`);
       else if (m.role === 'assistant') lines.push(`Coach: ${clip(m.content, long ? 2400 : 500)}`);
       else if (m.role === 'workout') lines.push(`Coach built: ${workoutText(m, { advice: long })}`);
+      else if (m.role === 'lift') lines.push(`Coach built: ${liftText(m)}`);
       else if (m.role === 'plan') lines.push(`Coach built: ${planText(m)}`);
     });
     const kept = lines.filter(l => !/^Rider: $/.test(l)).slice(-8);
@@ -213,6 +226,7 @@
       if (m.role === 'user') { role = 'user'; content = String(m.content || '').trim() || EMPTY_REQUEST[m.intent] || ''; }
       else if (m.role === 'assistant') { role = 'assistant'; content = String(m.content || '').trim(); }
       else if (m.role === 'workout') { role = 'assistant'; content = `[Built in this chat] ${workoutText(m)}`; }
+      else if (m.role === 'lift') { role = 'assistant'; content = `[Built in this chat] ${liftText(m)}`; }
       else if (m.role === 'plan') { role = 'assistant'; content = `[Built in this chat] ${planText(m)}`; }
       if (!role || !content) continue;
       const last = out[out.length - 1];

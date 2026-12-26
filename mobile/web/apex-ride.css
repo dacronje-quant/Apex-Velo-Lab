@@ -2,26 +2,69 @@
    --zone-a / --zone-b, which js/app-slipstream.js sets on <body> for the current step. */
 
 /* --- Today --- */
-.av-devices-chip { height: 44px; padding: 0 14px; gap: 8px; font-size: 13px; }
+.av-devices-chip { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); font: 500 14px var(--font-sans); text-align: left; cursor: pointer; }
+.av-devices-chip span:not(.av-dot) { flex: 1; min-width: 0; }
+.av-devices-chip .ic { flex: none; width: 18px; height: 18px; }
 .av-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
 .av-dot[data-on="on"] { background: var(--lime); box-shadow: 0 0 10px var(--lime); }
 .av-dot[data-on="warn"] { background: var(--amber, #ffbe4a); }
 .av-today-notices { display: flex; flex-direction: column; gap: 12px; }
-.av-today-notices:empty { display: none; }
+.av-today-notices:not(:has(> :not([hidden]))) { display: none; }
 .av-today-notices .welcome-card .btn-row { flex-wrap: wrap; }
 .av-today-notices .btn { min-height: 44px; }
-.av-ready-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.av-ready-row > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.av-ready-row b { font-size: 16px; }
-.av-ready-row small { color: var(--text-3); font-size: 12.5px; }
-.av-ready-dot { width: 48px; height: 48px; border-radius: 50%; flex: none; background: conic-gradient(var(--lime) 0 78%, rgba(255, 255, 255, .08) 78% 100%); }
-.av-ready-row[data-level="amber"] .av-ready-dot { background: conic-gradient(#ffbe4a 0 55%, rgba(255, 255, 255, .08) 55% 100%); }
-.av-ready-row[data-level="red"] .av-ready-dot { background: conic-gradient(var(--rose) 0 30%, rgba(255, 255, 255, .08) 30% 100%); }
-.av-ready-row[data-level="baseline"] .av-ready-dot, .av-ready-row[data-level="stale"] .av-ready-dot { background: rgba(255, 255, 255, .08); }
-.av-plan-title { margin: 4px 0 0; font-family: var(--font-display); font-weight: 500; font-size: 20px; overflow-wrap: anywhere; }
+.av-ready-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.av-ready-row > .ic { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.av-ready-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.av-ready-row b { font-size: 18px; font-weight: 700; }
+.av-ready-row small { color: var(--text-2); font-size: 14px; }
+/* The state is an icon and a colour; no gauge, because readiness here is a verdict and not a score. */
+.av-ready-dot { --lvl: var(--text-2); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; flex: none;
+  color: var(--lvl); background: color-mix(in srgb, var(--lvl) 18%, transparent); }
+.av-ready-row[data-level="green"] .av-ready-dot { --lvl: var(--lime); }
+.av-ready-row[data-level="amber"] .av-ready-dot { --lvl: var(--amber); }
+.av-ready-row[data-level="red"] .av-ready-dot { --lvl: var(--rose); }
+.av-ready-figures { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.av-ready-figures dt { font-size: 13px; color: var(--text-2); }
+.av-ready-figures dd { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+.av-ready-figures dd small { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--text-2); }
+.av-ready-figures .av-ready-sub { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+
+/* The week: a column a day, the sport done that day in its own colour. */
+.av-week { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.av-week-head { display: flex; align-items: center; gap: 8px; }
+.av-week-head b { font-size: 16px; font-weight: 650; }
+.av-week-head small { flex: 1; min-width: 0; text-align: right; font-size: 14px; color: var(--text-2); }
+.av-week-head .ic { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.av-week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 12px; }
+.av-week-day { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.av-week-day > small { font-size: 12px; font-weight: 600; color: var(--text-3); }
+.av-week-day > i { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-style: normal; font-size: 14px; color: var(--text-3); background: rgba(255, 255, 255, .05); }
+.av-week-day > i .ic { width: 19px; height: 19px; }
+.av-week-day > i.done { color: var(--sport); background: color-mix(in srgb, var(--sport) 20%, transparent); }
+.av-week-day > i.planned { color: var(--text-1); background: none; box-shadow: inset 0 0 0 1.5px var(--av-accent); }
+.av-week-day.today > small { color: var(--text-1); }
+.av-week-day.today > i:not(.done, .planned) { color: var(--text-1); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.av-week-more { display: flex; gap: 3px; height: 5px; }
+.av-week-more u { width: 5px; height: 5px; border-radius: 50%; background: var(--sport); }
+
+/* An activity's sport, in front of its row (Today, History). */
+.av-sport { position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 13px; color: var(--sport); background: color-mix(in srgb, var(--sport) 16%, transparent); }
+.av-sport .ic { width: 21px; height: 21px; }
+.av-sport .zone-dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border: 2px solid var(--bg-3); box-sizing: border-box; }
+
+/* The home server in one quiet line under everything else. */
+.av-sync-line button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 12px; border: 0; background: none; color: var(--text-2); font: 500 14px var(--font-sans); text-align: left; cursor: pointer; }
+.av-sync-line span { flex: 1; min-width: 0; }
+.av-sync-line .ic { flex: none; width: 19px; height: 19px; }
+.av-sync-line[data-state="ok"] .ic:first-child { color: var(--lime); }
+.av-sync-line[data-state="error"] { color: var(--amber); }
+.av-sync-line[data-state="error"] button { color: var(--amber); }
+.av-sync-line[data-state="busy"] .ic:last-child { animation: av-spin 1s linear infinite; }
+@keyframes av-spin { to { transform: rotate(360deg); } }
+.av-plan-title { margin: 4px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 20px; overflow-wrap: anywhere; }
 .av-profile { display: flex; gap: 2px; height: 46px; align-items: flex-end; margin: 10px 0 12px; }
 .av-profile i { min-width: 2px; border-radius: 3px 3px 0 0; opacity: .9; }
-.av-plan .av-big { margin-top: 10px; }
+.av-plan .av-big { margin-top: 4px; }
 .av-plan-more { margin-top: 10px; }
 .av-plan-more .btn { min-height: 44px; justify-content: center; }
 .av-device-actions { display: flex; flex-direction: column; gap: 10px; }
@@ -70,9 +113,9 @@ body.av-shell[data-av-route="ride/live"] main { padding: 0; }
   color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .av-graph-view:active { border-color: var(--cyan); }
 .av-graph-view canvas { display: block; width: 100%; height: 164px; pointer-events: none; }
-.av-zoom-lbl { position: absolute; top: 5px; right: 8px; padding: 1px 7px; border-radius: 8px; font-size: 11px; font-weight: 600; color: var(--text-1); background: rgba(8, 12, 24, .55); }
+.av-zoom-lbl { position: absolute; top: 5px; right: 8px; padding: 1px 7px; border-radius: 8px; font-size: 11px; font-weight: 600; color: var(--text-1); background: rgba(12, 14, 16, .6); }
 .av-ride-ctrl .btn.av-armed { border-color: var(--amber, #ffbe4a); color: var(--amber, #ffbe4a); }
-.av-legend { position: absolute; top: 5px; left: 8px; display: flex; gap: 10px; padding: 1px 7px; border-radius: 8px; font-size: 11px; color: var(--text-2); background: rgba(8, 12, 24, .55); }
+.av-legend { position: absolute; top: 5px; left: 8px; display: flex; gap: 10px; padding: 1px 7px; border-radius: 8px; font-size: 11px; color: var(--text-2); background: rgba(12, 14, 16, .6); }
 .av-legend [hidden] { display: none; }
 .av-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 .av-legend .lg-power { background: #fff; } .av-legend .lg-hr { background: #ff6b8a; } .av-legend .lg-cad { background: #7cc8ff; }
@@ -165,7 +208,7 @@ body.av-shell[data-av-route="ride/live"] main { padding: 0; }
 
 /* Banners: a device lost (amber, with "Use trainer power instead") or no power source (info). */
 .av-ride-banner .btn { margin-top: 8px; }
-.av-ride-banner[data-kind="info"] { border-color: var(--line-glow, rgba(124, 200, 255, .35)); background: rgba(124, 200, 255, .08); padding: 0; }
+.av-ride-banner[data-kind="info"] { border-color: var(--line-glow); background: rgba(124, 200, 255, .08); padding: 0; }
 .av-banner-btn { width: 100%; min-height: 48px; padding: 12px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 
 /* Step change: a short flash of the new zone's colour around the screen (the app plays its audio cue). */
@@ -184,7 +227,7 @@ body.av-shell[data-av-route="ride/live"] main { padding: 0; }
 body.av-shell[data-av-route^="ride/summary"] main { padding: 0; }
 .av-summary-top { min-height: 56px; display: flex; align-items: center; }
 .av-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.av-kpi { display: flex; flex-direction: column; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--line); background: rgba(255, 255, 255, .05); }
+.av-kpi { display: flex; flex-direction: column; padding: 12px 14px; border-radius: 16px; background: var(--bg-3); }
 .av-kpi span { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
 .av-kpi b { font: 500 22px var(--font-display); }
 .av-summary-graph { padding: 10px !important; }

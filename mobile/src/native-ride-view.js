@@ -13,6 +13,8 @@
  * app's own buttons.
  */
 
+import { drawRider } from './native-scene-draw.js';
+
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
 const mmss = (s) => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s % 60).padStart(2, '0')}`; };
@@ -193,9 +195,12 @@ export class RideView {
       <div class="av-ride-banner" id="avRideBanner" hidden role="status"></div>
       <div class="av-ride-grid" id="avRideGrid">
         <div class="av-ride-hero">
-          <small class="av-ride-target"><span id="avRideTarget"></span><span class="av-ride-erg" id="avRideErg" hidden></span></small>
-          <b class="av-ride-power num" id="avRidePower" role="button" tabindex="0">--</b>
-          <small class="av-ride-unit"><button type="button" class="av-power-view" id="avPowerView" aria-label="Power averaging. Tap to change.">3 s avg</button> <span id="avRideUnit">W</span> <span class="av-ride-dev" id="avRideDev"></span></small>
+          <div class="av-power-sun">
+            <button type="button" class="av-power-view" id="avPowerView" aria-label="Power averaging. Tap to change.">3 s avg</button>
+            <b class="av-ride-power num" id="avRidePower" role="button" tabindex="0">--</b>
+            <small class="av-ride-unit" id="avRideUnit">W</small>
+          </div>
+          <small class="av-ride-target"><span id="avRideTarget"></span><span class="av-ride-erg" id="avRideErg" hidden></span> <span class="av-ride-dev" id="avRideDev"></span></small>
           <div class="av-devbar" id="avDevBar" aria-hidden="true"><i class="av-devbar-ok"></i><i class="av-devbar-mark" id="avDevMark"></i></div>
           <div class="av-hrz" id="avHrZones" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
           <span class="av-ride-countdown num" id="avRideCountdown">0:00</span>
@@ -204,6 +209,7 @@ export class RideView {
         <div class="av-ride-graph" data-av-item="panel:graph">
           <button type="button" class="av-graph-view" id="avGraphZoom">
             <canvas id="avRideGraph" aria-hidden="true"></canvas>
+            <canvas class="av-graph-rider" id="avRideFigure" width="150" height="130" aria-hidden="true"></canvas>
             <span class="av-legend" aria-hidden="true"><span data-legend="power"><i class="lg-power"></i>Power</span><span data-legend="hr"><i class="lg-hr"></i>HR</span><span data-legend="cadence"><i class="lg-cad"></i>Cadence</span></span>
             <span class="av-zoom-lbl" id="avGraphZoomLabel" aria-hidden="true"></span>
           </button>
@@ -296,8 +302,44 @@ export class RideView {
     this.update();
   }
 
-  start() { this.stop(); this.update(); this.timer = this.win.setInterval(() => this.update(), 250); }
-  stop() { if (this.timer) this.win.clearInterval(this.timer); this.timer = null; }
+  /**
+   * Everything on one screen, whatever the phone, its system bars, the text size and the metrics chosen: the sun, the
+   * clock and the graph step down until the page fits (apex-scene.css, data-fit). With more than fits it scrolls.
+   */
+  fit() {
+    const el = this.simple, { innerWidth: w, innerHeight: h } = this.win;
+    const key = [w, h, el.dataset.density, el.dataset.quick, el.className, el.querySelectorAll('[hidden]').length, this.$('avRideBanner')?.textContent.length].join('|');
+    if (key === this._fit || !el.offsetHeight) return;
+    this._fit = key;
+    for (const step of ['0', '1', '2', '3', '4', '5']) {
+      el.dataset.fit = step;
+      if (el.offsetHeight <= h + 1) return;
+    }
+    el.dataset.fit = '3';
+  }
+
+  start() { this.stop(); this._fit = ''; this.update(); this.timer = this.win.setInterval(() => this.update(), 250); this.pedal(); }
+  stop() { if (this.timer) this.win.clearInterval(this.timer); this.timer = null; this.win.cancelAnimationFrame(this._pedal); }
+
+  /** The small rider on the live graph turns the cranks at the rider's own cadence (about 24 pictures a second). */
+  pedal() {
+    const { win } = this, still = win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let last = 0, phase = 1, drawn = '';
+    const tick = (now) => {
+      this._pedal = win.requestAnimationFrame(tick);
+      if (now - last < 41) return;
+      const app = this.app, cv = this.$('avRideFigure'), rpm = app && app.isPlaying && !still ? Number(this.text('valCadence')) || 0 : 0;
+      phase += Math.min(200, rpm) / 60 * 6.283 * Math.min(.2, (now - last) / 1000);
+      last = now;
+      const zone = win.getComputedStyle(this.simple).getPropertyValue('--zone-b').trim(), key = `${phase.toFixed(2)}|${zone}`;
+      if (!cv || cv.hidden || key === drawn) return;
+      drawn = key;
+      const c = cv.getContext('2d');
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.setTransform(3, 0, 0, 3, 0, 0);
+      drawRider(c, { x: 25, y: 41, phase, dark: '#ffffff', kit: zone || '#8ff0ff' });
+    };
+    this._pedal = win.requestAnimationFrame(tick);
+  }
 
   /** Reads the app's outputs into the screen. */
   update() {
@@ -361,6 +403,9 @@ export class RideView {
       this.setText('avRidePower', started || running ? String(power) : '--');
       this.setText('avRideUnit', `W${z && !free ? ' · ' + z.name : ''}`);
     }
+    // The harder the effort, the further the sun reaches: 0 at rest, 1 at 130 % of FTP.
+    const effort = hrOnly ? .5 : started || running ? Math.max(0, Math.min(1, power / (((app.activeProfile && app.activeProfile.ftp) || 200) * 1.3))) : .2;
+    this.simple.style.setProperty('--effort', effort.toFixed(2));
     const view = POWER_VIEWS.find(([sec]) => sec === app.smoothingWindow) || POWER_VIEWS[1];
     const pv = this.$('avPowerView');
     pv.hidden = hrOnly;
@@ -395,6 +440,7 @@ export class RideView {
     for (const n of this.doc.querySelectorAll('#avMetricsSheet [data-tile]')) this.setText2(n.querySelector('.av-mchip-val'), this.tileValue(n.dataset.tile).text);
     this.drawGraph(app, { ivs, i, remaining, elapsed, free, ftp: F });
     this.updateBanner(app);
+    this.fit();
   }
 
   /** Redraws the live graph when the ride, its size, the zoom or the lines changed (about once a second). */
@@ -406,13 +452,15 @@ export class RideView {
     const key = [samples.length, g.clientWidth, g.clientHeight, l.zoom, i, remaining, elapsed, bias, ftp, l.lines.power, l.lines.target, l.lines.hr, l.lines.cadence].join('|');
     if (key === this._graphKey) return;
     this._graphKey = key;
-    drawRideGraph(g, {
+    const at = drawRideGraph(g, {
       samples, now: elapsed, ftp, lines: l.lines,
       future: free ? [] : futureSegments({ intervals: ivs, index: i, remaining, now: elapsed, ftp, bias }),
       zoomSecs: (ZOOMS.find((z) => z.id === l.zoom) || ZOOMS[0]).secs,
       maxHr: (app.activeProfile && app.activeProfile.maxHr) || 190,
       zoneFor: this.win.VeloMetrics && ((p) => this.win.VeloMetrics.zoneForPct(p))
     });
+    const rider = this.$('avRideFigure');
+    if (rider && at) rider.style.transform = `translate(${(Math.max(20, Math.min(g.clientWidth - 22, at.x)) - 25).toFixed(1)}px, ${(at.y - 41).toFixed(1)}px)`;
   }
 
   /** True when no power source sends watts (no fresh pedal or trainer reading, simulator off) but heart rate does. */
@@ -451,14 +499,17 @@ export class RideView {
 
   fillTile(n) {
     const v = this.tileValue(n.dataset.tile);
-    const html = `${esc(v.value)}${v.unit ? ` <small>${v.unit}</small>` : ''}`;
+    const html = `${digits(v.value)}${v.unit ? ` <small>${v.unit}</small>` : ''}`;
     const val = n.querySelector('.av-tile-val');
     if (val.dataset.html !== html) { val.dataset.html = html; val.innerHTML = html; }
     this.setText2(n.querySelector('.av-tile-sub'), v.sub);
   }
 
   setText(id, v) { this.setText2(this.$(id), v); }
-  setText2(n, v) { if (n && n.textContent !== v) n.textContent = v; }
+  setText2(n, v) {
+    if (!n || n.textContent === v) return;
+    if (n.classList.contains('num')) n.innerHTML = digits(v); else n.textContent = v;
+  }
 
   /** A device dropping out shows as a banner (mock-up g), with the app's own retry text. */
   updateBanner(app) {
@@ -497,7 +548,7 @@ export class RideView {
     if (!(app.totalElapsedSeconds > 0)) { this.shell.go('ride'); return; }
     const box = this.doc.createElement('div');
     box.className = 'av-confirm';
-    box.innerHTML = `<p>End this ride and save it to History?</p>
+    box.innerHTML = `<p>End this ride and save it?</p>
       <button type="button" class="btn btn-stop av-big" id="avEndConfirm">End and save ride</button>
       <button type="button" class="btn av-big" id="avEndCancel">Keep riding</button>`;
     box.querySelector('#avEndConfirm').addEventListener('click', () => { this.shell.closeSheet(); app.finishWorkout(); });
@@ -688,9 +739,11 @@ export function drawRideGraph(canvas, { samples = [], future = [], now = null, f
   }
   for (const s of segs) {
     const z = zoneFor && ftp ? zoneFor(s.watts / ftp * 100) : null;
-    const x0 = X(Math.max(a, s.t0)), x1 = X(Math.min(b, s.t1));
-    g.globalAlpha = s.t0 >= at ? 0.2 : 0.3; g.fillStyle = (z && z.color) || '#7cc8ff';
-    g.fillRect(x0, Y(s.watts), Math.max(1, x1 - x0 - 0.5), h - Y(s.watts));
+    const x0 = X(Math.max(a, s.t0)), x1 = X(Math.min(b, s.t1)), y = Y(s.watts), color = (z && z.color) || '#7cc8ff', wide = Math.max(1, x1 - x0 - 1);
+    const light = g.createLinearGradient(0, y, 0, h);
+    light.addColorStop(0, color); light.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalAlpha = s.t0 >= at ? 0.62 : 0.5; g.fillStyle = light; g.fillRect(x0, y, wide, h - y);
+    g.globalAlpha = 1; g.fillStyle = color; g.fillRect(x0, y, wide, 2.5);
   }
   g.globalAlpha = 1;
   if (ftp && ftp < top) { g.setLineDash([3, 4]); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, Y(ftp)); g.lineTo(w, Y(ftp)); g.stroke(); g.setLineDash([]); }
@@ -711,8 +764,13 @@ export function drawRideGraph(canvas, { samples = [], future = [], now = null, f
   };
   if (lines.hr !== false) line('hr', Math.max(maxHr, 100), '#ff6b8a');
   if (lines.cadence !== false) line('cad', 160, '#7cc8ff');
-  if (at > 0 && at >= a && at <= b) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(at), 0); g.lineTo(X(at), h); g.stroke(); }
+  const here = segs.find((s) => s.t0 <= at && s.t1 > at) || segs[0], ground = here ? Y(here.watts) : Y(pts.length ? pts[pts.length - 1].power : 0);
+  if (at > 0 && at >= a && at <= b) { g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(at), ground); g.lineTo(X(at), h); g.stroke(); }
+  return { x: X(Math.max(a, Math.min(b, at))), y: Math.min(ground, h - 2) }; // where the rider is now
 }
+
+/** Figures in boxes of one width (the display font has narrow ones), so a live number does not shake. */
+const digits = (v) => String(v).replace(/[&<>"]|\d/g, (ch) => (/\d/.test(ch) ? `<i>${ch}</i>` : esc(ch)));
 
 /** The end-of-ride summary (mock-up h): the ride is already saved; name it, send it, review it or discard it. */
 RideView.prototype.mountSummary = function (rideId) {
@@ -727,9 +785,8 @@ RideView.prototype.mountSummary = function (rideId) {
   const kpi = (l, v) => `<div class="av-kpi"><span>${esc(l)}</span><b class="num">${esc(v == null || v === '' ? '--' : v)}</b></div>`;
   // Same rule as the app's own review dialog: a natural end, or a ride saved by the cockpit moments ago.
   const autosaved = natural || (ride.source === 'APEX VELO Cockpit' && ride.completedAt && Date.now() - ride.completedAt < 25000);
-  el.innerHTML = `<header class="av-summary-top"><h1 class="av-title">Nice ride!</h1></header>
+  el.innerHTML = `<header class="av-hero-text" data-av-hero="72"><span class="eyebrow" id="avSummaryEyebrow">${natural ? 'Workout completed &amp; autosaved' : 'Ride saved'}</span><b class="av-title" role="heading" aria-level="1">Nice ride!</b></header>
     <div class="av-page-body">
-      <span class="eyebrow eyebrow-lime" id="avSummaryEyebrow">${natural ? 'Workout completed &amp; autosaved' : 'Ride saved to History'}</span>
       <p class="av-note">${esc(ride.title || 'Ride')} · ${esc(when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }))} ${esc(when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}${done != null ? ` · completed ${done} %` : ''}</p>
       <div class="av-kpis">${kpi('Time', app.fmtTime(ride.duration || 0))}${kpi('NP', ride.np ? `${ride.np} W` : '')}${kpi('TSS', ride.tss != null ? Math.round(ride.tss) : '')}${kpi('Avg HR', ride.avgHr || '')}${kpi('kJ', ride.kj != null ? Math.round(ride.kj) : '')}${kpi('IF', ride.if || '')}</div>
       <div class="av-summary-insight" id="avSummaryInsight"></div>
@@ -820,8 +877,10 @@ RideView.prototype.mountSummary = function (rideId) {
     await app.deleteCompletedRide(ride.id); // asks first
     if (app.completedWorkouts.length < before) this.shell.go('ride');
   });
-  this.win.requestAnimationFrame(() => drawRideGraph(el.querySelector('#avSummaryGraph'), {
-    samples: Array.isArray(ride.samples) ? ride.samples : [], ftp: (app.activeProfile && app.activeProfile.ftp) || 0,
+  const samples = Array.isArray(ride.samples) ? ride.samples : [];
+  el.querySelector('.av-summary-graph').hidden = samples.length < 2; // e.g. a ride imported as totals only
+  if (samples.length >= 2) this.win.requestAnimationFrame(() => drawRideGraph(el.querySelector('#avSummaryGraph'), {
+    samples, ftp: (app.activeProfile && app.activeProfile.ftp) || 0,
     maxHr: (app.activeProfile && app.activeProfile.maxHr) || 190, lines: this.layout().lines,
     zoneFor: this.win.VeloMetrics && ((p) => this.win.VeloMetrics.zoneForPct(p))
   }));

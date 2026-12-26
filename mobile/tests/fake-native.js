@@ -240,6 +240,12 @@
   // The native ride recorder runs in the test runner (tests/fake-ride-native.cjs through window.__rideNative),
   // so it keeps recording while the test freezes the page. Without __rideNative the app has no ride plugin.
   const rideListeners = {};
+  // Home-screen widget and haptics (ApexHomePlugin.kt): what the page sent.
+  log.home = { glances: [], haptics: [] };
+  const homePlugin = {
+    glance: async ({ data }) => { log.home.glances.push(JSON.parse(JSON.stringify(data))); },
+    haptic: async ({ kind }) => { log.home.haptics.push(kind); }
+  };
   const ridePlugin = {};
   for (const op of ['start', 'sample', 'setPaused', 'handBack', 'stop', 'recovery', 'discardRecovery', 'batteryStatus', 'openBatterySettings', 'askNotifications', 'visibility']) {
     ridePlugin[op] = (args = {}) => window.__rideNative(op, args);
@@ -249,7 +255,7 @@
 
   window.__fireNative = (name, data) => Promise.all((listeners[name] || []).map((cb) => cb(data)));
   window.__APEX_NATIVE_FAKE__ = {
-    ble, http, plugins, importPlugin,
+    ble, http, plugins, importPlugin, homePlugin,
     get sqlite() { return window.__noSqlite || !window.__sqlite ? undefined : sqlite; },
     backupFiles,
     get ridePlugin() { return window.__rideNative ? ridePlugin : null; },

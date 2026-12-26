@@ -52,7 +52,12 @@ export class NativeSync {
     Object.assign(this, { http, prefs, store, wellness, getApp, reloadStorage, now });
     this._busy = null;
     this._rerun = false;
+    this._listeners = new Set();
   }
+
+  /** fn() when a sync starts and after it has ended (the screens show its state); returns an unsubscribe function. */
+  onChange(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); }
+  _changed() { for (const fn of this._listeners) { try { fn(); } catch (e) { console.error(e); } } }
 
   async _deviceId() {
     let id = await this.prefs.get(PREF_DEVICE_ID);
@@ -160,7 +165,8 @@ export class NativeSync {
       this._rerun = true;
       return this._busy;
     }
-    this._busy = this._runSync({ reason, announce }).finally(() => { this._busy = null; });
+    this._busy = this._runSync({ reason, announce }).finally(() => { this._busy = null; this._changed(); });
+    this._changed();
     const res = await this._busy;
     if (this._rerun) {
       this._rerun = false;
