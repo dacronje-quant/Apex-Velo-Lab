@@ -65,6 +65,7 @@ test('rides in short become steps that add up to their minutes', () => {
     assert.ok(Y.intervals(spec).every((i) => i.duration > 0 && i.pctFtp >= 40 && i.pctFtp <= 130), spec);
   }
   for (const spec of ['', 'ss 0 10', 'ss 3', 'vo 30 30', 'ez 5', 'ez 60 t90', 'xx 3 3']) assert.equal(Y.ride(spec), null, spec);
+  assert.deepEqual([60, 90, 120, 483].map(Y.hm), ['60 min', '1 h 30', '2 h', '8 h 03']);
   const hard = Y.intervals('ss 3 10').filter((i) => i.pctFtp >= 88);
   assert.equal(hard.length, 3);
   assert.ok(hard.every((i) => i.duration === 600));

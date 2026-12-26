@@ -34,7 +34,7 @@ class VeloYearPlan {
   static n1(x) { return String(Math.round(x * 10) / 10); }
   static r5(x) { return Math.round(x / 5) * 5; }
   static plate(kg) { return Math.round(kg / 2.5) * 2.5; }
-  static hm(min) { return min < 90 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60}` : ''}`; }
+  static hm(min) { return min < 90 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`; }
 
   // ----------------------------------------------------------------- rides ---
   /**
