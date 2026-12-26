@@ -50,6 +50,8 @@
         if (this.hasUnsavedRide()) return this.scheduleLiveServerSync(5000);
         // Nor while rides are being imported or sent to Strava: those still have to write their result.
         if (this._bulk || this.stravaPolls?.size || this.completedWorkouts.some((r) => this.stravaStateOf(r).state === 'sending')) return this.scheduleLiveServerSync(5000);
+        // Nor while a Strava sync compares or changes the rides, or waits for a decision.
+        if (this._syncBusy || this._stravaAutoRunning || (this._stravaSyncPreview && document.getElementById('stravaSyncModal')?.classList.contains('open'))) return this.scheduleLiveServerSync(5000);
         if (this._liveSyncBusy || VeloStorage.pending.length) return this.scheduleLiveServerSync();
         this.applyLiveServerSync().catch(() => this.scheduleLiveServerSync(5000));
       }, delay);

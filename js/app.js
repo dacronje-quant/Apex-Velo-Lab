@@ -256,6 +256,7 @@ class VeloApp {
     m.classList.remove('open');
     if (id === 'hardwareModal' && this.closeDevicesFocus) this.closeDevicesFocus();
     if (id === 'rideSummaryModal') this.destroyScrubChart();
+    if (id === 'stravaSyncModal' && this.releaseSyncDetail && !this._syncBusy) this.releaseSyncDetail();
     if (this._modalStack) {
       const idx = this._modalStack.findIndex(x => x.id === id);
       const entry = idx >= 0 ? this._modalStack.splice(idx, 1)[0] : null;
@@ -2853,7 +2854,8 @@ class VeloApp {
    */
   persistHistoryLocal() {
     try {
-      const cache = window.VeloStorage?.enabled ? this.completedWorkouts.map(({ samples, ...rest }) => rest) : this.completedWorkouts;
+      const cache = window.VeloStorage?.onDemand ? this.completedWorkouts.map(({ samples, sampleSummary, ...rest }) => rest)
+        : window.VeloStorage?.enabled ? this.completedWorkouts.map(({ samples, ...rest }) => rest) : this.completedWorkouts;
       localStorage.setItem('apex_velo_history', JSON.stringify(cache));
       return true;
     } catch (e) {
@@ -2935,6 +2937,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   window.app = app = new VeloApp();
   if (window.VeloStorage) VeloStorage.render();
   if (window.VeloStorage) VeloStorage.initRecovery(app).catch(() => {});
+  if (app.finishRideSummaries) app.finishRideSummaries();
   if (window.__APEX_ARCHIVE_ERROR__) app.showToast(window.__APEX_ARCHIVE_ERROR__, 'warning');
 });
 

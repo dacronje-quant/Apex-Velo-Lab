@@ -23,6 +23,7 @@ jobs:
       - run: npm install --ignore-scripts
       - run: npx playwright install --with-deps chromium
       - run: node tests/sqlite-browser.cjs
+      - run: node tests/ride-detail-browser.cjs
       - run: node tests/phone-pairing-browser.cjs
       - run: node tests/ride-safety-browser.cjs
       - run: node tests/training-browser.cjs

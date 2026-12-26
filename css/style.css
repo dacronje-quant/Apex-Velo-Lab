@@ -868,6 +868,12 @@ textarea.input-field { height: auto; min-height: 76px; padding: 9px 12px; line-h
 .trim-bar-fill.neg { background: var(--amber); }
 .trim-bar-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-3); margin-top: 4px; }
 
+/* ----------------------------------------- first start with a long history */
+.storage-preparing { position: fixed; inset: 0; z-index: 950; display: grid; place-items: center; padding: 16px; background: rgba(7, 10, 18, 0.86); }
+.storage-preparing-card { width: min(420px, 100%); padding: 22px; border-radius: var(--radius-md); background: rgb(15, 23, 42); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); color: var(--text-1); }
+.storage-preparing-card p { margin: 8px 0 0; font-size: 13px; }
+.storage-preparing-card progress { width: 100%; margin-top: 14px; accent-color: var(--cyan); }
+
 /* ------------------------------------------------------------------- toasts */
 .toast-container { position: fixed; right: 16px; bottom: 16px; z-index: 900; display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: min(420px, calc(100vw - 32px)); }
 .toast-msg { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border-radius: var(--radius-md); background: rgba(15, 23, 42, 0.96); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); font-size: 13px; color: var(--text-1); opacity: 0; transform: translateY(8px); transition: opacity .22s var(--ease), transform .22s var(--ease); backdrop-filter: blur(10px); }

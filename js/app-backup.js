@@ -1,8 +1,9 @@
 /**
  * APEX VELO // LAB - Automatic history backup (mixin on VeloApp).
  *
- * The ride history lives in this browser (IndexedDB + localStorage), so clearing browser data
- * would lose it. After every change (ride saved, import, sync, delete) and at least once a day,
+ * With the PC database (js/velo-storage.js) the server makes the backups itself, and this file only shows and
+ * restores them. Without it the ride history lives in this browser (IndexedDB + localStorage), so clearing
+ * browser data would lose it: after every change (ride saved, import, sync, delete) and at least once a day,
  * the app sends the same backup as "Backup JSON" - profiles, workout library and every ride with
  * its per-second samples - gzipped to the local server, which keeps the newest 14 in data\backups.
  * Restore: drop a backup (.json or .json.gz) on the Import zone in History.
@@ -98,7 +99,7 @@
         const info = this._localBackupInfo;
         const latest = info?.files.find(f => !f.corrupt && !f.name.startsWith('legacy:'));
         el.textContent = this._backupError ? `Backup needs attention: ${this._backupError}` : latest
-          ? `Last backup ${new Date(latest.at).toLocaleString()} · ${latest.rides} rides · ${info.files.filter(f => !f.corrupt).length} copies`
+          ? `Last backup ${new Date(latest.at).toLocaleString()} · ${latest.checking ? '' : `${latest.rides} rides · `}${info.files.filter(f => !f.corrupt).length} copies`
           : 'Automatic backups start after your first save. You can also back up now.';
         el.title = info?.dir || ''; el.classList.toggle('backup-warn', !!this._backupError); return;
       }
@@ -165,7 +166,7 @@
       el.textContent = 'Checking backups...';
       try {
         const info = await VeloStorage.request('/backups');
-        el.innerHTML = info.files.length ? info.files.map(f => `<div class="settings-kv"><span>${f.corrupt ? 'Unreadable backup' : esc(new Date(f.at).toLocaleString()) + ' · ' + f.rides + ' rides · ' + esc(f.reason)}${f.name.startsWith('legacy:') ? ' · old app folder' : ''}</span><button type="button" class="btn btn-xs" data-restore-backup="${esc(f.name)}" ${f.corrupt ? 'disabled' : ''}>Preview &amp; restore</button></div>`).join('') : 'No backups yet. Press Back up now.';
+        el.innerHTML = info.files.length ? info.files.map(f => `<div class="settings-kv"><span>${f.corrupt ? 'Unreadable backup' : esc(new Date(f.at).toLocaleString()) + ' · ' + (f.checking ? 'being checked' : f.rides + ' rides · ' + esc(f.reason))}${f.name.startsWith('legacy:') ? ' · old app folder' : ''}</span><button type="button" class="btn btn-xs" data-restore-backup="${esc(f.name)}" ${f.corrupt ? 'disabled' : ''}>Preview &amp; restore</button></div>`).join('') : 'No backups yet. Press Back up now.';
       } catch(e) { el.textContent = /Failed to fetch|NetworkError/i.test(e.message) ? 'Could not reach the local server — check that Apex Velo Lab is running and try again.' : e.message; }
     },
 

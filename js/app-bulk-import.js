@@ -181,7 +181,10 @@
       st.touched.clear();
       if (kept.length || touched) {
         const ok = await this.saveHistory();
-        if (ok !== false) kept.forEach(r => { delete r.samples; });
+        if (ok !== false) kept.forEach(r => {
+          if (window.VeloStorage?.onDemand && VeloDB.hasSamples(r)) r.sampleSummary = { v: 0, n: r.samples.length };
+          delete r.samples;
+        });
         st.committed.push(...kept);
         this.renderHistoryTable();
       }
@@ -227,8 +230,10 @@
     /**
      * Power curve, FTP history and the other analytics read samples from memory (as after an app start, which
      * loads them from the ride store), so the committed rides get theirs back once, for the single refresh.
+     * With the PC database the analytics read each ride's summary instead.
      */
     async restoreBulkSamples(rides) {
+      if (window.VeloStorage?.onDemand) return this.attachRideSummaries(rides).catch(() => this.finishRideSummaries());
       const want = rides.filter(r => !VeloDB.hasSamples(r));
       if (!want.length || !VeloDB.getRides) return;
       const stored = await VeloDB.getRides(want.map(r => r.id));

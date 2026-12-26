@@ -124,7 +124,7 @@
     /** Only rides recorded here can be uploaded; a Strava import (even with power streams) never goes back. */
     canSendToStrava(ride) {
       if (!ride || ride.source === 'Strava') return false;
-      return Array.isArray(ride.samples) && ride.samples.length >= 60;
+      return this.storedSampleCount(ride) >= 60;
     },
 
     renderStravaPanel(ride) {
@@ -297,6 +297,10 @@
       ride.strava = { state: 'sending', startedAt: Date.now() };
       this.renderStravaPanel(ride);
       let res, json;
+      // Never a file without the recorded data: when it cannot be loaded, nothing is sent.
+      if (this.needsRideDetail(ride) && !await this.ensureRideDetail(ride, { quiet: true })) {
+        return this.finishStrava(ride, { state: 'failed', error: 'The second-by-second data of this ride could not be loaded, so nothing was sent. Try again.' });
+      }
       try {
         const fit = VeloExport.buildFit(ride, ride.samples);
         res = await fetch('api/strava/upload', {
@@ -363,7 +367,8 @@
     prepareStravaImage(ride, deliver) {
       const blobPromise = this.stravaImages.has(ride.id)
         ? Promise.resolve(this.stravaImages.get(ride.id))
-        : new Promise((resolve) => this.renderWorkoutCard(ride).toBlob((b) => resolve(b), 'image/png'));
+        : (this.needsRideDetail(ride) ? this.ensureRideDetail(ride, { quiet: true }) : Promise.resolve(true))
+          .then((ok) => ok ? new Promise((resolve) => this.renderWorkoutCard(ride).toBlob((b) => resolve(b), 'image/png')) : null);
       blobPromise.then((b) => { if (b) this.stravaImages.set(ride.id, b); });
       if (deliver) {
         // ClipboardItem accepts a promise, so the copy still counts as part of the click.
@@ -391,6 +396,7 @@
       if (!ride) return;
       const b = await this.prepareStravaImage(ride, false);
       if (b) this.downloadBlob(`${VeloExport.fileStem(ride)}_workout.png`, b);
+      else this.showToast('Could not draw the workout image. Try again.', 'warning');
     },
 
     downloadBlob(filename, blob) {

@@ -91,7 +91,7 @@ HEADWIND uses a proprietary adapter based on [WearWind's implementation](https:/
 Confirmed rides, profiles, preferences, health records and Strava restore points live in SQLite on your PC. Clearing browser site data leaves confirmed data intact; a new PC browser loads it from SQLite.
 
 - The default Windows database is `%LOCALAPPDATA%\ApexVeloLab\apex.sqlite`; macOS/Linux use `~/.local/share/ApexVeloLab/apex.sqlite` (honouring `XDG_DATA_HOME`). Set `APEX_DATA_DIR` to choose another folder. Existing browser data migrates with a verified snapshot and a retained browser recovery copy.
-- About 15 seconds after changes, and daily while the server runs, it writes a compressed snapshot containing all settings and every ride **with its per-second samples**. It verifies the checksum before publishing the file.
+- About 15 seconds after changes, and daily while the server runs, it writes a compressed snapshot containing all settings and every ride **with its per-second samples**. It reads the file back and compares it before publishing it, and removes older copies only after that. This runs on a separate thread, one ride at a time, so the length of your history does not hold up the app.
 - Snapshots live in `backups/` beside the database. Retention keeps recent, daily, weekly, monthly, migration and before-restore copies. **Settings > Backups** shows save and backup status; **Back up now** makes a snapshot immediately.
 - **Restore:** preview a listed snapshot or open a `.json.gz` / `.json` file in **Settings > Backups**. Confirming restore first creates a safety snapshot, then replaces the included state. Existing `data/backups/` files remain available. History's import zone remains available for merging ride exports.
 - Storage and backup management are **PC-only**; database and backup files are never served as static files. Browser recovery copies retain unconfirmed saves and approximately five-second checkpoints for interrupted rides.
@@ -388,6 +388,9 @@ start_server.ps1      Windows entry point: resolves runtime and starts the share
 server.js             Shared Node 24+ server: static files, storage, coach, Strava, health and phone APIs
 scripts/resolve-runtime.ps1  Checks Node/SQLite or downloads a verified portable runtime
 scripts/sqlite-store.cjs     Transactional SQLite storage and verified snapshot backups
+scripts/store-rules.cjs      What rides, settings and restore points must look like to be stored
+scripts/ride-summaries.cjs   Per-ride summaries for the analytics, kept beside the rides
+scripts/snapshot-file.cjs    Writes and checks snapshot files a ride at a time; snapshot-worker.cjs runs it on a thread
 .env.example          Template for .env (API keys, coach provider/model/effort, port)
 css/style.css         Design system (obsidian/slate tokens, glass surfaces, responsive breakpoints)
 css/fonts.css         Local Inter / JetBrains Mono fonts (no internet needed)
@@ -442,6 +445,7 @@ js/
   velo-strava-sync.js Sync from Strava: range, 3-layer dedupe, power streams, refresh plan, validation (pure logic)
   app-strava-sync.js  Sync from Strava UI: preview + streams, restore points, atomic apply, undo, background check (mixin)
   app-insight.js      Ride review highlights, FTP update + log, History medals, AI interval breakdown, drift trend, coach insight (mixin)
+  app-ride-detail.js  Second-by-second samples loaded per ride, and let go again (mixin)
   app-backup.js       Storage/backup status, snapshot creation, preview and restore (mixin)
 test_suite.html       In-browser test suite
 tests/strava-sync-servers.test.js  Runs server.js and start_server.ps1 against a mock Strava

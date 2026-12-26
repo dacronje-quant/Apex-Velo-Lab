@@ -3,7 +3,9 @@
   const keyAllowed = k => /^apex_[a-zA-Z0-9_:-]{1,180}$/.test(k) && !['apex_velo_history', 'apex_auto_backup', 'apex_sqlite_migration'].includes(k);
   // `base` is the revision this tab last loaded in full, `tab` its ID. Sent with every save, they let the PC accept a
   // save although a phone sync or another tab saved something else meanwhile (see checkConcurrent in sqlite-store.cjs).
-  const V = window.VeloStorage = { enabled: false, revision: 0, base: 0, tab: '', writes: 0, pending: [], error: null, conflict: false, onBehind: null };
+  const V = window.VeloStorage = { enabled: false, revision: 0, base: 0, tab: '', writes: 0, pending: [], error: null, conflict: false, onBehind: null,
+    // The PC sends rides without their per-second samples, and those of one ride when asked (js/app-ride-detail.js).
+    onDemand: false };
   const native = {};
   for (const k of ['getAllRides', 'saveRidesBatch', 'saveRide', 'applyRideChanges', 'deleteRide', 'clearAllRides', 'putSetting', 'getSetting', 'listSettings', 'deleteSetting']) native[k] = VeloDB[k].bind(VeloDB);
   // Not crypto.randomUUID: browsers offer that only on https or localhost, and the app also opens on a plain http address.
@@ -16,19 +18,93 @@
   // Saved sample arrays are replaced, never edited in place, so the array itself identifies its contents.
   const sampleIds = new WeakMap(); let nextSampleId = 1;
   const samplesKey = s => { if (!Array.isArray(s) || !s.length) return '0'; let id = sampleIds.get(s); if (!id) sampleIds.set(s, id = nextSampleId++); return id + ':' + s.length; };
-  const signature = r => { const { samples, ...summary } = r; return JSON.stringify(summary) + '#' + samplesKey(samples); };
+  // Which sample array the PC has for a ride. Samples that are not in memory, or are the ones the PC sent or saved,
+  // count as unchanged ('-'), so loading a ride's samples or letting go of them never looks like an edit.
+  const held = new Map();
+  const signature = r => {
+    const { samples, ...summary } = r, key = samplesKey(samples);
+    if (!V.onDemand) return JSON.stringify(summary) + '#' + key;
+    delete summary.sampleSummary;
+    return JSON.stringify(summary) + '#' + (key === '0' || key === held.get(String(r.id)) ? '-' : key);
+  };
   const committed = new Map(); let committedOrder = null;
+  const commit = (id, sig) => {
+    if (V.onDemand && !sig.endsWith('#-')) { const at = sig.lastIndexOf('#'); held.set(id, sig.slice(at + 1)); sig = sig.slice(0, at) + '#-'; }
+    committed.set(id, sig);
+  };
+  // `sampleSummary` is made on the PC from the samples; it is not part of a saved ride.
+  const plain = r => { if (!V.onDemand || !r || r.sampleSummary === undefined) return r; const { sampleSummary: _, ...ride } = r; return ride; };
   V.markCommitted = function (rides) {
-    committed.clear();
+    committed.clear(); held.clear();
     for (const r of rides) committed.set(String(r.id), signature(r));
     committedOrder = rides.map(r => String(r.id)).join('\n');
   };
+  // Reading or writing a whole long history takes a slow PC a while; everything else is quick.
+  const waitFor = url => /^\/(backup|preview|restore|import-backup|migrate)$/.test(url) ? 600000 : /^(\?|$|\/rides|\/ride-detail)/.test(url) ? 180000 : 30000;
   V.request = async function (url, input) {
-    const r = await fetch('api/storage' + url, { cache: 'no-store', signal: AbortSignal.timeout(30000),
+    const r = await fetch('api/storage' + url, { cache: 'no-store', signal: AbortSignal.timeout(waitFor(url)),
       ...(input === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw Object.assign(new Error(j.error || `Local storage ${r.status}`), { status: r.status });
     return j;
+  };
+  /** The per-second samples of these rides from the PC: a Map from ride ID (text) to samples. */
+  V.rideSamples = async function (ids) {
+    const out = new Map();
+    for (let rest = [...ids]; rest.length;) {
+      const j = await V.request('/ride-detail', { ids: rest.slice(0, 500) });
+      for (const r of j.rides) out.set(String(r.id), r.samples);
+      rest = [...j.rest, ...rest.slice(500)];
+    }
+    return out;
+  };
+  /** These samples came from the PC (or are saved there): the ride is unchanged by having them. */
+  V.holdSamples = ride => { held.set(String(ride.id), samplesKey(ride.samples)); };
+  /** Whether the samples in memory are safe on the PC, so they can be let go of and loaded again. */
+  V.holdsSamples = ride => V.onDemand && !!ride.samples?.length && held.get(String(ride.id)) === samplesKey(ride.samples);
+  /** What the analytics need from the samples of these rides (js/velo-ride-summary.js): { rideId: sampleSummary }. */
+  V.summaries = async function (ids, onProgress = () => {}) {
+    const out = {};
+    for (let left = ids.map(String); left.length;) {
+      const j = await V.request('/summaries', { ids: left });
+      Object.assign(out, j.summaries);
+      const next = left.filter(id => !out[id]);
+      onProgress(ids.length - next.length, ids.length);
+      if (!j.pending || next.length === left.length) break;
+      left = next;
+    }
+    return out;
+  };
+  /** Everything saved, for the page: rides without samples, but with a summary each so that every number is complete. */
+  V.loadState = async function (onProgress) {
+    const state = await V.request('?rides=summary');
+    V.onDemand = state.onDemand === true;
+    if (V.onDemand && state.summariesPending > 0) {
+      const waiting = state.rides.filter(r => r.sampleSummary && !r.sampleSummary.v && !r.sampleSummary.ch);
+      try {
+        const made = await V.summaries(waiting.map(r => r.id), onProgress);
+        for (const r of waiting) if (made[r.id]) r.sampleSummary = made[r.id];
+      } catch { /* the rides are complete; the app asks for the rest again (finishRideSummaries) */ }
+    }
+    return state;
+  };
+  /** Shown while the first start after an update looks through a long history once. */
+  const preparing = () => {
+    let el = null;
+    return {
+      show(done, total) {
+        if (total < 10) return;
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'storagePreparing'; el.className = 'storage-preparing'; el.setAttribute('role', 'status');
+          el.innerHTML = '<div class="storage-preparing-card"><b>Preparing your rides</b><p>This happens once and makes every later start faster. Your saved rides are not changed.</p><progress></progress><p class="num"></p></div>';
+          document.body.appendChild(el);
+        }
+        const bar = el.querySelector('progress'); bar.max = total; bar.value = done;
+        el.querySelector('.num').textContent = `${done} of ${total} rides`;
+      },
+      hide() { if (el) el.remove(); el = null; }
+    };
   };
   V.render = function () {
     const el = document.getElementById('localStorageStatus');
@@ -71,10 +147,11 @@
         // a later save against the old cache. No cache update may wait for an asynchronous browser mirror.
         const change = task.request;
         if (change.clear || task.url === '/restore') V.markCommitted([]);
-        for (const r of change.put || []) committed.delete(String(r.id));
+        for (const r of change.put || []) { committed.delete(String(r.id)); if (r.samples?.length && !task.rideSignatures?.length) held.delete(String(r.id)); }
+        for (const id of change.dropSamples || []) held.delete(String(id));
         for (const id of change.del || []) committed.delete(String(id));
         if (change.put?.length || change.del?.length || change.order) committedOrder = null;
-        for (const [id, sig] of task.rideSignatures || []) committed.set(id, sig);
+        for (const [id, sig] of task.rideSignatures || []) commit(id, sig);
         if (task.orderKey !== undefined) committedOrder = task.orderKey;
         await native.deleteSetting('sqlite_pending:' + task.operationId);
         V.pending.shift(); task.resolve(result); V.render();
@@ -103,8 +180,9 @@
   V.boot = async function () {
     if (window.__APEX_TEST_MODE__ || window.__APEX_DEMO_MODE__ || location.protocol === 'file:') return;
     const browserStorage = window.localStorage;
+    const wait = preparing();
     try {
-      let state = await V.request('');
+      let state = await V.loadState(wait.show);
       if (!state.initialized) {
         const dbRides = await native.getAllRides();
         const dbSettings = await native.listSettings('');
@@ -130,9 +208,9 @@
             dbSettings: dbSettings.filter(s => !s.key.startsWith('sqlite_')) });
         } catch(e) {
           if (e.status !== 409) throw e;
-          const concurrent = await V.request(''); if (!concurrent.initialized) throw e;
+          const concurrent = await V.request('?rides=summary'); if (!concurrent.initialized) throw e;
         }
-        state = await V.request('');
+        state = await V.loadState(wait.show);
       }
       // Another browser may have old data of its own. Preserve that complete original export
       // before hydrating the PC database, even though it must never overwrite the database.
@@ -162,7 +240,7 @@
         V.pending.push(task);
       }
       if (V.pending.length) {
-        await V.pump(); state = await V.request(''); V.revision = V.base = state.revision;
+        await V.pump(); state = await V.loadState(wait.show); V.revision = V.base = state.revision;
         if (V.conflict) {
           // Reload resolves the tab conflict without discarding its retained unsaved operations.
           // Quarantine them for export; never automatically rebase them over newer data.
@@ -233,7 +311,7 @@
           if (V.pending.length) await V.flush().catch(() => {});
           const writes = V.writes;
           if (V.pending.length) return null;
-          const state = await V.request('');
+          const state = await V.loadState();
           if (writes !== V.writes) continue;
           V.applyRemoteState(state);
           return state;
@@ -245,7 +323,7 @@
         try { await V.enqueue(input, '/save', cacheState); return true; }
         catch { return false; }
       };
-      VeloDB.getAllRides = async () => { try { const j = await V.request('/rides'); return j.rides; } catch { return null; } };
+      VeloDB.getAllRides = async () => { try { const j = await V.request('/rides?rides=summary'); return j.rides; } catch { return null; } };
       VeloDB.saveRidesBatch = async rides => {
         const sigs = rides.map(signature);
         const changed = [], changedSigs = [];
@@ -260,7 +338,7 @@
         const fullList = rides.length >= committed.size;
         const sendOrder = rides.length && (pendingOrder || !(fullList && orderKey === committedOrder));
         if (!changed.length && !sendOrder) return true;
-        const copy = structuredClone(changed);
+        const copy = structuredClone(changed.map(plain));
         const saved = write({ put: copy, ...(sendOrder ? { order } : {}) }, {
           rideSignatures: copy.map((r, i) => [String(r.id), changedSigs[i]]), ...(fullList ? { orderKey } : {}) });
         // Retain full samples locally even if the PC save fails; they can be exported/retried.
@@ -268,12 +346,15 @@
         return saved;
       };
       VeloDB.saveRide = ride => VeloDB.saveRidesBatch([ride]);
-      VeloDB.applyRideChanges = async (put = [], del = [], { exact = false } = {}) => {
+      // The PC refuses an `exact` save that would remove a ride's samples. `dropSamples` names the rides that are meant
+      // to lose theirs: only undoing the Strava sync that added them does that.
+      VeloDB.applyRideChanges = async (put = [], del = [], { exact = false, dropSamples = [] } = {}) => {
         const rideSignatures = put.map(r => [String(r.id), signature(r)]);
-        const change = structuredClone({ put, del, exact });
+        const change = structuredClone({ put: put.map(plain), del, exact, ...(dropSamples.length ? { dropSamples } : {}) });
         const ok = await write(change, { rideSignatures });
         if (ok) {
           await native.applyRideChanges(change.put, change.del, { exact });
+          if (dropSamples.length) await native.applyRideChanges(change.put.filter(r => dropSamples.includes(r.id)), [], { exact: true });
         }
         return ok;
       };
@@ -294,7 +375,7 @@
       for(const [key,method] of Object.entries(native)) VeloDB[key] = method;
       Object.defineProperty(window, 'localStorage', { configurable:true, get:()=>browserStorage });
       V.error = e.message; V.render();
-    }
+    } finally { wait.hide(); }
   };
   V.checkpointRide = async function (app) {
     if (!V.enabled || V.checkpointBusy || !app.hasUnsavedRide() || !app.recordedSamples.length) return;

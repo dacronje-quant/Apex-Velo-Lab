@@ -27,11 +27,13 @@ test('SQLite survives close and reopen independently of any browser', t => {
   assert.deepEqual(reopened.rides(), [ride]); assert.deepEqual(reopened.settings(), settings); assert.equal(reopened.revision, rev); assert.equal(reopened.meta('storeId'), id);
   reopened.close();
 });
-test('metadata-only writes preserve samples; exact restore can intentionally replace them', t => {
+test('metadata-only writes preserve samples; only naming the ride can take them out', t => {
   const s = fixture(t); migrate(s);
   s.update(request(s, { put: [{ ...ride, title: 'Edited', samples: [] }] }));
   assert.deepEqual(s.rides()[0].samples, ride.samples);
-  s.update(request(s, { put: [{ ...ride, samples: [] }], exact: true })); assert.deepEqual(s.rides()[0].samples, []);
+  assert.throws(() => s.update(request(s, { put: [{ ...ride, samples: [] }], exact: true })), e => e.status === 422);
+  assert.deepEqual(s.rides()[0].samples, ride.samples);
+  s.update(request(s, { put: [{ ...ride, samples: [] }], exact: true, dropSamples: [ride.id] })); assert.deepEqual(s.rides()[0].samples, []);
 });
 test('a failing mixed mutation rolls back deletion, preference and restore point changes', t => {
   const s = fixture(t); migrate(s); const before = s.state();
@@ -95,10 +97,11 @@ test('retention keeps 14 recent snapshots plus daily/weekly/monthly and migratio
   assert.equal(files.filter(f=>f.reason==='manual').length,14);
   assert.ok(files.filter(f=>f.reason==='daily').length >= 30);
 });
-test('daily safety net runs from the server without a browser and records backup failures', t => {
+test('daily safety net runs from the server without a browser and records backup failures', async t => {
   let date = new Date('2026-10-01T08:00:00Z'); const s = fixture(t, { clock: () => date }); migrate(s);
-  date = new Date('2026-10-03T08:00:00Z'); s.startDailyBackups(); assert.ok(s.backups().files.some(f=>f.reason==='daily'));
-  clearInterval(s.dailyTimer); date = new Date('2026-10-05T08:00:00Z'); s.writeSnapshot=()=>{throw new Error('disk full');}; s.startDailyBackups(); assert.equal(s.lastBackupError,'disk full');
+  date = new Date('2026-10-01T20:00:00Z'); await s.startDailyBackups(); assert.ok(!s.backups().files.some(f=>f.reason==='daily'), 'the last one is less than a day old');
+  clearInterval(s.dailyTimer); date = new Date('2026-10-03T08:00:00Z'); await s.startDailyBackups(); assert.ok(s.backups().files.some(f=>f.reason==='daily'));
+  clearInterval(s.dailyTimer); date = new Date('2026-10-05T08:00:00Z'); s.runWorker=async()=>{throw new Error('disk full');}; await s.startDailyBackups(); assert.equal(s.lastBackupError,'disk full');
 });
 test('optional second-copy destination receives verified snapshots; failure preserves local backups', t => {
   const s=fixture(t);s.mirrorDir=path.join(s.dir,'second-copy');migrate(s);const b=s.backup();
@@ -131,9 +134,12 @@ test('a new backup does not re-read every earlier snapshot to prune them', t => 
   let now = Date.parse('2026-01-01T08:00:00Z');
   const s = fixture(t, { clock: () => new Date(now) }); migrate(s);
   for (let i = 0; i < 20; i++) { now += 86400000; s.backup('manual'); }
-  let reads = 0; const read = s.readSnapshot.bind(s); s.readSnapshot = f => { reads++; return read(f); };
+  let reads = 0; const read = s.inspectSnapshot.bind(s); s.inspectSnapshot = f => { reads++; return read(f); };
   now += 86400000; s.backup('manual');
   assert.equal(reads, 1, 'only the new snapshot is verified');
   assert.equal(s.backups().files.length, s.backupFiles().length);
   assert.equal(reads, 1, 'listing backups uses the remembered details too');
+  s.close();
+  const again = new LocalStore({ dir: s.dir }); again.inspectSnapshot = () => assert.fail('a restart remembers them as well');
+  assert.equal(again.backups().files.filter(b => !b.corrupt && b.rides === 1).length, again.backupFiles().length); again.close();
 });
