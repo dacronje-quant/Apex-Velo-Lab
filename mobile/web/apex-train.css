@@ -72,6 +72,12 @@ body:is([data-av-tab="train"], [data-av-tab="coach"]) :is(#view-ai-coach, #view-
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-calendar .calendar-week-nav { flex-wrap: wrap; gap: 6px; }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-calendar .calendar-week-nav .btn { min-width: 44px; }
 
+body[data-av-tab="train"] #view-training :is(.btn, .day-chip, .tr-chip, .tr-link, select, input) { min-height: 44px; }
+body[data-av-tab="train"] #view-training .tr-nav .btn { min-width: 44px; }
+body[data-av-tab="train"] #view-training .tr-why summary { min-height: 44px; line-height: 44px; }
+body[data-av-tab="train"] #view-ai-coach .coach-own > summary { min-height: 44px; line-height: 44px; }
+body[data-av-tab="train"] #view-training .ss-page-head :is(.eyebrow, .section-title) { display: none; }
+
 /* The top bar names the screen: the views' own headings go, their controls stay. */
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-calendar .ss-page-head { display: none; }
 

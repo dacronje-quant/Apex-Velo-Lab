@@ -24,6 +24,8 @@ No account, no cloud service, no subscription. Your rides stay in your browser a
 **Workout library** - SweetSpot, threshold, VO2 and endurance sessions with interval profiles
 ![Workout library](docs/images/workouts.png)
 
+**My Training** - one plan for lifting, riding and running that follows what you actually do and eases off when you need it
+
 **AI Coach** - one chat for everything AI: ask about your riding, create a workout or plan your training, in your own words
 ![AI Coach](docs/images/ai-coach.png)
 
@@ -94,7 +96,8 @@ Keys stay on your PC; the browser never sees them. Step-by-step instructions for
 
 Everything here is optional. Without an API key the app builds workouts and training blocks with its built-in offline engine, and riding, analytics and Strava work the same. Add a Claude, ChatGPT or Gemini key (above) to let an AI answer your questions and do the planning instead.
 
-- **One place for everything AI.** The **Coach** tab (on the phone, the **Train** tab opens on it) is a single chat. Above the message box, pick what you want - **Ask about my riding**, **Create a workout** or **Plan my training** (the picked one shows a tick) - and type in your own words. Answers, workout cards and plan cards all land in the same thread, and each turn sees the conversation so far: press **Make it a workout** under an answer that describes a session, or say "make it shorter" after a workout. The Workouts tab's **Create with the coach**, a ride's **Discuss with the coach** and the phone's Train > Plan card all open this chat.
+- **One place for everything AI.** The **Coach** tab (on the phone, the **Train** tab opens on it) is a single chat. Above the message box, pick what you want - **Ask about my training**, **Create a ride**, **Create a Hevy workout** or **Plan my training** (the picked one shows a tick) - and type in your own words. Answers, workout cards and plan cards all land in the same thread, and each turn sees the conversation so far: press **Make it a workout** under an answer that describes a session, or say "make it shorter" after a workout. The Workouts tab's **Create with the coach**, a ride's **Discuss with the coach** and the phone's Train > Plan card all open this chat.
+- **Hevy workouts from the chat.** Ask for a gym session or a change to one ("push day, 45 minutes", "easier on the legs today"). The coach builds it from your plan, your real lifts and your recovery, and **Send to Hevy** saves it as a routine there. You can paste a plan of your own for it to work from.
 - **Your words set the options.** "60 min sweet spot" sets the length; "10 weeks, no rides on Friday" sets the plan's weeks and ride days. **Options** under that switch hold the goal (FTP, Longevity, VO2max or Balanced), length, focus and history look-back for a workout, or the weeks, ride days, long-ride day and weekly hours for a plan, and the period the coach reads for questions.
 - **AI workout creation.** The workout card shows the profile, how to ride it, the steps and why it was chosen: **Ride now**, **Save**, **Change it** or **Another one**. Targets are scaled to your current FTP and zones.
 - **AI training programs.** The AI designs the phases, weekly load and key sessions (and can choose your weekly hours if you leave them blank); the app places them on your Calendar, keeps the load ramp safe, and re-checks the plan after every ride. The full plan sits beside the chat (on the phone, Train's **Plan** page); suggested changes only apply when you press **Apply**.

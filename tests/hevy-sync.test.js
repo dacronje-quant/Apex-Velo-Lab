@@ -12,7 +12,7 @@ const json = (v) => JSON.parse(JSON.stringify(v));
 
 function loadSyncContext() {
   const ctx = vm.createContext({});
-  for (const file of ['velo-metrics', 'velo-dedupe', 'velo-strava-sync', 'velo-hevy-sync']) {
+  for (const file of ['velo-metrics', 'velo-dedupe', 'velo-strava-sync', 'velo-strength-ana', 'velo-hevy-sync']) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, `js/${file}.js`), 'utf8'), ctx);
   }
   return {
@@ -214,6 +214,8 @@ function startMockHevy() {
     })),
     sampleWorkout({ id: 'w-old', start_time: '2026-10-01T12:00:00Z', end_time: '2026-10-01T13:00:00Z' })
   ];
+  const templates = Array.from({ length: 130 }, (_, i) => ({ id: `T${i}`, title: `Exercise ${i}`, type: 'weight_reps', is_custom: i === 129 }));
+  const routines = Array.from({ length: 12 }, (_, i) => ({ id: `r-${i}`, title: `Mine ${i}` })), writes = [];
   let mode = 'ok';
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
@@ -222,7 +224,6 @@ function startMockHevy() {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (req.method !== 'GET') return send(405, { error: 'read-only expected' });
     if (mode === '401' || req.headers['api-key'] !== 'hevy-secret-key') return send(401, { error: 'Unauthorized' });
     if (mode === '429') return send(429, { error: 'Too Many Requests' });
     if (u.pathname === '/v1/workouts') {
@@ -231,12 +232,37 @@ function startMockHevy() {
       const slice = workouts.slice((page - 1) * pageSize, page * pageSize);
       return send(200, { page, page_count: Math.ceil(workouts.length / pageSize), workouts: slice });
     }
+    if (u.pathname === '/v1/exercise_templates') {
+      const size = Number(u.searchParams.get('pageSize')), page = Number(u.searchParams.get('page'));
+      return send(200, { page, page_count: Math.ceil(templates.length / size), exercise_templates: templates.slice((page - 1) * size, page * size) });
+    }
+    if (u.pathname === '/v1/routines' && req.method === 'GET') {
+      if (mode === 'no-list') return send(500, {});
+      const page = Number(u.searchParams.get('page'));
+      return send(200, { page, page_count: Math.ceil(routines.length / 10), routines: routines.slice((page - 1) * 10, page * 10) });
+    }
+    if (/^\/v1\/routines/.test(u.pathname) && ['POST', 'PUT'].includes(req.method)) {
+      let text = '';
+      req.on('data', (c) => { text += c; });
+      req.on('end', () => {
+        const { routine } = JSON.parse(text);
+        writes.push({ method: req.method, path: u.pathname, routine });
+        if (mode === 'full') return send(403, { error: 'Routine limit exceeded' });
+        if (mode === 'refuse') return send(400, { error: '"routine" is wrong' });
+        if (req.method === 'PUT') return send(200, { routine });
+        routines.push({ id: `new-${routines.length}`, title: routine.title });
+        return send(201, { routine: [routine] });
+      });
+      return;
+    }
     return send(404, { error: 'Not found' });
   });
   return new Promise((resolve) => {
     srv.listen(0, '127.0.0.1', () => resolve({
       srv,
       log,
+      writes,
+      routines,
       port: srv.address().port,
       setMode: (m) => { mode = m; }
     }));
@@ -265,7 +291,8 @@ function reservePort() {
   });
 }
 
-test('server.js /api/hevy/status and /api/hevy/workouts paginate, filter and handle errors', async (t) => {
+/** server.js in a folder of its own, talking to the stand-in Hevy. */
+async function startServer(t) {
   const mock = await startMockHevy();
   t.after(() => new Promise(r => mock.srv.close(r)));
 
@@ -299,6 +326,11 @@ test('server.js /api/hevy/status and /api/hevy/workouts paginate, filter and han
   });
 
   await waitServer(port);
+  return { mock, port };
+}
+
+test('server.js /api/hevy/status and /api/hevy/workouts paginate, filter and handle errors', async (t) => {
+  const { mock, port } = await startServer(t);
 
   // Status never leaks the key
   const stRes = await fetch(`http://localhost:${port}/api/hevy/status`);
@@ -396,4 +428,69 @@ test('app-history separates Ride log from Strength log and sorts strength metric
   assert.deepEqual(json(app.getSortedStrengthWorkouts().map(r => r.id)), ['hevy_b', 'hevy_a']);
   app.sortStrengthHistory('load');
   assert.deepEqual(json(app.getSortedStrengthWorkouts().map(r => r.id)), ['hevy_b', 'hevy_a']);
+});
+
+const routine = (extra = {}) => ({
+  title: 'Apex: Upper body', notes: 'Warm up first.',
+  exercises: [{ exercise_template_id: 'T1', rest_seconds: 120, notes: '', sets: [{ weight_kg: 42.5, reps: 8 }, { weight_kg: null, reps: 8 }] }], ...extra
+});
+
+test('server.js sends a routine to Hevy: made once, then updated, and only its own', async (t) => {
+  const { mock, port } = await startServer(t), base = `http://localhost:${port}/api/hevy`;
+  const send = async (body, headers = {}) => { const r = await fetch(`${base}/routine`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+
+  const list = (await (await fetch(`${base}/exercises`)).json()).exercises;
+  assert.equal(list.length, 130, 'every page of the exercise list');
+  assert.deepEqual(list[129], { id: 'T129', title: 'Exercise 129', type: 'weight_reps', custom: true });
+
+  assert.deepEqual((await send(routine())).body, { ok: true, updated: false, title: 'Apex: Upper body' });
+  assert.deepEqual(mock.writes[0], { method: 'POST', path: '/v1/routines', routine: {
+    title: 'Apex: Upper body', notes: 'Warm up first.', folder_id: null,
+    exercises: [{ exercise_template_id: 'T1', superset_id: null, rest_seconds: 120, sets: [{ type: 'normal', weight_kg: 42.5, reps: 8 }, { type: 'normal', weight_kg: null, reps: 8 }] }]
+  } });
+  assert.equal((await send(routine())).body.updated, true, 'found on the second page and updated');
+  assert.deepEqual([mock.writes[1].method, mock.writes[1].path, 'folder_id' in mock.writes[1].routine], ['PUT', '/v1/routines/new-12', false]);
+  assert.equal(mock.routines.length, 13, 'no copies');
+  const read = (await (await fetch(`${base}/routines`)).json()).routines;
+  assert.equal(read.length, 13, 'the coach can read every routine');
+  assert.deepEqual(Object.keys(read[0]), ['title', 'exercises']);
+  await send(routine({ exercises: [{ ...routine().exercises[0], superset_id: 0, sets: [{ type: 'warmup', weight_kg: 20, reps: 8 }, { type: 'odd', weight_kg: 40, reps: 8 }] }] }));
+  const last = mock.writes[mock.writes.length - 1].routine.exercises[0];
+  assert.deepEqual([last.superset_id, last.sets.map((x) => x.type)], [0, ['warmup', 'normal']]);
+
+  // Never the rider's own routines, never something malformed, never from another site or the wrong kind of request.
+  const count = mock.writes.length, ex = (e) => routine({ exercises: [{ ...routine().exercises[0], ...e }] });
+  for (const bad of [routine({ title: 'Mine 3' }), routine({ title: 'Apex: ' }), routine({ exercises: [] }), ex({ exercise_template_id: '../x' }), ex({ sets: [] }),
+    ex({ sets: [{ weight_kg: -5, reps: 5 }] }), ex({ sets: [{ weight_kg: 50, reps: 0 }] }), ex({ sets: [{ weight_kg: '50', reps: 5 }] }), null, []]) assert.equal((await send(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await send(routine(), { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await send(routine(), { 'Content-Type': 'text/plain' })).status, 415);
+  assert.equal((await fetch(`${base}/routine`)).status, 405);
+  // Without the list of routines a copy could be made, so nothing is written.
+  mock.setMode('no-list');
+  assert.equal((await send(routine())).status, 502);
+  assert.equal(mock.writes.length, count);
+  mock.setMode('full');
+  assert.match((await send(routine({ title: 'Apex: New' }))).body.error, /number of routines/);
+  mock.setMode('refuse');
+  assert.match((await send(routine())).body.error, /did not accept the session: "routine" is wrong/);
+  mock.setMode('401');
+  assert.equal((await send(routine())).body.invalidKey, true);
+});
+
+test('a planned session becomes a Hevy routine with the rider\'s own exercises', () => {
+  const { H } = loadSyncContext();
+  const list = [
+    { id: 'A', title: 'Squat (Barbell)', type: 'weight_reps' }, { id: 'B', title: 'Lat Pulldown (Cable)', type: 'weight_reps' }, { id: 'C', title: 'Lat Pulldown (Machine)', type: 'weight_reps' },
+    { id: 'D', title: 'Standing Calf Raise', type: 'reps_only' }, { id: 'E', title: 'My Row', type: 'weight_reps', custom: true }, { id: 'F', title: 'Plank', type: 'duration' }
+  ];
+  const id = (name) => H.findExercise(name, list)?.id;
+  assert.deepEqual(['squat  (barbell)', 'Back Squat (Barbell)', 'Lat Pulldown (Machine)', 'My Row'].map(id), ['A', 'A', 'C', 'E']);
+  assert.deepEqual([id('Lat Pulldown'), id('Plank'), id('Unknown')], [undefined, undefined, undefined], 'no guess between two, none for timed exercises');
+  const row = (name, o = {}) => ({ name, hevyName: name, sets: 3, lo: 5, hi: 8, target: 6, rir: 2, weight: 82.5, why: 'Last time 5 reps.', ...o });
+  const { routine: r, missing } = H.buildRoutine({ title: 'Full body', day: 'Tuesday', eased: true, list, rows: [row('Squat (Barbell)'), row('Standing Calf Raise', { lo: 10, hi: 15 }), row('Nope')] });
+  assert.deepEqual(json(missing), ['Nope']);
+  assert.equal(r.title, 'Apex: Full body');
+  assert.match(r.notes, /for Tuesday\. Eased for today/);
+  assert.deepEqual(json(r.exercises.map((e) => [e.exercise_template_id, e.rest_seconds, e.sets])), [
+    ['A', 180, Array(3).fill({ weight_kg: 82.5, reps: 6 })], ['D', 90, Array(3).fill({ weight_kg: null, reps: 6 })]]);
 });

@@ -60,6 +60,10 @@ export function installApiRoutes(routes, win = window) {
         return json(502, { error: `Could not reach the AI service (${(e && e.message) || e}). Check your internet connection.` });
       }
     }
+    if (ai && ai.hevy && url.pathname.startsWith('/api/hevy/')) {
+      const text = await readBody(), r = await ai.hevy(url.pathname, method, text ? JSON.parse(text) : undefined);
+      if (r) return json(r.status, r.body);
+    }
     try {
       if (url.pathname.startsWith('/api/strava/')) {
         const r = await strava.route(url.pathname, method, url.searchParams, await readBody());

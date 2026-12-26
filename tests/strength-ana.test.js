@@ -28,6 +28,8 @@ test('VeloStrengthAnalytics.parseExercises handles collapsed sets, mixed RPE set
   assert.equal(parsed.length, 4);
 
   assert.equal(parsed[0].title, 'Squat (Barbell)');
+  const mixed = S.parseExercises({ exercises: ['Lat Pulldown (Cable): 100 kg x 3, 80 kg x 12'] })[0];
+  assert.deepEqual([mixed.title, mixed.rawTitle, mixed.bestWeightKg, mixed.bestSetWeightKg, mixed.bestReps], ['Lat Pulldown', 'Lat Pulldown (Cable)', 100, 80, 12]);
   assert.equal(parsed[0].muscleGroup, 'legs');
   assert.equal(parsed[0].sets, 3);
   assert.equal(parsed[0].volumeKg, 1650);

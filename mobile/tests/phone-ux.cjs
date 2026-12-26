@@ -806,6 +806,8 @@ const TRAIN_PARITY = [
   ['today without a plan: the coach picks a workout', 'train/plan', '#avPlanCoach'],
   ['workouts to pick from, and the whole library', 'train/plan', '#avTopWorkouts'],
   ['a workout to pick from', 'train/plan', '.av-picks [data-av-pick]'],
+  ['my training: from the week', 'train/plan', '#avMyTraining'],
+  ['my training: set up the plan', 'train/my', '#view-training #trForm [type="submit"]'],
   ['library list (name, duration, TSS)', 'train/workouts', '#avWorkoutList [data-av-workout]'],
   ...['all', 'endurance', 'sweetspot', 'threshold', 'vo2', 'hardstart', 'custom', 'assessment'].map((c) => [`filter: ${c}`, 'train/workouts', `[data-av-cat="${c}"]`]),
   ['search', 'train/workouts', '#avWorkoutSearch'],
@@ -828,6 +830,8 @@ const TRAIN_PARITY = [
   ['workout: goal', 'train/coach', '#aiCoachGoalPills [data-goal="vo2"]', trayOf('workout')],
   ['workout: time available', 'train/coach', '#selectAiCoachDuration + .chip-select', trayOf('workout')],
   ['workout: focus, look-back', 'train/coach', '#selectAiCoachFocus', trayOf('workout')],
+  ['lift: start from', 'train/coach', '#selectLiftBase', trayOf('lift')],
+  ['lift: your own plan', 'train/coach', '#coachTray .coach-pane:not([hidden]) details:has(#inputCoachOwnPlan) > summary', trayOf('lift')],
   ['plan: weeks', 'train/coach', '#selectBlockWeeks + .chip-select', trayOf('plan')],
   ['plan: days, long day, start', 'train/coach', '#blockDays [data-dow="5"]', trayOf('plan')],
   ['plan: hours per week', 'train/coach', '#inputBlockHours', trayOf('plan')],
@@ -907,6 +911,11 @@ FLOWS.push(['train: taps from launch (library workout 4 → ride screen, coach c
 
 FLOWS.push(['train: back follows the stack; the app\'s own switches land on Train; ramp test and Fine-tune ride; the coach chat kept', async (browser) => {
   let page = await openPhone(browser, { route: 'train/plan' });
+  await tap(page, '#avMyTraining'); assert.equal(await route(page), 'train/my');
+  await tap(page, '#trForm [type="submit"]'); assert.ok(await page.locator('.tr-week').isVisible(), 'the combined plan is made on the phone');
+  await back(page); assert.equal(await route(page), 'train/plan', 'My Training goes back to the week');
+  await page.evaluate(() => { const t = app.trainingState(); app.saveTraining({ ...t, startedAt: null, weeks: {} }); });
+  await back(page); await tap(page, '.av-tabbar [data-av-tab="train"]');
   await tap(page, '#avOpenCalendar'); assert.equal(await route(page), 'train/calendar');
   await back(page); assert.equal(await route(page), 'train/plan');
   await back(page); assert.equal(await route(page), 'ride', 'the Train home goes back to Today');
@@ -1380,6 +1389,23 @@ FLOWS.push(['home screen: the widget gets readiness and the session, never demo 
   assert.deepEqual(await page.evaluate(() => { ApexNative.shell.go('progress'); return [ApexNative.home.open('apexvelo://open/coach', { launch: true }), ApexNative.shell.current.route]; }), [true, 'train/coach']);
   assert.deepEqual(await page.evaluate(() => { ApexNative.shell.go('progress'); return [ApexNative.home.open('apexvelo://open/coach', { launch: true }), ApexNative.shell.current.route]; }), [true, 'progress']);
   assert.deepEqual(page.errors, []);
+  await page.context().close();
+}]);
+
+FLOWS.push(['train: a Hevy workout from the coach chat fits the phone, and its card can be changed', async (browser) => {
+  const page = await openPhone(browser, { route: 'train/coach' });
+  await tap(page, '#coachIntents [data-intent="lift"]');
+  await page.fill('#askInput', 'push day');
+  await tap(page, '#btnAskSend');
+  await page.waitForSelector('#askThread .coach-lift', { state: 'visible', timeout: 30000 });
+  assert.match(await page.locator('#askThread .coach-lift').innerText(), /Upper body[\s\S]*Send to Hevy/i);
+  const over = await page.evaluate(() => [...document.querySelectorAll('#view-ai-coach .coach-lift *, #coachIntents *')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.className || e.tagName));
+  assert.deepEqual(over, [], 'nothing runs off the side');
+  await screenshot(page, 'train-coach-lift');
+  await page.evaluate(() => app.toggleCoachOptions(true));
+  await tap(page, '#coachTray .coach-pane:not([hidden]) .coach-own > summary');
+  assert.ok(await page.locator('#inputCoachOwnPlan').isVisible());
+  await screenshot(page, 'train-coach-lift-options');
   await page.context().close();
 }]);
 

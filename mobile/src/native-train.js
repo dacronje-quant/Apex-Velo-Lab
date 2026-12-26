@@ -92,7 +92,7 @@ export class TrainTab {
     this.shell = shell; this.rideTab = rideTab; this.win = win; this.doc = win.document;
     this.cat = 'all'; this.query = ''; this.showAll = false; this.day = null; this.searching = true; this.maxMinutes = 0;
     this.planEl = this.page('av-train-plan');
-    this.planEl.innerHTML = '<div class="av-plan-week"></div><div class="av-plan-picks"></div><div class="av-plan-rail"></div>';
+    this.planEl.innerHTML = '<div class="av-plan-week"></div><div class="card av-list av-plan-my"></div><div class="av-plan-picks"></div><div class="av-plan-rail"></div>';
     this.pitch = 'Tell the coach your goal, like "8 weeks to raise my FTP, no rides on Friday". It builds the weeks, keeps the hard days apart and suggests changes when you miss one.';
     this.workoutsEl = this.page('av-train-workouts');
     this.builderEl = this.page('av-train-builder');
@@ -110,6 +110,7 @@ export class TrainTab {
       actions: () => shell.button({ icon: 'i-calendar', label: 'Calendar', id: 'avOpenCalendar', onClick: () => shell.go('train/calendar') }),
       mount: () => this.renderPlan(), unmount: () => { if (this._restoreSide) this._restoreSide(); this._restoreSide = null; }
     });
+    shell.registerPage('train/my', { title: 'My Training', view: 'training', parent: 'train/plan' });
     shell.registerPage('train/workouts', { title: 'Workouts', el: this.workoutsEl, parent: 'train/plan', mount: () => this.renderWorkouts() });
     shell.registerPage('train/calendar', { title: 'Calendar', view: 'calendar', parent: 'train/plan' });
     shell.registerPage('train/builder', {
@@ -118,6 +119,7 @@ export class TrainTab {
     });
     // The app's own tab switches (Calendar button on a block, the AI Coach link, "Discuss with the coach") land here.
     shell.mapView('ai-coach', 'train/coach');
+    shell.mapView('training', 'train/my');
     shell.mapView('calendar', 'train/calendar');
     shell.mapView('workouts', 'train/workouts');
     shell.mapView('ask', 'train/coach');
@@ -179,7 +181,16 @@ export class TrainTab {
     if (app.renderTrainingBlock) app.renderTrainingBlock();
     if (app.updateAiCoachTelemetry) app.updateAiCoachTelemetry();
     this.renderWeek();
+    this.renderMine();
     this.renderPicks();
+  }
+
+  /** The way into My Training: where its plan stands, or what it is. */
+  renderMine() {
+    const app = this.app, box = this.planEl.querySelector('.av-plan-my'), on = !!app.trainingState().startedAt;
+    box.innerHTML = '';
+    const sub = on ? (() => { const { state, env } = app.trainingNow(); return app.trainingSubtitle(state, env); })() : 'One plan for lifting, riding and running';
+    box.appendChild(this.shell.row({ icon: 'i-target', title: 'My Training', sub, id: 'avMyTraining', onClick: () => this.shell.go('train/my') }));
   }
 
   /** A few workouts of different kinds, to start from without opening the library; easy ones first on a day that asks for it. */
@@ -337,8 +348,11 @@ export class TrainTab {
     const s = bp ? (bp.sessionsByDate().get(today) || []).find((x) => x.status === 'planned') : null;
     const w = s ? null : this.todaysCoachWorkout();
     const ridden = (app.completedWorkouts || []).filter((r) => dayKeyOf(r.date) === today);
+    // The combined plan (lifting, riding, running) covers the rides of a cycling plan too.
+    const mine = app.trainingToday ? app.trainingToday() : null;
     let t;
     if (this.riding()) t = { label: 'Riding now', title: workoutName((app.currentWorkout && app.currentWorkout.title) || 'Your ride'), cls: 'btn-start', ic: 'i-play', go: 'Back to ride', act: () => this.shell.go('ride/live') };
+    else if (mine && mine.length) t = { label: 'My Training today', title: mine.map((x) => x.title).join(' + '), meta: fmtMin(mine.reduce((a, x) => a + x.min, 0)), cls: 'btn-start', ic: 'i-target', go: 'Open', act: () => this.shell.go('train/my') };
     else if (s) t = { label: 'Today in your plan', title: s.title, meta: `${fmtMin(s.durationMin)} · TSS ${s.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Ride', act: () => this.ride((a) => { a.loadBlockSession(s.id); }) };
     else if (w) t = { label: "Today's coach workout", title: workoutName(w.title), meta: `${fmtMin(w.durationMin)} · TSS ${w.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Ride', act: () => this.ride((a) => { a.loadWorkoutObjectIntoCockpit(w); }) };
     else if (ridden.length) t = { label: 'Done today', title: ridden[0].title || 'Ride', meta: fmtMin((ridden[0].duration || 0) / 60), cls: 'btn-ghost', ic: 'i-history', go: 'Details', act: () => this.shell.go('history/' + encodeURIComponent(ridden[0].id)) };
@@ -348,7 +362,7 @@ export class TrainTab {
     el.innerHTML = `<button type="button" class="av-today-main" id="avTodayOpen" aria-label="${esc(`${t.label}: ${t.title}. Open your plan`)}">
         <small>${esc(t.label)}</small><b>${esc(t.title)}</b>${t.meta ? `<span class="num">${esc(t.meta)}</span>` : ''}</button>
       <button type="button" class="btn ${t.cls}" id="avTodayGo">${icon(t.ic)}<span>${esc(t.go)}</span></button>`;
-    el.querySelector('#avTodayOpen').addEventListener('click', () => this.shell.go('train/plan'));
+    el.querySelector('#avTodayOpen').addEventListener('click', () => this.shell.go(mine ? 'train/my' : 'train/plan'));
     el.querySelector('#avTodayGo').addEventListener('click', t.act);
   }
 

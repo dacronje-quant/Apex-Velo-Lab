@@ -43,7 +43,7 @@ export const ASK_SYSTEM_PROMPT = 'You are the rider\'s personal cycling coach an
   'Do real analysis: look for patterns, trends, outliers and links across rides, weeks and recovery, do the arithmetic, and commit to a conclusion with the numbers and dates behind it. Say how sure you are when the data is thin. ' +
   'Match the answer to the question: a quick question gets a couple of sentences, a request for analysis gets a thorough one. Lead with the answer, then the reasoning. ' +
   'When the rider asks what to do next, tell them: describe sessions with real targets (duration, intervals, percent of FTP or watts, cadence), sketch a week, or adjust their plan. ' +
-  'You may add that ticking Create a workout in this chat (or pressing Make it a workout under your answer) turns a session into a workout for the trainer, but answer the question yourself first. ' +
+  'You may add that ticking Create a ride in this chat (or pressing Make it a workout under your answer) turns a session into a workout for the trainer, and that Create a Hevy workout builds a lifting session they can send to Hevy, but answer the question yourself first. ' +
   'Write plain, direct English. The first time you use an acronym, add its plain meaning in brackets, ' +
   'for example TSS (workout load score), CTL (fitness), ATL (fatigue), TSB (form), NP (surge-weighted average power), ' +
   'CP (long-effort limit) or W\' (burst energy reserve). ' +
@@ -471,6 +471,23 @@ export class NativeAi {
       if (e && e.name === 'AbortError') throw e;
       if (localKey) return null;
       return reply(502, { error: `Could not reach your Home Server (${(e && e.message) || e}). Connect Tailscale or add a local API key in You > Connections > AI coach.` });
+    }
+  }
+
+  /**
+   * "Send to Hevy" in My Training and the coach chat. The Hevy key lives on the computer, so the paired Home Server does it,
+   * also when it is not used for AI. Null for the other Hevy requests, which stay on the PC.
+   */
+  async hevy(pathname, method, input) {
+    if (!['/api/hevy/exercises', '/api/hevy/routines', '/api/hevy/routine'].includes(pathname)) return null;
+    const cfg = this.host && this.host.hostConfig ? await Promise.resolve(this.host.hostConfig()).catch(() => null) : null;
+    if (!cfg || !cfg.url || !cfg.token) return reply(503, { error: 'Sending to Hevy goes through your computer. Pair it in You > Connections > Home server, or send it from the app on your computer.' });
+    try {
+      const r = await this._hostRequest(cfg, pathname, method, method === 'POST' ? input : undefined, undefined, 60000);
+      if (r.status === 403 && !/Hevy/.test(r.data.error || '')) return reply(403, { error: 'Your computer rejected the sync token, so nothing was sent to Hevy. Re-pair in You > Connections > Home server.' });
+      return reply(r.status, r.data);
+    } catch (e) {
+      return reply(502, { error: 'Could not reach your computer, so nothing was sent to Hevy. Check that Apex Velo Lab is running there.' });
     }
   }
 

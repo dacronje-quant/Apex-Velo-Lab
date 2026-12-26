@@ -138,7 +138,7 @@ async function keyboard(page) {
 
 async function phoneLayout(browser, base) {
   const page = await openApp(browser, base, { width: 390, height: 844 });
-  for (const tab of ['workouts', 'ai-coach', 'analytics', 'calendar', 'history', 'cockpit']) {
+  for (const tab of ['training', 'workouts', 'ai-coach', 'analytics', 'calendar', 'history', 'cockpit']) {
     await page.locator(`.nav-btn[data-tab="${tab}"]`).click();
     const box = await page.evaluate((t) => {
       const r = [...document.querySelectorAll('.nav-btn')].map(b => b.getBoundingClientRect());
