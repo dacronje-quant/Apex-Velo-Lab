@@ -27,7 +27,8 @@
     trainingState() {
       let raw = null;
       try { raw = localStorage.getItem(VeloTraining.KEY); } catch (e) { /* storage blocked */ }
-      if (!this._training || this._trainingRaw !== raw) { this._training = T().parse(raw); this._trainingRaw = raw; }
+      const plan = this.yearPlan ? this.yearPlan() : null; // the rider's own dated plan (js/app-year-plan.js)
+      if (!this._training || this._trainingRaw !== raw || (this._training.plan || null) !== plan) { this._training = { ...(this._training && this._trainingRaw === raw ? this._training : T().parse(raw)), plan }; this._trainingRaw = raw; }
       return this._training;
     },
     saveTraining(state) {
@@ -66,7 +67,8 @@
     trainingBlockRides() {
       const bp = this.blockPlanner;
       if (!bp || !bp.block) return [];
-      return bp.allSessions().map((s) => ({ id: s.id, date: s.date, sport: 'ride', kind: s.key ? 'key' : 'easy', focus: s.focus, title: s.title, min: s.durationMin, hard: !!s.key || s.focus === 'test', heavyLegs: false, block: true, skipped: s.status === 'skipped' }));
+      const plan = T().year(this.trainingState());
+      return bp.allSessions().filter((s) => !plan || !VeloYearPlan.covers(plan, s.date)).map((s) => ({ id: s.id, date: s.date, sport: 'ride', kind: s.key ? 'key' : 'easy', focus: s.focus, title: s.title, min: s.durationMin, hard: !!s.key || s.focus === 'test', heavyLegs: false, block: true, skipped: s.status === 'skipped' }));
     },
 
     trainingEnv(state = this.trainingState()) {
@@ -96,7 +98,8 @@
     /** The plan the rider pasted for the coach (js/app-lift-coach.js), as part of its data, or ''. */
     ownPlanBrief() {
       const own = this.coachOwnPlan ? this.coachOwnPlan() : '';
-      return own ? `THE RIDER'S OWN PLAN (text they pasted; find the week and day that fits the date. Where it differs from the combined plan, this one leads):\n${own}` : '';
+      const dated = this.followsYearPlan && this.followsYearPlan();
+      return own ? `THE RIDER'S OWN PLAN (text they pasted; ${dated ? 'background only: the dated plan above, with its changes, leads' : 'find the week and day that fits the date. Where it differs from the combined plan, this one leads'}):\n${own}` : '';
     },
 
     /** Today's open sessions as they stand after the check-in, or null without a plan (the Android app's Today line). */
@@ -113,10 +116,12 @@
     trainingPlanned() {
       const { state, env } = this.trainingNow();
       if (!state.startedAt) return [];
-      const monday = T().mondayOf(env.today);
-      return [monday, T().addDays(monday, 7)].flatMap((m) => T().viewWeek(state, m, env).sessions)
-        .filter((s) => !s.block && (s.status === 'planned' || s.status === 'missed'))
-        .map((s) => ({ id: s.id, date: s.date, title: s.title, durationMin: s.min, status: s.status, sport: s.sport, training: true, tss: s.sport === 'ride' ? VeloBlockPlanner.tssFor(s.focus, s.min) : 0 }));
+      const monday = T().mondayOf(env.today), next = T().addDays(monday, 7), plan = T().year(state);
+      const near = [monday, next].flatMap((m) => T().viewWeek(state, m, env).sessions).filter((s) => !s.block && (s.status === 'planned' || s.status === 'missed'));
+      // A plan of the rider's own is known to its last day, so the Calendar shows all of it.
+      const far = plan ? plan.weeks.filter((w) => w.start > next).flatMap((w) => (state.weeks[w.start] ? state.weeks[w.start].sessions : VeloYearPlan.sessions(plan, w.start)).filter((s) => !s.skipped).map((s) => ({ ...s, status: 'planned' }))) : [];
+      const tss = (s) => (s.sport !== 'ride' ? 0 : s.ride && s.ride !== 'test' ? VeloYearPlan.load(VeloYearPlan.intervals(s.ride, { power: s.power })).tss : VeloBlockPlanner.tssFor(s.focus, s.min));
+      return [...near, ...far].map((s) => ({ id: s.id, date: s.date, title: s.title, durationMin: s.min, status: s.status, sport: s.sport, training: true, tss: tss(s) }));
     },
 
     trainingCardHtml(s, mini = false) {
@@ -132,7 +137,8 @@
       if (!view || typeof VeloTraining === 'undefined') return;
       this.on(view, 'click', (e) => this.onTrainingClick(e));
       this.on(view, 'change', (e) => this.onTrainingChange(e));
-      this.on(view, 'submit', (e) => { e.preventDefault(); this.saveTrainingOptions(); });
+      this.on(view, 'submit', (e) => { e.preventDefault(); if (e.target.id === 'trCoachForm') this.askPlanCoach(document.getElementById('trCoachWords').value); else this.saveTrainingOptions(); });
+      this.on(view, 'input', (e) => { if (e.target.matches('[data-tr-year]')) this.onYearRange(e.target); });
       this.on(document, 'visibilitychange', () => { if (document.visibilityState === 'visible') this.refreshTraining(); });
       this.renderTraining();
     },
@@ -146,6 +152,7 @@
       const { tr: act, v, id } = b.dataset, { state, env } = this.trainingNow(), day = env.today;
       const save = (next, msg) => { this.saveTraining(next); this.renderTraining(); this.renderCalendarView(); if (msg) this.showToast(msg, 'success'); };
       const log = (patch) => save({ ...state, log: { ...state.log, [day]: { ...state.log[day], ...patch, at: Date.now() } } });
+      if (this.onYearPlanClick(act, b, { state, env })) return;
       if (act === 'feel' || act === 'legs') { const n = Number(v); log({ [act]: state.log[day]?.[act] === n ? null : n }); }
       else if (act === 'issue') log({ issue: state.log[day]?.issue === v ? null : v });
       else if (act === 'keep') { const keep = { ...state.keep, [day]: !state.keep[day] }; save({ ...state, keep }, keep[day] ? 'Back to the planned session.' : 'Eased for today.'); }
@@ -153,7 +160,7 @@
         const sg = T().suggestions(state, env).find((s) => s.key === id);
         if (!sg) return;
         if (act === 'accept') save(T().accept(state, sg, day), 'Plan changed.'); else save({ ...state, dismissed: { ...state.dismissed, [id]: true } });
-      } else if (act === 'week') { this._trWeek = Math.max(-12, Math.min(3, (this._trWeek || 0) + Number(v))); this._trOpen = null; this.renderTraining(); }
+      } else if (act === 'week') { const [lo, hi] = this.trainingWeekLimits(state, env); this._trWeek = Number(v) === 0 ? 0 : Math.max(lo, Math.min(hi, this.trainingWeekOffset(state, env) + Number(v))); this._trOpen = null; this.renderTraining(); }
       else if (act === 'open') { this._trOpen = this._trOpen === id ? null : id; this.renderTraining(); }
       else if (act === 'skip') this.changeTrainingSession(id, { skipped: v === '1' });
       else if (act === 'load') this.loadTrainingRide(id);
@@ -172,8 +179,21 @@
       }
     },
 
+    /** The week on show, in weeks from now. While a plan of the rider's own waits to begin, that is its first week. */
+    trainingWeekOffset(state, env) {
+      const plan = T().year(state);
+      if (this._trWeek === undefined || this._trWeek === null) return plan && env.today < plan.start && state.startedAt >= plan.start ? Math.max(0, Math.round(T().diff(T().mondayOf(env.today), plan.weeks[0].start) / 7)) : 0;
+      return this._trWeek;
+    },
+    /** How far back and ahead the week can be turned, in weeks from now: a plan of the rider's own opens all of it. */
+    trainingWeekLimits(state, env) {
+      const plan = T().year(state), monday = T().mondayOf(env.today), off = (d) => Math.round(T().diff(monday, d) / 7);
+      return plan ? [Math.min(-12, off(plan.weeks[0].start)), Math.max(3, off(plan.weeks[plan.weeks.length - 1].start))] : [-12, 3];
+    },
+
     onTrainingChange(e) {
       const el = e.target, { state, env } = this.trainingNow(), day = env.today;
+      if (el.dataset.trFile !== undefined) { this.openPlanFile(el.files && el.files[0]); el.value = ''; return; }
       if (el.dataset.trLog) {
         const key = el.dataset.trLog, n = Number(el.value), [lo, hi] = key === 'weight' ? [30, 250] : [0, 500];
         if (el.value !== '' && !(n >= lo && n <= hi)) { this.showToast(key === 'weight' ? 'Enter a weight between 30 and 250 kg.' : 'Enter protein between 0 and 500 g.', 'warning'); el.value = state.log[day]?.[key] || ''; return; }
@@ -192,9 +212,11 @@
 
     /** The rider's own change to one session of the current week. */
     changeTrainingSession(id, patch) {
-      const { state, env } = this.trainingNow(), monday = T().mondayOf(env.today), week = state.weeks[monday];
+      const { state, env } = this.trainingNow(), plan = T().year(state), now = T().mondayOf(env.today), ahead = String(id).slice(0, 10);
+      const monday = plan && ahead > now && plan.byWeek.has(ahead) ? ahead : now; // the weeks ahead of a dated plan can be changed too
+      const week = state.weeks[monday] || (monday > now ? { from: monday, counted: [], sessions: VeloYearPlan.sessions(plan, monday) } : null);
       if (!week || !week.sessions.some((s) => s.id === id)) return;
-      this.saveTraining({ ...state, weeks: { ...state.weeks, [monday]: { ...week, at: Date.now(), sessions: T().withChanges(week.sessions, [{ id, ...patch }]) } } });
+      this.saveTraining({ ...state, weeks: { ...state.weeks, [monday]: { ...week, at: Date.now(), sessions: T().withChanges(week.sessions, [{ id, ...patch }], plan) } } });
       this.renderTraining();
       this.renderCalendarView();
     },
@@ -267,7 +289,7 @@
       this._hevySending = id;
       this.renderTraining();
       try {
-        const { routine, missing } = await this.postRoutineToHevy({ title: T().LIFT_DAYS[s.kind].title, day: fmtDay(s.date), rows: lift.rows, eased: lift.eased });
+        const { routine, missing } = await this.postRoutineToHevy({ title: s.title, day: fmtDay(s.date), rows: lift.rows, eased: lift.eased });
         this.markSentToHevy(s, state, env);
         this.showToast(`In Hevy under Routines: "${routine.title}".${missing.length ? ` Not in your Hevy list, so left out: ${missing.join(', ')}.` : ''}`, missing.length ? 'warning' : 'success');
       } catch (e) {
@@ -281,10 +303,19 @@
     /** Loads a planned ride, eased for today when needed, into the cockpit. */
     loadTrainingRide(id) {
       const { state, env } = this.trainingNow();
-      const s = [0, 7].flatMap((n) => T().viewWeek(state, T().addDays(T().mondayOf(env.today), n), env).sessions).find((x) => x.id === id);
+      const s = [0, 7, 7 * this.trainingWeekOffset(state, env)].flatMap((n) => T().viewWeek(state, T().addDays(T().mondayOf(env.today), n), env).sessions).find((x) => x.id === id);
       if (!s) return;
       const ride = s.date === env.today ? T().today(s, state, env).session : s;
       if (s.block && !ride.eased) { this.loadBlockSession(s.id); return; }
+      if (s.year) {
+        // The plan says exactly what to ride; the ramp test is the library's own.
+        const exact = ride.ride === 'test' ? DEFAULT_WORKOUT_LIBRARY.find((w) => w.id === 'ramp') : VeloYearPlan.workout(ride);
+        if (exact) {
+          this.loadWorkoutObjectIntoCockpit(ride.ride === 'test' ? exact : { ...exact, id: `tr_${s.id}_${Date.now()}`, title: ride.title });
+          this.showToast('Ride loaded - press START when ready.', 'success');
+          return;
+        }
+      }
       const focus = ride.focus === 'long' || ride.focus === 'test' ? 'endurance' : ride.focus;
       const { workout } = this.aiCoach.buildWorkout(focus, this.aiCoach.getPhysiologicalContext(focus, ride.min, 'ftp'));
       this.loadWorkoutObjectIntoCockpit({ ...workout, id: `tr_${s.id}_${Date.now()}`, title: `${ride.title} (${ride.min}m)` });
@@ -300,19 +331,30 @@
       if (setBtn) { setBtn.hidden = !on; setBtn.setAttribute('aria-expanded', String(!!this._trSettings)); }
       this.setText('trainingSub', on ? this.trainingSubtitle(state, env) : 'Lifting, riding and running in one week that adjusts to what you really do.');
       const focusId = root.contains(document.activeElement) ? document.activeElement.id : '';
-      if (!on) root.innerHTML = this.trainingFormHtml(state, env);
+      const plan = T().year(state), file = this.trainingPlanFileHtml(state, env);
+      if (state.follow && !plan) root.innerHTML = `<section class="card tr-card"><h3 class="card-title">Your plan file is not on this device yet</h3><p class="field-help">It comes with the next sync. You can also load it here.</p></section>${file}${on ? '' : this.trainingFormHtml(state, env)}`;
+      else if (!on) root.innerHTML = `${file}${this.trainingFormHtml(state, env)}`;
       else {
-        const week = T().viewWeek(state, T().addDays(T().mondayOf(env.today), 7 * (this._trWeek || 0)), env);
-        root.innerHTML = `${this._trSettings ? this.trainingFormHtml(state, env) : ''}
-          <div class="tr-grid"><div class="tr-main">${this.trainingTodayHtml(state, env)}${this.trainingSuggestionsHtml(state, env)}${this.trainingWeekHtml(week, state, env)}</div>
+        const week = T().viewWeek(state, T().addDays(T().mondayOf(env.today), 7 * this.trainingWeekOffset(state, env)), env);
+        root.innerHTML = `${this._trSettings || this._planPreview || this._planError ? `${file}${this._trSettings && this.trainingUsesForm(state, env) ? this.trainingFormHtml(state, env) : ''}` : ''}${plan ? this.trainingYearHtml(state, env) : ''}
+          <div class="tr-grid"><div class="tr-main">${this.trainingTodayHtml(state, env)}${plan ? this.trainingCoachHtml(state, env) : this.trainingSuggestionsHtml(state, env)}${this.trainingWeekHtml(week, state, env)}</div>
           <div class="tr-side">${this.trainingCheckinHtml(state, env)}${this.trainingLoadHtml(env)}</div></div>
-          ${this.trainingProgressHtml(state, env)}${this.trainingWhyHtml()}`;
+          ${plan ? this.trainingStandingHtml(state, env) : ''}${this.trainingProgressHtml(state, env)}${this.trainingWhyHtml()}`;
+        if (plan) this.maybePlanReview();
       }
       if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
     },
 
+    /** The weekly rules only decide the days before the rider's own plan begins; after that their settings say nothing. */
+    trainingUsesForm(state, env) {
+      const plan = T().year(state);
+      return !plan || (state.startedAt < plan.start && env.today < plan.start);
+    },
+
     trainingSubtitle(state, env) {
-      const i = T().weekInfo(state, T().mondayOf(env.today));
+      const i = T().weekInfo(state, T().mondayOf(env.today)), plan = T().year(state);
+      if (plan && env.today < plan.start && state.startedAt >= plan.start) return `${plan.title} - starts on ${fmtDay(plan.start, { weekday: 'long', month: 'long', day: 'numeric' })}`;
+      if (i.year) return i.over ? `${plan.title} - finished` : `${plan.title} - week ${i.index} of ${i.total}${i.block ? `, ${i.block}` : ''}${i.light ? ', an easier week' : ''}`;
       return `${T().FOCUS[state.options.focus].label} - week ${i.index} of ${i.total}${i.light ? ', a lighter week' : ''}`;
     },
 
@@ -346,6 +388,7 @@
 
     /** What a session asks for: exercises, the run steps, or the ride. */
     trainingDoseHtml(s, state, env, ease = false) {
+      if (s.year && T().year(state)) return this.trainingYearDoseHtml(s, state, env, ease);
       if (s.sport === 'lift') return this.trainingLiftHtml(T().liftPlan(s, state, env, { ease })) + (T().customLift(s, state) ? `<p class="hint">Your version, made with the coach. <button type="button" class="link-btn" data-tr="uncustom" data-id="${esc(s.id)}">Back to the planned exercises</button></p>` : '<p class="hint">Weights are for your best set. Warm up first, and keep about two reps in reserve.</p>');
       if (s.sport === 'run') {
         if (s.walk) return '<p class="tr-dose">30 minutes at a pace where you can talk easily.</p>';
@@ -355,7 +398,22 @@
       return `<p class="tr-dose">${esc(RIDE[s.focus] || '')}</p>`;
     },
 
+    /** The same for a session of the rider's own plan: its exact numbers, what the coach changed, and the plan's own words. */
+    trainingYearDoseHtml(s, state, env, ease = false) {
+      const plan = T().year(state), Y = VeloYearPlan, lift = s.sport === 'lift' ? plan.lifts[s.lift] : null, custom = T().customLift(s, state);
+      const coach = s.coach ? `<p class="tr-coached">${icon('sparkles')}<span>${esc(s.coach)}${s.was && s.was.title !== s.title ? ` Your plan had: ${esc(Y.lower(s.was.title))}.` : s.was && s.was.min !== s.min ? ` Your plan had ${esc(Y.hm(s.was.min))}.` : ''}</span></p>` : '';
+      const note = !ease && s.note ? `<p class="hint">${esc(s.note)}</p>` : '';
+      if (lift) {
+        const rir = Y.rir(plan, s), left = rir.length > 1 && rir[0] !== rir[1] ? `${rir[0]}–${rir[1]} reps` : `${rir[0]} rep${rir[0] === 1 ? '' : 's'}`;
+        return this.trainingLiftHtml(T().liftPlan(s, state, env, { ease })) + (custom ? `<p class="hint">Your version, made with the coach. <button type="button" class="link-btn" data-tr="uncustom" data-id="${esc(s.id)}">Back to the planned exercises</button></p>` : `<p class="hint">Stop each set with ${left} left.${lift.finish && !ease ? ` ${esc(lift.finish)}` : ''}</p>${note}`);
+      }
+      if (s.sport === 'run') return `${coach}<p class="tr-dose">Run ${Y.n1(s.km)} km easily</p><p class="hint">Walk 5 minutes before and after. Slowly enough to speak in full sentences${plan.rules.runCap ? `, under ${plan.rules.runCap} bpm` : ''}.</p>${note}`;
+      const t = Y.rideText(s, env.ftp);
+      return `${coach}<p class="tr-dose">${esc(t.main)}</p>${t.detail ? `<p class="hint">${esc(t.detail)}</p>` : ''}${note}`;
+    },
+
     trainingTodayHtml(state, env) {
+      const plan = T().year(state), tip = plan && plan.tips[env.today];
       const week = T().viewWeek(state, T().mondayOf(env.today), env);
       const open = week.sessions.filter((s) => s.date === env.today && s.status === 'planned');
       const done = [...week.sessions.filter((s) => s.status === 'done' && s.doneOn === env.today).map((s) => ({ id: s.activity, sport: s.sport, title: s.actualTitle, min: s.actualMin })),
@@ -364,8 +422,8 @@
         const d = T().today(s, state, env), x = d.session, S = SPORT[s.sport], rest = d.action === 'rest', changed = d.action !== 'keep';
         const why = d.undone ? '' : changed ? `<p class="tr-reason">${esc(d.reasons.join(' '))}</p>` : d.reasons.length ? `<p class="tr-reason soft">${esc(d.reasons[0])} One mild sign alone is no reason to change the session.</p>` : '';
         return `<article class="tr-today" style="--tc:${S.color}">
-          <div class="tr-today-head"><span class="tr-ic">${icon(S.icon)}</span><div><h3>${esc(rest ? d.title : x.title)}</h3><span class="tr-meta">${rest ? `Planned: ${esc(s.title)}` : `${S.name}, about ${x.min} min`}</span></div>
-            ${changed ? `<span class="chip chip-amber chip-xs">${rest ? 'Rest' : 'Eased'}</span>` : ''}</div>
+          <div class="tr-today-head"><span class="tr-ic">${icon(S.icon)}</span><div><h3>${esc(rest ? d.title : x.title)}</h3><span class="tr-meta">${rest ? `Planned: ${esc(s.title)}` : `${S.name}, about ${VeloYearPlan.hm(x.min)}`}</span></div>
+            ${changed ? `<span class="chip chip-amber chip-xs">${rest ? 'Rest' : 'Eased'}</span>` : s.flag && !s.event ? `<span class="chip chip-lime chip-xs">${esc(s.flag)}</span>` : ''}</div>
           ${why}${rest ? '' : this.trainingDoseHtml(x, state, env, changed)}
           <div class="btn-row">
             ${x.sport === 'ride' && !rest ? `<button type="button" class="btn btn-primary" data-tr="load" data-id="${esc(s.id)}">${icon('play')}Load ride</button>` : ''}${this.trainingHevyButton(s, state, env)}
@@ -375,10 +433,11 @@
           ${d.evidence.length ? `<details class="tr-why"><summary>Why</summary><ul>${this.trainingEvidenceHtml(d.evidence)}</ul></details>` : ''}
         </article>`;
       }).join('');
-      const next = week.sessions.filter((s) => s.status === 'planned' && s.date > env.today)[0];
-      const nothing = open.length ? '' : `<p class="tr-none">${done.length ? 'Nothing more planned today.' : 'Rest day. Recovery is part of the plan.'}${next ? ` Next: ${esc(next.title)} on ${fmtDay(next.date)}.` : ' A new week starts on Monday.'}</p>`;
+      const next = week.sessions.filter((s) => s.status === 'planned' && s.date > env.today)[0] || (plan ? T().viewWeek(state, T().addDays(week.monday, 7), env).sessions.find((s) => s.status === 'planned') : null);
+      const waits = plan && env.today < plan.start && state.startedAt >= plan.start;
+      const nothing = open.length ? '' : `<p class="tr-none">${done.length ? 'Nothing more planned today.' : waits ? 'Your plan has not started yet, so today is yours.' : 'Rest day. Recovery is part of the plan.'}${next ? ` Next: ${esc(next.title)} on ${T().diff(env.today, next.date) < 7 ? fmtDay(next.date) : fmtDay(next.date, { weekday: 'long', month: 'long', day: 'numeric' })}.` : ' A new week starts on Monday.'}</p>`;
       return `<section class="card tr-card tr-o1"><div class="tr-head"><h3 class="card-title">Today</h3><button type="button" class="btn btn-sm btn-ghost" data-tr="coach">${icon('sparkles')}Ask the coach</button></div>
-        ${done.map((a) => this.trainingDoneHtml(a, state)).join('')}${items}${nothing}</section>`;
+        ${done.map((a) => this.trainingDoneHtml(a, state)).join('')}${items}${nothing}${tip ? `<p class="tr-tip">${esc(tip)}</p>` : ''}</section>`;
     },
 
     trainingDoneHtml(a, state) {
@@ -390,45 +449,48 @@
     trainingSuggestionsHtml(state, env) {
       const list = T().suggestions(state, env);
       if (!list.length) return '';
-      return `<section class="card tr-card tr-o3"><h3 class="card-title">Suggested changes</h3>${list.map((s) => `<div class="tr-sg"><div><b>${esc(s.title)}</b><p>${esc(s.reason)}</p>${s.evidence.length ? `<details class="tr-why"><summary>Why</summary><ul>${this.trainingEvidenceHtml(s.evidence)}</ul></details>` : ''}</div>
-        <div class="btn-row">${s.type === 'end' ? '<button type="button" class="btn btn-primary" data-tr="settings">Choose the next goal</button>' : `<button type="button" class="btn btn-primary" data-tr="accept" data-id="${esc(s.key)}">Accept</button>`}<button type="button" class="btn" data-tr="dismiss" data-id="${esc(s.key)}">No thanks</button></div></div>`).join('')}</section>`;
+      return `<section class="card tr-card tr-o3"><h3 class="card-title">Suggested changes</h3>${list.map((s) => this.trainingSuggestionHtml(s)).join('')}</section>`;
     },
 
     trainingWeekHtml(week, state, env) {
-      const off = this._trWeek || 0, done = week.sessions.filter((s) => s.status === 'done').length;
+      const off = this.trainingWeekOffset(state, env), done = week.sessions.filter((s) => s.status === 'done').length;
       const label = off === 0 ? 'This week' : off === 1 ? 'Next week' : `Week of ${shortDay(week.monday)}`;
       const days = Array.from({ length: 7 }, (_, i) => T().addDays(week.monday, i)).map((d) => {
         const own = week.sessions.filter((s) => (s.status === 'done' ? s.doneOn : s.date) === d), extra = week.extra.filter((a) => a.day === d);
         const chips = own.map((s) => {
-          const S = SPORT[s.sport], text = { done: 'Done', missed: 'Missed', skipped: 'Skipped' }[s.status] || `${s.min} min`;
+          const S = SPORT[s.sport], text = { done: 'Done', missed: 'Missed', skipped: 'Skipped' }[s.status] || VeloYearPlan.hm(s.min);
           return `<button type="button" class="tr-chip ${s.status}" style="--tc:${S.color}" data-tr="open" data-id="${esc(s.id)}" aria-expanded="${this._trOpen === s.id}">${icon(s.status === 'done' ? 'check' : S.icon)}<span>${esc(s.title)}</span><small class="num">${text}</small></button>`;
         }).join('') + extra.map((a) => `<button type="button" class="tr-chip done extra" style="--tc:${(SPORT[a.sport] || SPORT.other).color}" data-tr="ride" data-id="${esc(a.id)}">${icon('check')}<span>${esc(a.title)}</span><small class="num">${Math.round(a.min)} min</small></button>`).join('');
         return `<div class="tr-day ${d === env.today ? 'today' : ''}"><span class="tr-dname">${T().DAY_NAMES[T().dow(d)]}<b class="num">${Number(d.slice(8))}</b></span><div class="tr-chips">${chips || '<span class="tr-rest">Rest</span>'}</div></div>`;
       }).join('');
       const open = week.sessions.find((s) => s.id === this._trOpen);
-      return `<section class="card tr-card tr-o4"><div class="tr-head"><div><h3 class="card-title">${label}</h3><span class="tr-meta">${off > 0 ? 'A preview: it is planned again from what you do until then' : `${done} of ${week.sessions.length} sessions done`}${week.info.light ? ' - lighter week' : ''}</span></div>
-        <div class="tr-nav"><button type="button" class="btn btn-sm" id="trPrev" data-tr="week" data-v="-1" aria-label="Previous week">${icon('left')}</button><button type="button" class="btn btn-sm" id="trNext" data-tr="week" data-v="1" aria-label="Next week"${off >= 3 ? ' disabled' : ''}>${icon('right')}</button></div></div>
+      const [lo, hi] = this.trainingWeekLimits(state, env), info = week.info, year = info.year && !info.before && !info.over;
+      const meta = year ? [`Week ${info.index}`, info.block, info.kind === 'easy' ? 'easier week' : '', off > 0 ? 'weights follow what you do until then' : `${done} of ${week.sessions.length} done`].filter(Boolean).map(esc).join(' · ')
+        : `${off > 0 ? 'A preview: it is planned again from what you do until then' : `${done} of ${week.sessions.length} sessions done`}${info.light ? ' - lighter week' : ''}`;
+      return `<section class="card tr-card tr-o4" id="trWeek"><div class="tr-head"><div><h3 class="card-title">${label}</h3><span class="tr-meta">${meta}</span></div>
+        <div class="tr-nav">${Math.abs(off) > 1 ? '<button type="button" class="btn btn-sm" data-tr="week" data-v="0">This week</button>' : ''}<button type="button" class="btn btn-sm" id="trPrev" data-tr="week" data-v="-1" aria-label="Previous week"${off <= lo ? ' disabled' : ''}>${icon('left')}</button><button type="button" class="btn btn-sm" id="trNext" data-tr="week" data-v="1" aria-label="Next week"${off >= hi ? ' disabled' : ''}>${icon('right')}</button></div></div>
         <div class="tr-week">${days}</div>${open ? this.trainingDetailHtml(open, week, state, env) : ''}</section>`;
     },
 
     /** One session of the week: planned next to done, or its content with the ways to change it. */
     trainingDetailHtml(s, week, state, env) {
-      const T_ = T(), current = week.monday === T_.mondayOf(env.today);
+      const T_ = T(), current = week.monday === T_.mondayOf(env.today) || (!!s.year && week.monday > T_.mondayOf(env.today));
       if (s.status === 'done') {
         const a = env.activities.find((x) => x.id === s.activity);
         let body = `<p class="tr-dose">Planned ${s.min} min, done ${s.actualMin} min${s.doneOn !== s.date ? ` (moved from ${fmtDay(s.date)})` : ''}</p>`;
         if (s.sport === 'lift' && a && a.lifts.length) {
           const before = { ...env, today: a.day, activities: env.activities.filter((x) => x.day < a.day) };
           const plan = T_.liftPlan(s, state, before);
-          body += `<ul class="tr-lifts">${plan.map((p) => { const d = a.lifts.find((x) => x.title === p.name) || a.lifts.find((x) => T_.SLOTS[p.slot][0].test(x.title)); return `<li><div class="tr-lift"><b>${esc(d ? d.title : p.name)}</b><span class="num">${d ? `${d.sets} sets, best ${d.bestWeightKg > 0 ? `${d.bestWeightKg} kg x ` : ''}${d.bestReps || '-'}` : 'Not done'}</span></div><small>Planned ${p.sets} x ${p.target}${p.weight ? ` at ${p.weight} kg` : ''}</small></li>`; }).join('')}</ul>`;
+          body += `<ul class="tr-lifts">${plan.map((p) => { const d = a.lifts.find((x) => x.title === p.name) || (p.slot && a.lifts.find((x) => T_.SLOTS[p.slot][0].test(x.title))); return `<li><div class="tr-lift"><b>${esc(d ? d.title : p.name)}</b><span class="num">${d ? `${d.sets} sets, best ${d.bestWeightKg > 0 ? `${d.bestWeightKg} kg x ` : ''}${d.bestReps || '-'}` : 'Not done'}</span></div><small>Planned ${p.sets} x ${p.target}${p.weight ? ` at ${p.weight} kg` : ''}</small></li>`; }).join('')}</ul>`;
         } else if (a && a.sport === 'ride' && a.watts) body += `<p class="hint">${Math.round(a.watts)} W normalized${a.ifac ? `, intensity ${a.ifac.toFixed(2)}` : ''}${a.tss ? `, ${Math.round(a.tss)} TSS` : ''}${a.avgHr ? `, ${Math.round(a.avgHr)} bpm` : ''}.</p>`;
         else if (a && a.sport === 'run' && a.km > 0) { const pace = a.min / a.km; body += `<p class="hint">${a.km.toFixed(1)} km at ${Math.floor(pace)}:${String(Math.floor((pace % 1) * 60)).padStart(2, '0')} per km${a.avgHr ? `, ${Math.round(a.avgHr)} bpm` : ''}.</p>`; }
+        if (s.year && s.ride && s.ride !== 'test') { const p = VeloYearPlan.load(VeloYearPlan.intervals(s.ride, { power: s.power })); if (a && a.ifac) body += `<p class="hint">Planned: ${esc(VeloYearPlan.rideText(s, env.ftp).main)}, intensity ${p.ifac.toFixed(2)}.</p>`; }
         return `<div class="tr-detail"><h4>${esc(s.title)}</h4>${body}<div class="btn-row"><button type="button" class="btn" data-tr="ride" data-id="${esc(s.activity)}">Open the activity</button></div></div>`;
       }
       const days = Array.from({ length: 7 }, (_, i) => T_.addDays(week.monday, i)).filter((d) => d >= env.today || d === s.date);
       const change = current && !s.block ? `${s.status !== 'skipped' ? `<label class="tr-move"><span>Move to</span><select class="input-field" id="trMove" data-tr-move="${esc(s.id)}">${days.map((d) => `<option value="${d}"${d === s.date ? ' selected' : ''}>${fmtDay(d)}</option>`).join('')}</select></label>` : ''}
         <button type="button" class="btn" data-tr="skip" data-v="${s.status === 'skipped' ? '0' : '1'}" data-id="${esc(s.id)}">${s.status === 'skipped' ? 'Put it back' : 'Skip'}</button>` : '';
-      return `<div class="tr-detail"><h4>${esc(s.title)}, ${fmtDay(s.date)}, ${s.min} min</h4>${this.trainingDoseHtml(s, state, env, s.sport === 'lift' && !!this.trainingLift(s, state, env)?.eased)}
+      return `<div class="tr-detail"><h4>${esc(s.title)}, ${fmtDay(s.date)}, ${VeloYearPlan.hm(s.min)}</h4>${this.trainingDoseHtml(s, state, env, s.sport === 'lift' && !!this.trainingLift(s, state, env)?.eased)}
         <div class="btn-row">${s.sport === 'ride' && s.status === 'planned' ? `<button type="button" class="btn btn-primary" data-tr="load" data-id="${esc(s.id)}">${icon('play')}Load ride</button>` : ''}${this.trainingHevyButton(s, state, env)}${change}</div></div>`;
     },
 
@@ -460,7 +522,7 @@
         <div class="tr-goals">
           ${tile('lift', 'Strength', p.strength === null ? '-' : signed(p.strength, '%'), p.strength === null ? 'Needs about six weeks of lifts with weights' : `Estimated best lifts against six weeks before: ${lifts}`)}
           ${tile('ride', 'FTP', p.ftp ? `${Math.round(p.ftp)} W` : '-', p.ftpChange === null ? 'The six-week change shows once FTP has been tracked that long' : `${signed(p.ftpChange, ' W')} in six weeks`)}
-          ${tile('run', '5 km easily', `Step ${p.run.step} of ${p.run.total}`, p.longest ? `Longest run in 30 days: ${p.longest} km` : esc(T().runText(p.run.step)))}
+          ${T().year(state) ? tile('run', 'Longest run', p.longest ? `${p.longest} km` : '-', 'In the last 30 days') : tile('run', '5 km easily', `Step ${p.run.step} of ${p.run.total}`, p.longest ? `Longest run in 30 days: ${p.longest} km` : esc(T().runText(p.run.step)))}
           ${tile('other', 'Body weight', p.weight ? `${p.weight} kg` : '-', p.rate === null ? 'Weigh in a few times a week for two weeks to see the trend' : `${signed(p.rate, '%')} a week`)}
         </div>
         <h4 class="tr-sub">Hard sets per muscle a week <span class="hint">Four-week average, main muscle of each lift only. Line at 10</span></h4>

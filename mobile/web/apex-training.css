@@ -243,10 +243,83 @@
 .apex-native .av-plan-title.long { font-size: clamp(31px, 9.6vw, 39px); }
 .apex-native .av-today .av-tr-also { margin: 0 0 12px; font-size: 14px; line-height: 1.4; }
 .av-today .av-tr-brief { margin: 0 0 14px; }
+.av-today .av-tr-run { margin: 6px 0 16px; }
 .av-today .av-day-also { margin: 0 0 12px; }
 .av-today .av-tr-stairs { height: 62px; margin: 8px 0 0; }
 .av-today .av-tr-stairs-text { margin-bottom: 14px; }
 .av-week-day .av-week-bars > i.planned { color: var(--av-accent); }
+
+.apex-native #ownPlanCard { display: none !important; } /* the My Training row on Train says it */
+
+/* --- A dated plan of the rider's own (js/app-year-plan.js draws these cards for the desktop too) --- */
+.apex-native .av-tr .card > .card-title, .apex-native .av-tr .tr-head .card-title { margin: 0; font: 800 27px/1.1 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--text-1); }
+.apex-native .av-tr .tr-head { margin: 0; align-items: flex-start; }
+.apex-native .av-tr .tr-head .tr-meta { display: block; margin-top: 3px; font: 500 14px/1.4 var(--font-sans); color: var(--text-2); }
+.apex-native .av-tr :is(.hint, .field-help) { font-size: 14.5px; line-height: 1.5; color: var(--text-2); }
+.av-tr-flag.soft { color: var(--av-on-tonal); background: rgba(255, 255, 255, .1); }
+.apex-native .av-tr-main { margin: 14px 0 0; font: 800 29px/1.12 var(--font-display); color: color-mix(in srgb, var(--sport, var(--av-accent)) 45%, white); text-wrap: balance; }
+.av-tr-coached { display: flex; gap: 10px; margin: 12px 0 0; padding: 12px 14px; border-radius: 18px; background: rgba(255, 255, 255, .07); font-size: 14.5px; line-height: 1.45; color: var(--text-1); }
+.av-tr-coached .ic { flex: none; width: 19px; height: 19px; margin-top: 1px; color: var(--av-sun-2); }
+.apex-native #view-training .av-tr-tip { background: linear-gradient(160deg, color-mix(in srgb, var(--av-sun-2) 24%, var(--av-card-top)), var(--bg-3) 85%); }
+.apex-native .av-tr-tip h3 { margin: 0; font: 800 21px/1.1 var(--font-display); color: var(--text-1); }
+.av-tr-tip p { margin: 8px 0 0; font-size: 15.5px; line-height: 1.5; color: var(--text-1); }
+
+.apex-native .av-tr .card { order: 0; } /* the desktop's narrow page has an order of its own */
+.apex-native .coach-side { grid-template-columns: minmax(0, 1fr); }
+.apex-native .coach-side > .card { width: 100%; box-sizing: border-box; }
+
+/* The year: slide along the ridge. The band around it is as wide as the card, so a thumb finds it anywhere. */
+.apex-native #view-training .tr-year { padding-bottom: 18px; background: radial-gradient(120% 200px at 90% 0, color-mix(in srgb, var(--av-halo) 20%, transparent), transparent 70%), linear-gradient(180deg, var(--av-card-top), var(--bg-3) 320px); }
+.apex-native .av-tr .yr { height: 210px; margin: 0; }
+.apex-native .av-tr .yr-blocks { height: 8px; margin-top: 6px; }
+.apex-native .av-tr .yr-blocks span { height: 0; padding: 0; border-top-width: 4px; border-radius: 4px; font-size: 0; }
+.apex-native .av-tr .yr-pin::before { width: 20px; height: 20px; }
+.apex-native .av-tr .yr-now { display: block; min-height: 178px; margin-top: 14px; padding: 16px; border-radius: 22px; background: rgba(255, 255, 255, .06); }
+.apex-native .av-tr .yr-now b { display: block; margin: 0; font: 800 34px/1 var(--font-display); color: var(--text-1); }
+.apex-native .av-tr .yr-now .tr-meta { display: block; margin-top: 6px; font: 500 14.5px/1.4 var(--font-sans); color: var(--text-2); }
+.apex-native .av-tr .yr-now :is(strong, small) { margin-top: 8px; font-size: 15px; line-height: 1.4; }
+.apex-native .av-tr .yr-now .btn { width: 100%; justify-content: center; margin-top: 14px; background: rgba(255, 255, 255, .1); }
+.apex-native .av-tr .yr-next { display: block; margin: 8px 0 0; }
+.apex-native .av-tr .yr-next li { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 14px; padding: 11px 0; border-left: 0; border-top: 1px solid var(--line); font-size: 15.5px; }
+.apex-native .av-tr .yr-next li:first-child { border-top: 0; }
+.apex-native .av-tr .yr-next span { flex: none; font-size: 14px; }
+
+.apex-native .av-tr .tr-say { margin: 12px 0 0; font-size: 17px; line-height: 1.45; color: var(--text-1); }
+.apex-native .av-tr .tr-points li { padding: 6px 0 6px 22px; font-size: 15px; }
+.apex-native .av-tr .tr-points li::before { top: 13px; width: 9px; height: 9px; }
+.apex-native .av-tr .tr-coach .tr-sub { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 6px; font: 800 21px/1.1 var(--font-display); color: var(--text-1); }
+.apex-native .av-tr .tr-did li { padding: 11px 0; font-size: 15.5px; }
+.apex-native .av-tr .tr-did small { margin-top: 4px; font-size: 14px; }
+.apex-native .av-tr .tr-coach .av-tr-sg { padding-top: 6px; }
+.apex-native .av-tr .tr-ask label { margin-bottom: 10px; font-size: 16px; font-weight: 650; }
+.apex-native .av-tr .tr-askrow { flex-direction: column; gap: 10px; }
+.apex-native .av-tr .tr-askrow .input-field { flex: none; width: 100%; min-height: 54px; }
+.apex-native .av-tr .tr-askrow .btn { width: 100%; min-height: 54px; justify-content: center; }
+.apex-native .av-tr :is(.tr-coach, .tr-planfile) .tr-reason { font-size: 15px; line-height: 1.5; }
+
+.apex-native .av-tr .tr-you .tr-goals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.apex-native .av-tr .tr-goal { padding: 14px; border: 0; border-radius: 22px; background: color-mix(in srgb, var(--tc) 9%, var(--av-field)); }
+.apex-native .av-tr .tr-goal > span { font-size: 14.5px; font-weight: 600; color: var(--text-1); }
+.apex-native .av-tr .tr-goal b { display: block; margin: 8px 0 4px; font: 850 38px/1 var(--font-display); color: var(--text-1); white-space: nowrap; }
+.apex-native .av-tr .tr-goal b small { margin-left: 2px; font: 600 14px var(--font-sans); color: var(--text-2); }
+.apex-native .av-tr .tr-goal > small { display: block; font-size: 13.5px; line-height: 1.4; color: var(--text-2); }
+.apex-native .av-tr .tr-goal em { margin-top: 5px; font-size: 13.5px; font-weight: 650; }
+
+.apex-native .av-tr .tr-planfile .tr-planname { margin: 14px 0 4px; font: 850 52px/.95 var(--font-display); color: var(--text-1); overflow-wrap: anywhere; }
+.apex-native .av-tr .tr-planfacts { font: 600 15px/1.45 var(--font-sans); }
+.apex-native .av-tr .tr-planfile .btn { flex: 1 1 auto; justify-content: center; }
+.apex-native .av-tr .tr-planfile .btn-primary { flex-basis: 100%; min-height: 60px; font-size: 18px; }
+.apex-native .av-tr .tr-switch { min-height: 48px; padding: 4px 0; }
+.apex-native .av-tr .tr-switch input { appearance: none; position: relative; width: 52px; height: 44px; margin: -6px 0; border: 0; background: none; cursor: pointer; }
+.apex-native .av-tr .tr-switch input::before { content: ''; position: absolute; inset: 8px 0; border-radius: 14px; background: rgba(255, 255, 255, .26); transition: background .18s; }
+.apex-native .av-tr .tr-switch input::after { content: ''; position: absolute; top: 11px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .18s; }
+.apex-native .av-tr .tr-switch input:checked::before { background: #2f8fd0; }
+.apex-native .av-tr .tr-switch input:checked::after { transform: translateX(24px); }
+.apex-native .av-tr .tr-switch input:focus-visible { outline: none; }
+.apex-native .av-tr .tr-switch input:focus-visible::before { outline: 3px solid #fff; outline-offset: 2px; }
+.apex-native .av-tr .tr-switch b { font-size: 16px; }
+.apex-native .av-tr .tr-switch small { font-size: 14px; }
+.av-tr-back { width: 100%; justify-content: center; margin-top: 10px; }
 
 @media (max-width: 370px) { .av-tr-tired-row { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; } .av-tr-body { width: 104px; } .av-tr-count > .av-sport { display: none; } .av-tr-scale small { font-size: 11.5px; } }
 @media (prefers-reduced-motion: reduce) { .av-tr-body .heart { animation: none; } }

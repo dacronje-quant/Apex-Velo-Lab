@@ -39,6 +39,7 @@ The **Training** page holds one week for all three sports. It is worked out from
 - **Suggestions.** A missed session is moved when there is room for it, otherwise left out. It is never doubled up. After two weeks below plan the app offers a smaller plan. Nothing in the week changes until you accept.
 - **Tiredness** is shown apart for legs, upper body, heart and lungs, and running impact. These bars are estimates, compared with your own last six weeks once there is enough history. No proven formula joins the three sports.
 - **Goals** shows estimated strength, FTP, the run step, body weight trend and hard sets per muscle. Weight and protein are typed in on the check-in.
+- **Your own dated plan.** Load a plan file with fixed weeks, tests and events, and the page follows it: the whole plan as a mountain range, today's session from it, and weights, runs and long rides that adjust to what you really did. Once a week the coach looks at it and proposes changes for you to accept. See [YEAR-PLAN.md](YEAR-PLAN.md).
 - **The coach knows it.** The AI Coach gets the plan, what was done and the check-in with every question and workout request.
 
 In the Android app the page is under **Train > My Training**. Once a plan is running, Today, Train, the coach's top line and the home-screen widget show the day's session, and a planned ride starts from any of them. The gear on the page opens the plan's settings.
@@ -409,6 +410,8 @@ js/
   velo-sport-science.js  Graded evidence base, AI evidence brief, citation check, progression steps
   velo-ai-coach.js    Goals, context, offline engine, week plan, Claude/Gemini prompt
   velo-training.js    My Training: one week of lifting, riding and running, next weights, run steps, daily easing, suggestions, progress (pure)
+  velo-year-plan.js   A dated plan of the rider's own: file, weeks, weights and lengths that follow what was done, suggestions (pure)
+  velo-plan-coach.js  The coach that updates that plan: prompt, check of every proposal, review without an AI (pure)
   velo-block-planner.js  Training blocks: periodisation, session placement, post-ride review
   velo-workouts.js    Workout library
   velo-biomech.js     Pedal-stroke polar view (phone Pedal screen)
@@ -433,6 +436,7 @@ js/
   app-coach.js        AI engine settings and switchers, the coach's live numbers, evidence list, markdown renderer (mixin)
   app-block.js        Training plan options, the plan beside the chat and planned sessions on the calendar (mixin)
   app-training.js     My Training page, check-in, planned sessions on the calendar, the plan for the coach (mixin)
+  app-year-plan.js    My Training with a dated plan: file, year ridge, coach card, weekly review, coach chat (mixin)
   app-strava.js       Send to Strava: upload, status per ride, workout image (mixin)
   velo-dedupe.js      Fuzzy duplicate detection (start, overlap, duration, distance, energy)
   velo-strava-sync.js Sync from Strava: range, 3-layer dedupe, power streams, refresh plan, validation (pure logic)

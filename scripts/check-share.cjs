@@ -6,6 +6,7 @@ const findings = [];
 for (const relative of files) {
   const file = path.join(root, relative); if (!fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
   if (/^(?:\.env(?!\.example$)|\.strava-tokens|\.private-review\/|data\/(?!README\.md$|sample_sweetspot_ride\.tcx$)|test-output\/|node_modules\/)/.test(relative)) findings.push(relative + ': private runtime file');
+  if (relative.endsWith('.json') && /"format"\s*:\s*"apex-plan"/.test(fs.readFileSync(file, 'utf8'))) findings.push(relative + ': personal training plan');
   if (/\.(?:js|cjs|html|md|ps1|json|bat|yml|yaml)$/.test(relative) || relative === '.env.example') {
     const s = fs.readFileSync(file, 'utf8');
     if (/(?:sk-ant-[A-Za-z0-9_-]{24,}|sk-proj-[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(s)) findings.push(relative + ': possible credential');

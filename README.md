@@ -24,7 +24,7 @@ No account, no cloud service, no subscription. Your rides stay in your browser a
 **Workout library** - SweetSpot, threshold, VO2 and endurance sessions with interval profiles
 ![Workout library](docs/images/workouts.png)
 
-**My Training** - one plan for lifting, riding and running that follows what you actually do and eases off when you need it
+**My Training** - one plan for lifting, riding and running that follows what you actually do and eases off when you need it. It can also follow [a dated plan of your own](docs/YEAR-PLAN.md)
 
 **AI Coach** - one chat for everything AI: ask about your riding, create a workout or plan your training, in your own words
 ![AI Coach](docs/images/ai-coach.png)

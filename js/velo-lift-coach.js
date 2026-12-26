@@ -102,7 +102,7 @@ class VeloLiftCoach {
       chosen ? `THEY PICKED THIS PLANNED SESSION AS THE STARTING POINT: ${chosen.id}.\n` : '',
       block('LIFTING SESSIONS STILL OPEN IN THEIR PLAN THIS WEEK', ctx.sessions.map((s) => `- id ${s.id}, ${T.DAY_NAMES[T.dow(s.date)]} ${s.date}${s.date === today ? ' (today)' : ''}, "${s.title}": ${L.rowsText(s.rows)}`).join('\n')),
       block('THEIR COMBINED PLAN AND STATE', T.brief(state, env)),
-      block('THEIR OWN PLAN (text they pasted; find the week and day that fits the date. Where it differs from the combined plan, this one leads)', ctx.own ? ctx.own.slice(0, L.MAX_PLAN) : ''),
+      block(`THEIR OWN PLAN (text they pasted; ${T.year(state) ? 'background only: the dated plan above leads' : 'find the week and day that fits the date. Where it differs from the combined plan, this one leads'})`, ctx.own ? ctx.own.slice(0, L.MAX_PLAN) : ''),
       `MAIN GOAL: ${T.FOCUS[state.options.focus].label}. They also ride and run, so leg work has to fit around hard and long rides.`,
       `TIREDNESS LEFT (estimates): ${Object.entries(F).map(([k, v]) => `${k} ${v.level}`).join(', ')}. CHECK-IN TODAY: feeling ${log.feel || '-'}/5, leg soreness ${log.legs || '-'}/5, ${log.issue || 'no pain or illness reported'}.${env.readiness && env.readiness.label ? ` RECOVERY: ${env.readiness.label}${(env.readiness.reasons || []).length ? ` (${env.readiness.reasons.join('; ')})` : ''}.` : ''}`,
       `LAST LIFTING SESSION: ${lastLift ? `${lastLift} (${T.diff(lastLift, today)} days ago)` : 'none recorded'}. HARD SETS A WEEK, 4-WEEK AVERAGE: ${Object.entries(sets).map(([m, n]) => `${m} ${Math.round(n)}`).join(', ') || 'none'}.`,
@@ -221,7 +221,7 @@ class VeloLiftCoach {
   static offline(ctx) {
     const T = VeloTraining, words = String(ctx.words || '').toLowerCase(), { state, env } = ctx;
     const want = /upper|push|pull|chest|back|shoulder|\barms?\b|bench/.test(words) ? ['upper', 'upperB'] : /hinge|dead\s?lift|hamstring|glute/.test(words) ? ['legsB'] : /leg|squat|lower|quad/.test(words) ? ['legsA', 'legsB'] : null;
-    const s = ctx.sessions.find((x) => x.chosen) || (ctx.isNew ? null : ctx.sessions.find((x) => !want || want.includes(x.kind)));
+    const s = ctx.sessions.find((x) => x.chosen) || (ctx.isNew ? null : ctx.sessions.find((x) => !want || want.includes(x.kind) || (/^lift[ABC]/.test(x.kind) && x.rows.length && (x.rows[0].muscle === 'legs') === want.includes('legsA'))));
     if (s) return { reply: '', lifts: [{ title: s.title, planId: s.id, day: s.date, min: s.min, why: '', rows: s.rows, notes: [], evidence: [] }] };
     const last = env.activities.filter((a) => a.sport === 'lift' && a.day <= env.today).sort((a, b) => b.day.localeCompare(a.day))[0];
     const kind = want ? want[0] : last && last.heavyLegs ? 'upper' : 'legsA', rows = T.liftPlan({ kind, date: env.today }, state, env);

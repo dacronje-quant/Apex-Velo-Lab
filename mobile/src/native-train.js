@@ -270,13 +270,14 @@ export class TrainTab {
     const mine = this.mine ? (this.mine.byDay().get(this.day) || []) : null;
     if (mine && mine.length) { this.renderMyDay(el, mine, rides, when, isToday); return; }
     const s = mine ? null : sessions.find((x) => x.status === 'planned') || sessions[0], plan = this.plan() || mine;
+    const early = this.mine && this.mine.waits(this.mine.now()) ? this.mine.T.year(this.mine.now().state).start : null; // a dated plan that has not begun
     let body = '';
     if (s) {
       const status = s.status === 'done' ? ' · done' : s.status === 'missed' ? ' · missed' : '';
       body = `<h3 class="av-plan-title">${esc(s.title)}</h3><p class="av-note">${esc(fmtMin(s.durationMin))} · TSS ${esc(s.tss)} · from your plan${status}</p>`;
     } else if (rides.length) {
       body = `<h3 class="av-plan-title">${esc(workoutName(rides[0].title || 'Ride'))}</h3><p class="av-note">Done${rides.length > 1 ? ` (+${rides.length - 1} more)` : ''} · ${esc(activityFacts(rides[0]).join(' · '))}</p>`;
-    } else body = `<h3 class="av-plan-title">${plan ? 'Rest day' : 'Nothing planned'}</h3><p class="av-note">${plan ? 'No session planned for this day.' : isToday ? 'The coach can pick a workout from your recent training and recovery.' : 'Build a plan below, or choose a workout.'}</p>`;
+    } else body = `<h3 class="av-plan-title">${plan && !early ? 'Rest day' : 'Nothing planned'}</h3><p class="av-note">${early ? `Your plan starts on ${this.mine.day(early)}.` : plan ? 'No session planned for this day.' : isToday ? 'The coach can pick a workout from your recent training and recovery.' : 'Build a plan below, or choose a workout.'}</p>`;
     const canRide = s && s.status === 'planned';
     const riding = this.riding();
     el.innerHTML = `<span class="eyebrow">${esc(when)}</span>${body}

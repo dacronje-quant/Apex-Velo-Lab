@@ -1519,6 +1519,81 @@ FLOWS.push(['my training: made in one page; Today, Train and the coach show its 
   await page.context().close();
 }]);
 
+/** The made-up dated plan of the root tests, begun two weeks ago, with today's session of `sport` (an event: today's own). */
+const { samplePlan } = require('../../tests/sample-plan.cjs');
+const seedYear = (page, { sport = 'lift', weeksAgo = 2, follow = true } = {}) => page.evaluate(({ plan, sport, weeksAgo, follow }) => {
+  document.getElementById('firstRunHelp').hidden = true;
+  const T = VeloTraining, today = app.localDayKey(new Date()), monday = T.addDays(T.mondayOf(today), -7 * weeksAgo), move = (d) => T.addDays(monday, T.diff(plan.start, d));
+  const wanted = { lift: 'liftA', run: 'run', ride: 'key', event: 'event' }[sport], all = JSON.parse(JSON.stringify(plan));
+  for (const w of all.weeks) { // today's weekday gets the session under test, whatever day the tests run on
+    const s = w.s.find((x) => (x.role || (x.ride ? 'key' : 'run')) === wanted), other = w.s.find((x) => x.d === T.dow(today));
+    if (s && other && other !== s) other.d = s.d;
+    if (s) s.d = T.dow(today);
+    w.s.sort((a, b) => a.d - b.d); w.start = move(w.start);
+  }
+  Object.assign(all, { start: move(plan.start), end: move(plan.end), tips: { [move(plan.start)]: plan.tips[plan.start] }, targets: plan.targets.map((t) => ({ ...t, day: move(t.day) })) });
+  const own = VeloYearPlan.read(JSON.stringify(all));
+  if (follow) app.followYearPlan(own); else return JSON.stringify(all);
+  ApexNative.shell.go('you'); ApexNative.shell.go('ride');
+}, { plan: samplePlan(), sport, weeksAgo, follow });
+
+FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed on Today, Train and My Training, and changed by the coach only after a yes', async (browser) => {
+  // Loading the file: what is in it is shown first; before its first day the app says when it starts.
+  let page = await openPhone(browser, { route: 'train/my' });
+  const file = await seedYear(page, { weeksAgo: -1, follow: false });
+  await page.setInputFiles('#trPlanInput', { name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(file) });
+  await page.locator('.tr-planname').waitFor();
+  assert.match(await page.locator('#trPlanFile').innerText(), /Spring[\s\S]*12 weeks/);
+  let s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
+  await tap(page, '[data-tr="plan-use"]');
+  assert.equal(await route(page), 'train/my');
+  assert.match(await page.locator('#view-training').innerText(), /start/i);
+  s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
+  await page.evaluate(() => ApexNative.shell.go('ride'));
+  assert.match(await page.locator('.av-plan').first().innerText(), /starts on/);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+
+  // Under way: today's session everywhere, nothing too small to touch, everything readable under every sky.
+  for (const [sport, words] of [['lift', /Squat day/], ['run', /run/i], ['ride', /Sweet spot/i], ['event', /Lake ride/]]) {
+    page = await openPhone(browser);
+    await seedYear(page, { sport, weeksAgo: sport === 'event' ? 11 : 2 });
+    assert.match(await page.locator('.av-plan').first().innerText(), words, `Today: ${sport}`);
+    for (const r of ['ride', 'train/plan', 'train/my', 'train/my/settings', 'train/coach']) {
+      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r);
+      s = await sweep(page); assert.deepEqual(s.small, [], `${sport}, ${r}`); assert.ok(s.overflowX <= 0, `${sport}, ${r}: no sideways scroll`);
+    }
+    await page.evaluate(() => ApexNative.shell.go('train/my'));
+    assert.match(await page.locator('.av-tr-session').first().innerText(), words, `My Training: ${sport}`);
+    assert.ok(await page.locator('#trYear').isVisible()); assert.ok(await page.locator('#trCoach').isVisible());
+    await screenshot(page, `my-plan-${sport}`);
+    for (const sky of sport === 'lift' ? ['dawn', 'day', 'dusk', 'night'] : ['day']) for (const r of ['train/my', 'ride']) {
+      await page.evaluate(({ k, to }) => { ApexNative.scene.choice = k; ApexNative.shell.go(to); scrollTo(0, 0); }, { k: sky, to: r });
+      await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sport}, ${sky}, ${r}: readable`);
+    }
+    if (sport === 'lift') {
+      // The coach, without an AI key: a few plain words become a change that waits for a yes.
+      await page.evaluate(() => ApexNative.shell.go('train/my'));
+      await page.locator('#trCoachWords').fill('This week is very busy');
+      await tap(page, '#trCoachForm [type="submit"]');
+      const offer = page.locator('#trCoach .av-tr-sg', { hasText: 'easier' }); await offer.waitFor();
+      const week = () => page.evaluate(() => { const t = app.trainingState(); return (t.weeks[VeloTraining.mondayOf(app.localDayKey(new Date()))] || {}).as; });
+      assert.equal(await week(), undefined);
+      await offer.locator('[data-tr="accept"]').tap();
+      assert.equal(await week(), 'easy');
+    }
+    if (sport === 'ride') {
+      await page.evaluate(() => ApexNative.shell.go('ride'));
+      await tap(page, '#avStartRide');
+      await page.waitForFunction(() => ApexNative.shell.current.route === 'ride/live');
+      assert.match(await page.evaluate(() => app.currentWorkout.title), /sweet spot/i);
+    }
+    assert.deepEqual(page.errors, []);
+    await page.context().close();
+  }
+}]);
+
 if (require.main === module) {
   (async () => {
     const browser = await chromium.launch({ executablePath });
