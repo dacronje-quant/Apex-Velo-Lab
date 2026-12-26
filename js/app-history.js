@@ -1303,6 +1303,8 @@
       });
       const todayKey = VeloMetrics.localDateKey(new Date());
       const planned = this.plannedByDay ? this.plannedByDay() : new Map();
+      const offset = { '1week': this.calendarWeekOffset, '1month': this.calendarMonthOffset, ytd: this.calendarYearOffset }[this.calendarViewPreset];
+      if (btnToday) btnToday.toggleAttribute('data-now', !offset); // the phone hides "This week" while it is on screen
 
       if (this.calendarViewPreset === '1week') {
         if (btnPrev) btnPrev.textContent = '← Prev week';
@@ -1329,10 +1331,10 @@
         }).join('');
         container.innerHTML = `<div class="calendar-grid" id="calendarGrid">${cols}</div>`;
         const r = this.rollup(all);
-        this.updateCalendarRollups('WEEKLY TSS', r.tss, r.sec, r.kj, r.dist, r.rides, r.avgNp);
+        this.updateCalendarRollups('Weekly TSS', r.tss, r.sec, r.kj, r.dist, r.rides, r.avgNp);
         this.updateRecoveryRollup(VeloMetrics.localDateKey(days[0]), VeloMetrics.localDateKey(days[6]), 'week');
         if (plannedTss > 0) {
-          this.setText('calRollupTssLbl', 'WEEK TSS / STILL PLANNED');
+          this.setText('calRollupTssLbl', 'Week TSS / still planned');
           this.setText('calWeeklyTss', `${Math.round(r.tss)} / ${Math.round(plannedTss)} TSS`);
         }
       } else if (this.calendarViewPreset === '1month') {
@@ -1379,7 +1381,7 @@
           <div class="card"><div class="card-title"><span>Activities in ${monthName}</span><span class="chip chip-ghost num">${monthRides.length}</span></div>
             <div class="cal-list">${list || `<div class="empty-state">No rides in ${monthName}.</div>`}</div></div>`;
         const r = this.rollup(monthRides);
-        this.updateCalendarRollups('MONTHLY TSS', r.tss, r.sec, r.kj, r.dist, r.rides, r.avgNp);
+        this.updateCalendarRollups('Monthly TSS', r.tss, r.sec, r.kj, r.dist, r.rides, r.avgNp);
         this.updateRecoveryRollup(VeloMetrics.localDateKey(new Date(y, m, 1)), VeloMetrics.localDateKey(new Date(y, m, daysInMonth)), 'month');
       } else if (this.calendarViewPreset === 'ytd') {
         if (btnPrev) btnPrev.textContent = '← Prev year';
@@ -1403,7 +1405,7 @@
             <div class="ytd-progress-wrap"><div class="ytd-progress-bar"><div class="ytd-progress-fill" style="width:${(m.tss / best) * 100}%"></div></div><small class="num">${Math.round((m.tss / best) * 100)}% of best month</small></div>
           </button>`).join('')}</div>`;
         const r = this.rollup(yearRides);
-        this.updateCalendarRollups('YEAR TSS', r.tss, r.sec, r.kj, r.dist, r.rides, r.avgNp);
+        this.updateCalendarRollups('Year TSS', r.tss, r.sec, r.kj, r.dist, r.rides, r.avgNp);
         this.updateRecoveryRollup(`${year}-01-01`, `${year}-12-31`, 'year');
       } else {
         if (btnPrev) btnPrev.style.display = 'none';
@@ -1431,7 +1433,7 @@
                 <div class="ytd-stats"><div><small>TSS</small><b class="num">${Math.round(q.tss).toLocaleString()}</b></div><div><small>Hours</small><b class="num">${(q.sec / 3600).toFixed(1)}</b></div>
                 <div><small>Distance</small><b class="num">${q.dist.toFixed(0)} km</b></div><div><small>Avg NP</small><b class="num">${q.avgNp ? Math.round(q.avgNp) + 'W' : '--'}</b></div></div></div>`;
             }).join('')}</div></div>`;
-        this.updateCalendarRollups('CAREER TSS', r.tss, r.sec, r.kj, r.dist, r.rides, r.avgNp);
+        this.updateCalendarRollups('All-time TSS', r.tss, r.sec, r.kj, r.dist, r.rides, r.avgNp);
         this.updateRecoveryRollup('1970-01-01', '2999-12-31', null);
       }
     },

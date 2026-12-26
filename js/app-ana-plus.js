@@ -289,7 +289,7 @@
       if (cardEl) cardEl.hidden = !r || r.level === 'none';
       if (!sc) {
         ring.innerHTML = `<span class="ring-empty"><svg class="ic"><use href="#i-heart"/></svg></span>`;
-        const msg = !r || r.level === 'none' ? (document.documentElement.classList.contains('apex-native') ? `Add your intervals.icu API key in ${this.settingsLabel('health', 'Settings > Health')} to see your readiness.` : 'Set up Apple Health in Settings to see your readiness.')
+        const msg = !r || r.level === 'none' ? (document.documentElement.classList.contains('apex-native') ? `${this.settingsLabel('appleHealth')} to see your readiness.` : 'Set up Apple Health in Settings to see your readiness.')
           : r.level === 'baseline' ? `${r.label}: readiness needs a week of HRV to know your normal.` : 'No health data from the last two days.';
         parts.innerHTML = `<p class="ready-empty">${esc(msg)}</p>`;
         return;

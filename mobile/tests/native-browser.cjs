@@ -859,7 +859,7 @@ async function brokerFlow(browser, errors) {
     // A fresh chat, after riding today: the Today line points at today's ride (the phone UX checks cover Workout for
     // today on a day with nothing yet); the empty chat's first workout example asks the coach from the form alone.
     await page.evaluate(() => { app.newAskChat(); app.setCoachIntent('workout'); ApexNative.shell.go('train/coach'); });
-    assert.match(await page.locator('#avToday').innerText(), /Ridden today[\s\S]*See ride/i);
+    assert.match(await page.locator('#avToday').innerText(), /Done today[\s\S]*Details/i);
     const calls = await page.evaluate(() => __nativeLog.http.length);
     await page.locator('#askThread [data-example="workout"][data-text=""]').click();
     await page.waitForFunction(() => ApexNative.shell.current.route === 'train/coach' && document.querySelectorAll('#askThread .coach-workout').length === 1, null, { timeout: 15000 });

@@ -3,7 +3,8 @@
   "appName": "Apex Velo",
   "webDir": "www",
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "backgroundColor": "#0f1214"
   },
   "plugins": {
     "CapacitorHttp": { "enabled": false },

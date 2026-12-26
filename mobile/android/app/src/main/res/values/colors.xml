@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same values as the tokens at the top of web/apex-polish.css -->
+<resources>
+    <color name="app_background">#0F1214</color>
+    <color name="app_card">#171B1E</color>
+    <color name="app_accent">#43D3DD</color>
+    <color name="app_on_accent">#032226</color>
+    <color name="app_tonal">#163D42</color>
+    <color name="app_on_tonal">#A8EFF5</color>
+    <color name="app_text">#F3F6F7</color>
+    <color name="app_text_2">#BCC6CB</color>
+</resources>

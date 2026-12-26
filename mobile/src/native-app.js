@@ -130,7 +130,7 @@ function filesSection() {
       <section class="settings-section" data-sec="files" id="nativeFileSettings">
         <p class="field-help">Ride files are saved in <b>Documents/ApexVelo</b> on this phone, where any file manager can open them and Garmin Connect, TrainingPeaks, intervals.icu and others can import them.</p>
         <label class="native-toggle"><input type="checkbox" id="nativeAutoFit" checked> Save a FIT file of every ride when it finishes</label>
-        <p class="field-help">History &gt; Export (FIT, TCX, CSV and the full JSON backup) saves to the same folder. Rides themselves are always kept in the app as well.</p>
+        <p class="field-help">Activity &gt; Export (FIT, TCX, CSV and the full JSON backup) saves to the same folder. Rides themselves are always kept in the app as well.</p>
       </section>`;
 }
 
@@ -317,7 +317,7 @@ function addSettingsUi(doc, icu, healthConnect, sync) {
     if (pill) pill.textContent = 'Health';
     // Static wording that names Apple Health / Health Auto Export as the source.
     doc.querySelectorAll('[title*="Apple Health"]').forEach((el) => { el.title = el.title.replace('Apple Health', 'intervals.icu'); });
-    doc.querySelectorAll('#calRecoveryHint').forEach((el) => { el.textContent = el.textContent.replace('Apple Health', 'intervals.icu'); });
+    doc.querySelectorAll('#calRecoveryHint').forEach((el) => { el.textContent = ''; });
   }
 }
 
@@ -492,7 +492,7 @@ const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() +
 const UPLOAD_DEST = 'strava';
 const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null, uploads, plugins, ride, healthConnect = null, wellness = null, shell = null, win = window }) {
+export function bootNativeApp({ home = null, bluetooth, storage, strava, ai, icu, sync = null, uploads, plugins, ride, healthConnect = null, wellness = null, shell = null, win = window }) {
   const doc = win.document;
   const { App, Browser, KeepAwake, Filesystem, Share } = plugins;
   doc.documentElement.classList.add('apex-native');
@@ -632,7 +632,7 @@ export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null
       const name = `${VeloExport.fileStem(ride)}.fit`;
       saveRideFile(Filesystem, name, new Blob([VeloExport.buildFit(ride, ride.samples)], { type: 'application/vnd.ant.fit' }))
         .then((saved) => this.showToast(`FIT file saved to ${saved}.`, 'info'))
-        .catch((e) => this.showToast(`Could not save the FIT file (${(e && e.message) || e}). Export it from History.`, 'warning'));
+        .catch((e) => this.showToast(`Could not save the FIT file (${(e && e.message) || e}). Export it from Activity.`, 'warning'));
     };
     const initSettings = P.initSettings;
     P.initSettings = function () {
@@ -956,7 +956,11 @@ export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null
       };
       const setText = P.setText;
       const RENAMED = new Set(['calRecoveryHint', 'anaReadinessNote']);
-      P.setText = function (id, text) { return setText.call(this, id, RENAMED.has(id) ? fromIcu(text) : text); };
+      // Recovery data comes from whichever source is connected (home server, Health Connect, intervals.icu): the calendar names none.
+      P.setText = function (id, text) {
+        if (id === 'calRecoveryHint') text = String(text).replace(/ from Apple Health/, '').replace(/^period averages/, 'Averages').replace(/^all-time/, 'All-time');
+        return setText.call(this, id, RENAMED.has(id) ? fromIcu(text) : text);
+      };
       const chips = P.renderReadinessChips;
       P.renderReadinessChips = function () {
         chips.call(this);
@@ -964,7 +968,7 @@ export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null
           const el = doc.getElementById(id);
           if (!el) return;
           el.textContent = fromIcu(el.textContent).replace('No intervals.icu data', 'No health data');
-          el.title = fromIcu(el.title).replace('Set up intervals.icu in Settings.', 'Add your intervals.icu API key in You > Connections > intervals.icu.');
+          el.title = fromIcu(el.title).replace('Set up intervals.icu in Settings.', 'Connect your home server, Health Connect or intervals.icu in You > Connections.');
         });
       };
       const initHealth = P.initHealth;
@@ -1317,7 +1321,8 @@ export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null
   // Rides saved before summaries existed get them in the background, a few seconds after the start.
   if (storage) whenApp().then((app) => app && win.VeloStorage && win.VeloStorage.enabled && app.backfillRideSummaries
     && new Promise((r) => setTimeout(r, 3000)).then(() => app.backfillRideSummaries())).catch(() => {});
-  const onAppUrl = async ({ url }) => {
+  const onAppUrl = async ({ url }, launch = false) => {
+    if (home && home.open(url, { launch })) return;
     if (sync && sync.isPairingUrl(url)) {
       const app = await whenApp();
       try {
@@ -1344,7 +1349,7 @@ export function bootNativeApp({ bluetooth, storage, strava, ai, icu, sync = null
     if (uploads) uploads.run().catch(() => {}); // rides that waited for the sign-in
   };
   App.addListener('appUrlOpen', onAppUrl);
-  App.getLaunchUrl().then((r) => { if (r && r.url) onAppUrl(r); }).catch(() => {});
+  App.getLaunchUrl().then((r) => { if (r && r.url) onAppUrl(r, true); }).catch(() => {});
   // Uploads left in the queue by the last session go out at app start.
   if (uploads) whenApp().then((app) => { if (app) return uploads.run(); }).catch(() => {});
   // intervals.icu is read every time the app opens or comes back to the screen, not only once an hour.

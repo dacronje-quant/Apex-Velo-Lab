@@ -497,7 +497,7 @@ export class RideView {
     if (!(app.totalElapsedSeconds > 0)) { this.shell.go('ride'); return; }
     const box = this.doc.createElement('div');
     box.className = 'av-confirm';
-    box.innerHTML = `<p>End this ride and save it to History?</p>
+    box.innerHTML = `<p>End this ride and save it?</p>
       <button type="button" class="btn btn-stop av-big" id="avEndConfirm">End and save ride</button>
       <button type="button" class="btn av-big" id="avEndCancel">Keep riding</button>`;
     box.querySelector('#avEndConfirm').addEventListener('click', () => { this.shell.closeSheet(); app.finishWorkout(); });
@@ -729,7 +729,7 @@ RideView.prototype.mountSummary = function (rideId) {
   const autosaved = natural || (ride.source === 'APEX VELO Cockpit' && ride.completedAt && Date.now() - ride.completedAt < 25000);
   el.innerHTML = `<header class="av-summary-top"><h1 class="av-title">Nice ride!</h1></header>
     <div class="av-page-body">
-      <span class="eyebrow eyebrow-lime" id="avSummaryEyebrow">${natural ? 'Workout completed &amp; autosaved' : 'Ride saved to History'}</span>
+      <span class="eyebrow eyebrow-lime" id="avSummaryEyebrow">${natural ? 'Workout completed &amp; autosaved' : 'Ride saved'}</span>
       <p class="av-note">${esc(ride.title || 'Ride')} · ${esc(when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }))} ${esc(when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}${done != null ? ` · completed ${done} %` : ''}</p>
       <div class="av-kpis">${kpi('Time', app.fmtTime(ride.duration || 0))}${kpi('NP', ride.np ? `${ride.np} W` : '')}${kpi('TSS', ride.tss != null ? Math.round(ride.tss) : '')}${kpi('Avg HR', ride.avgHr || '')}${kpi('kJ', ride.kj != null ? Math.round(ride.kj) : '')}${kpi('IF', ride.if || '')}</div>
       <div class="av-summary-insight" id="avSummaryInsight"></div>

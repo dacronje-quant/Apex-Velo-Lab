@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon background; scripts/make-icons.py draws the same glow into the older square icons -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:type="radial" android:gradientRadius="62%p" android:startColor="#1F5C63" android:endColor="#0C0E10" />
+</shape>

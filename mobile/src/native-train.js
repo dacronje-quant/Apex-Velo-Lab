@@ -21,6 +21,7 @@
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
 import { workoutName, durationText, labelIntervalFields } from './native-ui.js';
+import { SPORTS, sportKey, activityFacts, countSports } from './native-sport.js';
 
 
 /** Library filters: the desktop's categories, in the phone's words. */
@@ -91,27 +92,25 @@ export class TrainTab {
     this.shell = shell; this.rideTab = rideTab; this.win = win; this.doc = win.document;
     this.cat = 'all'; this.query = ''; this.showAll = false; this.day = null; this.searching = true; this.maxMinutes = 0;
     this.planEl = this.page('av-train-plan');
-    this.planEl.innerHTML = '<div class="av-plan-week"></div><div class="av-plan-rail"></div>';
+    this.planEl.innerHTML = '<div class="av-plan-week"></div><div class="av-plan-picks"></div><div class="av-plan-rail"></div>';
+    this.pitch = 'Tell the coach your goal, like "8 weeks to raise my FTP, no rides on Friday". It builds the weeks, keeps the hard days apart and suggests changes when you miss one.';
     this.workoutsEl = this.page('av-train-workouts');
     this.builderEl = this.page('av-train-builder');
     this.todayEl = this.doc.createElement('div');
     this.todayEl.className = 'card av-today-line';
     this.todayEl.id = 'avToday';
     const redirect = (to) => () => this.win.setTimeout(() => shell.go(to, { replace: true }), 0);
-    shell.registerTab('train', { root: 'train/coach' });
-    // Home: the coach chat. The library and the plan are labelled buttons in the top bar.
-    shell.registerPage('train/coach', {
-      title: 'Train', view: 'ai-coach', parent: null, mount: () => this.mountCoach(),
-      actions: () => [this.topAction('i-book', 'Workouts', 'avTopWorkouts', 'train/workouts'), this.topAction('i-calendar', 'Plan', 'avTopPlan', 'train/plan')]
-    });
+    // The coach has its own tab; Train opens on the week.
+    shell.registerPage('train/coach', { title: 'Coach', tab: 'coach', view: 'ai-coach', parent: null, mount: () => this.mountCoach() });
     // The old Ask page and the earlier plan page land on their new homes (saved links, the app's own switchTab('ask')).
-    shell.registerPage('train/ask', { title: 'Train', view: 'ai-coach', parent: null, mount: redirect('train/coach') });
-    shell.registerPage('train/block', { title: 'Plan', el: this.page('av-train-redirect'), parent: 'train/coach', mount: redirect('train/plan') });
+    shell.registerPage('train/ask', { title: 'Coach', tab: 'coach', view: 'ai-coach', parent: null, mount: redirect('train/coach') });
+    shell.registerPage('train/block', { title: 'Train', el: this.page('av-train-redirect'), parent: 'train/plan', mount: redirect('train/plan') });
     shell.registerPage('train/plan', {
-      title: 'Plan', el: this.planEl, parent: 'train/coach',
+      title: 'Train', el: this.planEl, parent: null,
+      actions: () => shell.button({ icon: 'i-calendar', label: 'Calendar', id: 'avOpenCalendar', onClick: () => shell.go('train/calendar') }),
       mount: () => this.renderPlan(), unmount: () => { if (this._restoreSide) this._restoreSide(); this._restoreSide = null; }
     });
-    shell.registerPage('train/workouts', { title: 'Workouts', el: this.workoutsEl, parent: 'train/coach', mount: () => this.renderWorkouts() });
+    shell.registerPage('train/workouts', { title: 'Workouts', el: this.workoutsEl, parent: 'train/plan', mount: () => this.renderWorkouts() });
     shell.registerPage('train/calendar', { title: 'Calendar', view: 'calendar', parent: 'train/plan' });
     shell.registerPage('train/builder', {
       title: 'Custom workout', el: this.builderEl, parent: 'train/workouts',
@@ -138,14 +137,6 @@ export class TrainTab {
     return el;
   }
 
-  /** A labelled top-bar button that opens `route`. */
-  topAction(ic, label, id, route) {
-    const b = this.shell.button({ icon: ic, label, id, onClick: () => this.shell.go(route) });
-    b.classList.add('av-labelled-action');
-    b.insertAdjacentHTML('beforeend', `<span>${esc(label)}</span>`);
-    return b;
-  }
-
   /** A ride is under way: playing, or paused with time on the clock and not yet finished (a saved ride is not). */
   riding() { const app = this.app; return !!(app && (app.isPlaying || (app.totalElapsedSeconds > 0 && !app.isWorkoutCompleted))); }
 
@@ -169,8 +160,8 @@ export class TrainTab {
   }
 
   // ------------------------------------------------------------------------------------------------ Plan --
-  // One page for the schedule: this week (Calendar in its header), the selected day's session, then the plan from
-  // the coach view (the block, suggested changes, re-plan, or Plan my training) and what the coach reads.
+  // The Train home: this week (Calendar in the top bar), the selected day, a few workouts to pick from, then the plan
+  // from the coach view (the block, suggested changes, re-plan, or Plan my training) and what the coach reads.
 
   plan() {
     const app = this.app;
@@ -182,10 +173,35 @@ export class TrainTab {
     const app = this.app;
     const el = this.planEl.querySelector('.av-plan-week');
     if (!app) { el.innerHTML = '<p class="av-note">Loading…</p>'; this.shell.whenApp(() => this.renderPlan()); return; }
+    const pitch = this.doc.querySelector('#planWelcomeCard .empty-state p');
+    if (pitch) pitch.textContent = this.pitch;
     if (!this._restoreSide) this._restoreSide = borrow(this.doc.getElementById('coachSide'), this.planEl.querySelector('.av-plan-rail'));
     if (app.renderTrainingBlock) app.renderTrainingBlock();
     if (app.updateAiCoachTelemetry) app.updateAiCoachTelemetry();
     this.renderWeek();
+    this.renderPicks();
+  }
+
+  /** A few workouts of different kinds, to start from without opening the library; easy ones first on a day that asks for it. */
+  renderPicks() {
+    const app = this.app;
+    const el = this.planEl.querySelector('.av-plan-picks');
+    const M = this.win.VeloMetrics;
+    let easy = false;
+    try { easy = ['amber', 'red'].includes((app.healthReadiness ? app.healthReadiness() : {}).level); } catch (e) { /* recovery data is optional */ }
+    const order = easy ? ['endurance', 'sweetspot', 'endurance', 'threshold'] : ['sweetspot', 'endurance', 'vo2', 'threshold', 'endurance'];
+    const used = {};
+    const picks = order.map((cat) => { used[cat] = (used[cat] || 0) + 1; return filterWorkouts(app.workoutLibrary, cat, '', this.App)[used[cat] - 1]; }).filter(Boolean);
+    el.innerHTML = `<div class="av-section-head"><div class="av-label">${easy ? 'Workouts, easier ones first' : 'Workouts'}</div><button type="button" class="av-see-all" id="avTopWorkouts">See all</button></div>
+      <div class="av-picks" role="list">${picks.map((w) => {
+        const secs = (w.intervals || []).reduce((a, iv) => a + Number(iv.duration || 0), 0) || Number(w.durationMin) * 60;
+        const top = Math.max(0, ...(w.intervals || []).map((iv) => iv.pctFtp || 0));
+        const accent = M ? M.zoneForPct(CAT_PCT[w.category] || top).color : 'var(--av-accent)';
+        return `<div role="listitem"><button type="button" class="av-pick" data-av-pick="${esc(w.id)}" style="--workout-accent:${accent}"><span class="av-workout-type">${icon('i-bolt')}${esc(CATEGORY_NAMES[w.category] || 'Workout')}</span>
+          <b>${esc(workoutName(w.title))}</b>${workoutProfile(w.intervals, M ? (pct) => M.zoneForPct(pct) : null)}<small class="num">${esc(durationText(secs))}</small></button></div>`;
+      }).join('')}</div>`;
+    el.querySelector('#avTopWorkouts').addEventListener('click', () => this.shell.go('train/workouts'));
+    el.querySelectorAll('[data-av-pick]').forEach((b) => b.addEventListener('click', () => this.openWorkout(b.dataset.avPick)));
   }
 
   renderWeek() {
@@ -196,22 +212,20 @@ export class TrainTab {
     if (!this.day || !keys.includes(this.day)) this.day = today;
     const bp = this.plan();
     const planned = bp ? bp.sessionsByDate() : new Map();
-    const FOCUS = (this.win.VeloBlockPlanner && this.win.VeloBlockPlanner.FOCUS) || {};
     const rides = new Map();
     for (const r of app.completedWorkouts || []) { const k = dayKeyOf(r.date); if (keys.includes(k)) { if (!rides.has(k)) rides.set(k, []); rides.get(k).push(r); } }
     const days = keys.map((k) => {
       const s = (planned.get(k) || [])[0];
       const done = rides.get(k);
-      const colour = s ? (FOCUS[s.focus] || {}).color || 'var(--cyan)' : done ? 'var(--lime)' : '';
+      const sports = [...new Set((done || []).map(sportKey))].slice(0, 2);
+      const state = sports.length ? `done: ${countSports(done)}` : s ? (s.status === 'planned' ? `planned: ${s.title}` : s.status) : 'nothing planned';
       const name = dateOf(k).toLocaleDateString(undefined, { weekday: 'short' });
-      return `<button type="button" class="av-day${k === this.day ? ' on' : ''}${k === today ? ' today' : ''}" data-av-day="${k}" aria-pressed="${k === this.day}">
-        <span>${esc(name)}</span><b>${dateOf(k).getDate()}</b>${colour ? `<i style="color:${esc(colour)}" aria-label="${done || s?.status === 'done' ? 'Completed' : 'Planned'}">${done || s?.status === 'done' ? '✓' : '○'}</i>` : '<i class="none"></i>'}</button>`;
+      return `<button type="button" class="av-day${k === this.day ? ' on' : ''}${k === today ? ' today' : ''}" data-av-day="${k}" aria-pressed="${k === this.day}" aria-label="${esc(`${dateOf(k).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}, ${state}`)}">
+        <span>${esc(name)}</span><b>${dateOf(k).getDate()}</b><span class="av-day-marks">${sports.length ? sports.map((x) => `<i style="color:${SPORTS[x].color}">${icon(SPORTS[x].icon)}</i>`).join('') : s && s.status === 'planned' ? '<i class="todo"></i>' : ''}</span></button>`;
     }).join('');
-    el.innerHTML = `<div class="av-plan-head"><span class="eyebrow">This week</span><button type="button" class="link-btn" id="avOpenCalendar">Calendar ${icon('i-right')}</button></div>
-      <div class="av-week-strip" role="group" aria-label="This week">${days}</div>
+    el.innerHTML = `<div class="av-week-strip" role="group" aria-label="This week">${days}</div>
       <div class="card av-day-card" id="avPlanDay"></div>`;
     el.querySelectorAll('[data-av-day]').forEach((b) => b.addEventListener('click', () => { this.day = b.dataset.avDay; this.renderWeek(); }));
-    el.querySelector('#avOpenCalendar').addEventListener('click', () => this.shell.go('train/calendar'));
     this.renderDay(app, planned.get(this.day) || [], rides.get(this.day) || [], this.day === today);
   }
 
@@ -224,28 +238,29 @@ export class TrainTab {
       const status = s.status === 'done' ? ' · done' : s.status === 'missed' ? ' · missed' : '';
       body = `<h3 class="av-plan-title">${esc(s.title)}</h3><p class="av-note">${esc(fmtMin(s.durationMin))} · TSS ${esc(s.tss)} · from your plan${status}</p>`;
     } else if (rides.length) {
-      body = `<h3 class="av-plan-title">${esc(rides[0].title || 'Ride')}</h3><p class="av-note">Ridden${rides.length > 1 ? ` (+${rides.length - 1} more)` : ''} · ${esc(fmtMin((rides[0].duration || 0) / 60))}${rides[0].tss ? ` · TSS ${Math.round(rides[0].tss)}` : ''}</p>`;
-    } else body = `<h3 class="av-plan-title">${this.plan() ? 'Rest day' : 'No workout planned'}</h3><p class="av-note">${this.plan() ? 'No session planned for this day.' : 'Choose a session for today.'}</p>`;
+      body = `<h3 class="av-plan-title">${esc(workoutName(rides[0].title || 'Ride'))}</h3><p class="av-note">Done${rides.length > 1 ? ` (+${rides.length - 1} more)` : ''} · ${esc(activityFacts(rides[0]).join(' · '))}</p>`;
+    } else body = `<h3 class="av-plan-title">${this.plan() ? 'Rest day' : 'Nothing planned'}</h3><p class="av-note">${this.plan() ? 'No session planned for this day.' : isToday ? 'The coach can pick a workout from your recent training and recovery.' : 'Build a plan below, or choose a workout.'}</p>`;
     const canRide = s && s.status === 'planned';
     const riding = this.riding();
     el.innerHTML = `<span class="eyebrow">${esc(when)}</span>${body}
       <div class="btn-row av-plan-more">
         ${canRide ? `<button type="button" class="btn btn-start btn-grow" id="avPlanRide">${icon('i-play')}${riding ? 'Return to ride' : 'Start ride'}</button>`
-          : rides.length && !s ? `<button type="button" class="btn btn-grow" id="avPlanSeeRide">See ride</button>`
-            : `<button type="button" class="btn btn-primary btn-grow" id="avPlanAskCoach">${icon('i-search')}Find a workout</button>`}
-        ${canRide || rides.length ? `<button type="button" class="btn btn-ghost btn-grow" id="avPlanSwap">${canRide ? 'Change workout' : 'Workouts'}</button>` : ''}
+          : rides.length && !s ? '<button type="button" class="btn btn-grow" id="avPlanSeeRide">See details</button>'
+            : isToday && !this.plan() ? `<button type="button" class="btn btn-primary btn-grow" id="avPlanCoach">${icon('i-sparkles')}Pick one for me</button>` : ''}
+        <button type="button" class="btn btn-grow" id="${canRide || rides.length ? 'avPlanSwap' : 'avPlanAskCoach'}">${canRide ? 'Change workout' : 'Browse workouts'}</button>
       </div>`;
     const on = (id, fn) => { const b = el.querySelector(id); if (b) b.addEventListener('click', fn); };
     // During a ride this only goes back to it; the planned session is loaded once the ride has ended.
     on('#avPlanRide', () => (this.riding() ? this.shell.go('ride/live') : this.ride((a) => { a.loadBlockSession(s.id); })));
     on('#avPlanSeeRide', () => this.shell.go('history/' + encodeURIComponent(rides[0].id)));
+    on('#avPlanCoach', () => this.openCoach('workout', { send: true }));
     on('#avPlanAskCoach', () => this.shell.go('train/workouts'));
     on('#avPlanSwap', () => this.shell.go('train/workouts'));
   }
 
-  // ---------------------------------------------------------------------------------------- Coach (home) --
-  // The chat is the Train home. Above it, one line says what today is (a planned session or the coach's workout,
-  // with Ride; a ride under way; or Workout for today, which asks the coach at once). Tap it for the Plan page.
+  // ----------------------------------------------------------------------------------------------- Coach --
+  // The chat. Above it, one line when today has something to go to: a planned session or the coach's workout (with
+  // Ride), a ride under way, or what was done. Tap it for the week.
 
   /** The newest workout the coach built in the chat today, if any. */
   todaysCoachWorkout() {
@@ -295,11 +310,13 @@ export class TrainTab {
     if (this.riding()) t = { label: 'Riding now', title: workoutName((app.currentWorkout && app.currentWorkout.title) || 'Your ride'), cls: 'btn-start', ic: 'i-play', go: 'Back to ride', act: () => this.shell.go('ride/live') };
     else if (s) t = { label: 'Today in your plan', title: s.title, meta: `${fmtMin(s.durationMin)} · TSS ${s.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Ride', act: () => this.ride((a) => { a.loadBlockSession(s.id); }) };
     else if (w) t = { label: "Today's coach workout", title: workoutName(w.title), meta: `${fmtMin(w.durationMin)} · TSS ${w.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Ride', act: () => this.ride((a) => { a.loadWorkoutObjectIntoCockpit(w); }) };
-    else if (ridden.length) t = { label: 'Ridden today', title: ridden[0].title || 'Ride', meta: fmtMin((ridden[0].duration || 0) / 60), cls: 'btn-ghost', ic: 'i-history', go: 'See ride', act: () => this.shell.go('history/' + encodeURIComponent(ridden[0].id)) };
-    else t = { label: 'Today', title: bp ? 'Rest day in your plan' : 'Nothing planned yet', cls: 'btn-ai', ic: 'i-bolt', go: 'Workout for today', act: () => this.openCoach('workout', { send: true }) };
+    else if (ridden.length) t = { label: 'Done today', title: ridden[0].title || 'Ride', meta: fmtMin((ridden[0].duration || 0) / 60), cls: 'btn-ghost', ic: 'i-history', go: 'Details', act: () => this.shell.go('history/' + encodeURIComponent(ridden[0].id)) };
+    // With nothing to go to, the chat starts at the top: the Workout switch below asks for one.
+    el.hidden = !t;
+    if (!t) { el.innerHTML = ''; return; }
     el.innerHTML = `<button type="button" class="av-today-main" id="avTodayOpen" aria-label="${esc(`${t.label}: ${t.title}. Open your plan`)}">
         <small>${esc(t.label)}</small><b>${esc(t.title)}</b>${t.meta ? `<span class="num">${esc(t.meta)}</span>` : ''}</button>
-      <button type="button" class="btn ${t.cls}" id="avTodayGo"${app._askBusy && t.cls === 'btn-ai' ? ' disabled' : ''}>${icon(t.ic)}<span>${esc(t.go)}</span></button>`;
+      <button type="button" class="btn ${t.cls}" id="avTodayGo">${icon(t.ic)}<span>${esc(t.go)}</span></button>`;
     el.querySelector('#avTodayOpen').addEventListener('click', () => this.shell.go('train/plan'));
     el.querySelector('#avTodayGo').addEventListener('click', t.act);
   }
@@ -414,7 +431,7 @@ export class TrainTab {
     const box = this.doc.createElement('div');
     box.className = 'av-wk-sheet';
     box.id = 'avWorkoutSheet';
-    box.innerHTML = `<div class="w-card-tags"><span class="w-card-tag tag-${esc(w.category)}">${esc(String(w.category).toUpperCase())}</span>${App_ && App_.isHardStart && App_.isHardStart(w) ? '<span class="w-card-tag tag-hardstart">HARD-START</span>' : ''}${custom ? '<span class="w-card-tag tag-custom">SAVED</span>' : ''}</div>
+    box.innerHTML = `<div class="w-card-tags"><span class="w-card-tag tag-${esc(w.category)}">${esc(CATEGORY_NAMES[w.category] || 'Workout')}</span>${App_ && App_.isHardStart && App_.isHardStart(w) ? '<span class="w-card-tag tag-hardstart">HARD-START</span>' : ''}${custom ? '<span class="w-card-tag tag-custom">SAVED</span>' : ''}</div>
       <canvas class="av-wk-profile" aria-hidden="true"></canvas>
       <p class="av-note av-wk-meta num">${test ? `Until your limit · auto finish and save · sets your FTP` : `${esc(fmtMin(w.durationMin))} · TSS ${esc(w.tss)} · IF ${esc(w.if)}`}</p>
       <p class="av-wk-desc">${esc(w.desc || '')}</p>

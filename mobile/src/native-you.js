@@ -8,6 +8,8 @@
  * matching page, so every link into Settings elsewhere in the app lands on its new home.
  */
 
+import { latestBySource, agoText } from './native-sport.js';
+
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Settings section (app.openSettings) -> the You page that now holds it. */
@@ -36,17 +38,25 @@ const CSS = `
 .av-split:last-child { border-bottom: 0; }
 .av-split > .av-row { flex: 1; min-width: 0; border-bottom: 0; }
 .av-split > .btn { min-height: 44px; flex: none; }
+.av-split.av-stale .av-row-text small { color: var(--amber); }
 .av-you :is(input:not([type=checkbox]), select, .btn), .av-onb :is(input, .btn) { min-height: 44px; }
 .av-you summary { display: flex; align-items: center; min-height: 44px; }
 .av-you .native-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .av-you input[type=checkbox] { appearance: none; position: relative; flex: none; width: 52px; height: 44px; margin: 0; cursor: pointer; }
 .av-you input[type=checkbox]::before { content: ''; position: absolute; left: 3px; right: 3px; top: 8px; height: 28px; border-radius: 99px; background: rgba(255, 255, 255, .12); }
 .av-you input[type=checkbox]::after { content: ''; position: absolute; top: 11px; left: 6px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .2s; }
-.av-you input[type=checkbox]:checked::before { background: linear-gradient(135deg, var(--zone-a), var(--zone-b)); }
-.av-you input[type=checkbox]:checked::after { left: 24px; }
+.av-you input[type=checkbox]:checked::before { background: var(--av-accent); }
+.av-you input[type=checkbox]:checked::after { left: 24px; background: var(--av-on-accent); }
 .av-you-avatar { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; font-weight: 700;
-  background: linear-gradient(135deg, var(--zone-a), var(--zone-b)); color: #fff; }
+  background: var(--av-tonal); color: var(--av-on-tonal); }
 `;
+
+/** The server's first name from its address ("mac-mini" of https://mac-mini.tailnet.ts.net); an IP address stays whole. */
+export function hostName(url) {
+  let host = '';
+  try { host = new URL(url).hostname; } catch { return 'Home server'; }
+  return /^[\d.]+$|:/.test(host) ? host : host.split('.')[0];
+}
 
 /** A row that opens a page, with a separate 44 px action button at the end (e.g. Connect). */
 function splitRow(shell, row, action) {
@@ -105,13 +115,13 @@ export function installYou({ shell, win = window, services = {} }) {
     list.appendChild(prof);
     for (const r of [
       { icon: 'i-bluetooth', title: 'Devices', sub: 'Trainer, power meter, heart rate, fan', route: 'you/devices' },
-      { icon: 'i-refresh', title: 'Connections', sub: 'Home server, Strava, Health Connect, intervals.icu, AI coach', route: 'you/connections' },
+      { icon: 'i-av-server', title: 'Connections', sub: 'Home server, Hevy, Apple Health, Strava, AI coach', route: 'you/connections' },
       { icon: 'i-folder', title: 'Your data', sub: 'Import, watched folder, backup, ride files', route: 'you/data' },
       { icon: 'i-gear', title: 'App settings', sub: 'Audio cues, simulator', route: 'you/app' },
       { icon: 'i-book', title: 'Help & about', sub: 'Training guide, licences', route: 'you/help' }
     ]) list.appendChild(shell.row({ ...r, id: 'avYou-' + r.route.split('/')[1], onClick: () => shell.go(r.route) }));
   };
-  shell.registerPage('you', { title: 'You', el: root, mount: renderRoot });
+  shell.registerPage('you', { title: 'You', el: root, parent: shell.tabs.ride.root, mount: renderRoot });
 
   // ------------------------------------------------------------------ Profile --
   // The rider summary (Settings > Rider) and the profile form and list (the profile modal), on one page that opens
@@ -167,47 +177,68 @@ export function installYou({ shell, win = window, services = {} }) {
   });
 
   // ------------------------------------------------------------------ Connections --
+  // Two groups: what comes through the home server, and what is connected on this phone. Every row says what last
+  // arrived from it, so a source that stopped sending is seen here and not in a wrong readiness.
   const conns = page();
   const status = { strava: '', hc: '', icu: '', ai: '' };
+  let connsRun = 0;
   const renderConns = async () => {
-    conns.innerHTML = '<p class="av-note">Choose what to connect.</p><div class="card av-list" id="avConnOut"></div><p class="av-note">Your data stays on this phone unless you choose to share it.</p>';
-    const out = conns.querySelector('#avConnOut');
-    let syncSt = null;
-    try { syncSt = services.sync ? await services.sync.status() : null; } catch (e) { /* unknown */ }
-    if (services.sync) {
-      const syncSub = syncSt?.configured
-        ? (syncSt.lastError ? `Sync error · ${syncSt.url}` : syncSt.lastAt ? `Connected · synced ${new Date(syncSt.lastAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : `Connected · ${syncSt.url}`)
-        : 'Sync rides, health, plans and AI chat over Tailscale';
-      out.appendChild(splitRow(shell, { icon: 'i-refresh', title: 'Home server', sub: syncSub, onClick: () => shell.go('you/connections/sync'), id: 'avConnSync' },
-        { label: syncSt?.configured ? 'Sync now' : 'Set up', id: 'avConnSyncBtn', onClick: () => { if (syncSt?.configured) services.sync.sync({ reason: 'manual', announce: true }).then(() => renderConns()).catch(() => {}); else shell.go('you/connections/sync'); } }));
-    }
-    let st = null;
-    try { st = services.strava ? await services.strava.status() : null; } catch (e) { /* shown as unknown */ }
-    status.strava = !st ? '' : st.connected ? `Connected${st.athlete ? ' as ' + st.athlete : ''} · uploads new rides` : 'Not connected';
-    out.appendChild(splitRow(shell, { icon: 'i-upload', title: 'Strava', sub: status.strava, onClick: () => shell.go('you/connections/strava'), id: 'avConnStrava' },
-      { label: 'Connect', id: 'avConnStravaConnect', hidden: !!(st && st.connected), onClick: () => { const a = app(); if (st?.brokerAvailable && a?.connectStrava) a.connectStrava(); else shell.go('you/connections/strava'); } }));
+    const run = ++connsRun;
+    const ask = (service, method = 'status') => Promise.resolve().then(() => services[service] && services[service][method]()).catch(() => null);
     const hasHc = !!$('nativeHc');
-    let hcOn = false;
-    if (hasHc && services.healthConnect) {
-      try {
-        const s = await services.healthConnect.status();
-        hcOn = !!(s.granted && (s.granted.read.length || s.granted.write.length));
-        status.hc = s.availability.status !== 'available' ? 'Not installed on this phone' : hcOn ? 'Connected' : 'Not connected';
-      } catch (e) { status.hc = ''; }
-    }
+    const [syncSt, st, hc, icu, wellness] = await Promise.all([ask('sync'), ask('strava'), hasHc ? ask('healthConnect') : null, ask('icu'), recentWellness()]);
+    if (run !== connsRun) return; // a newer render has started
+    const latest = latestBySource({ activities: (app() && app().completedWorkouts) || [], wellness });
+    const latestText = (key) => (latest[key] ? latest[key].text : '');
+    conns.innerHTML = `<div class="av-label">Home server</div><div class="card av-list" id="avConnServer"></div>
+      <div class="av-label">On this phone</div><div class="card av-list" id="avConnOut"></div>
+      <p class="av-note">Your data stays on this phone and your own server unless you choose to share it.</p>`;
+    const server = conns.querySelector('#avConnServer'), out = conns.querySelector('#avConnOut');
+    const add = (box, row, action, source) => {
+      const el = splitRow(shell, row, action);
+      if (source && latest[source] && latest[source].stale) el.classList.add('av-stale');
+      box.appendChild(el);
+    };
+
+    if (services.sync) {
+      const on = !!(syncSt && syncSt.configured);
+      const sub = !on ? 'Brings in Hevy lifts, Apple Health, rides, plans and the AI coach from your PC or Mac'
+        : syncSt.syncing ? 'Syncing…' : syncSt.lastError ? `Not reached${syncSt.lastAt ? ` · last synced ${agoText(syncSt.lastAt)}` : ''}`
+          : syncSt.lastAt ? `Synced ${agoText(syncSt.lastAt)}` : 'Connected · not synced yet';
+      add(server, { icon: 'i-av-server', title: on ? hostName(syncSt.url) : 'Connect your home server', sub, onClick: () => shell.go('you/connections/sync'), id: 'avConnSync' },
+        { label: on ? 'Sync now' : 'Set up', id: 'avConnSyncBtn', onClick: () => { if (on) { services.sync.sync({ reason: 'manual', announce: true }).then(() => renderConns()).catch(() => {}); renderConns(); } else shell.go('you/connections/sync'); } });
+      server.lastChild.classList.toggle('av-stale', on && !!syncSt.lastError);
+      if (on || latest.apple) add(server, { icon: 'i-heart', title: 'Apple Health', sub: latestText('apple') || 'Nothing received yet', id: 'avConnApple' }, null, 'apple');
+      if (on || latest.hevy) add(server, { icon: 'i-dumbbell', title: 'Hevy', sub: latestText('hevy') || 'No lifts received yet', id: 'avConnHevy' });
+    } else { server.previousElementSibling.remove(); server.remove(); }
+
+    status.strava = !st ? '' : st.connected ? 'Connected · uploads new rides' : 'Not connected';
+    add(out, { icon: 'i-upload', title: 'Strava', sub: st && !st.connected && latestText('strava') ? `${latestText('strava')} · connect to upload rides` : [status.strava, latestText('strava')].filter(Boolean).join(' · '), onClick: () => shell.go('you/connections/strava'), id: 'avConnStrava' },
+      { label: 'Connect', id: 'avConnStravaConnect', hidden: !!(st && st.connected), onClick: () => { const a = app(); if (st?.brokerAvailable && a?.connectStrava) a.connectStrava(); else shell.go('you/connections/strava'); } });
     if (hasHc) {
-      out.appendChild(splitRow(shell, { icon: 'i-heart', title: 'Health Connect', sub: `${status.hc || 'Check connection'} · recovery data and rides`, onClick: () => shell.go('you/connections/healthconnect'), id: 'avConnHc' },
-        { label: hcOn ? 'Manage' : 'Set up', id: 'avConnHcConnect', onClick: () => shell.go('you/connections/healthconnect') }));
+      const hcOn = !!(hc && hc.granted && (hc.granted.read.length || hc.granted.write.length));
+      status.hc = !hc ? '' : hc.availability.status !== 'available' ? 'Not installed on this phone' : hcOn ? 'Connected' : 'Not connected';
+      add(out, { icon: 'i-heart', title: 'Health Connect', sub: `${status.hc || 'Check connection'} · ${latestText('healthconnect') || 'recovery data and rides'}`, onClick: () => shell.go('you/connections/healthconnect'), id: 'avConnHc' },
+        { label: hcOn ? 'Manage' : 'Set up', id: 'avConnHcConnect', onClick: () => shell.go('you/connections/healthconnect') }, hcOn ? 'healthconnect' : '');
     }
-    let icu = null;
-    try { icu = services.icu ? await services.icu.status() : null; } catch (e) { /* unknown */ }
-    out.appendChild(splitRow(shell, { icon: 'i-activity', title: 'intervals.icu', sub: icu?.configured ? 'Connected · recovery data' : 'Not connected · recovery data', onClick: () => shell.go('you/connections/icu'), id: 'avConnIcu' },
-      { label: icu?.configured ? 'Manage' : 'Connect', onClick: () => shell.go('you/connections/icu') }));
-    let aiStatus = null;
-    try { aiStatus = await services.ai?.status(); } catch (e) { /* setup remains available */ }
-    status.ai = aiStatus?.configured ? 'Ready' : 'Optional · API key needed';
-    out.appendChild(splitRow(shell, { icon: 'i-sparkles', title: 'AI coach', sub: status.ai, onClick: () => shell.go('you/connections/ai'), id: 'avConnAiRow' },
-      { label: aiStatus?.configured ? 'Manage' : 'Set up', onClick: () => shell.go('you/connections/ai') }));
+    status.icu = icu?.configured ? 'Connected' : 'Not connected';
+    add(out, { icon: 'i-activity', title: 'intervals.icu', sub: `${status.icu} · ${latestText('icu') || 'recovery data'}`, onClick: () => shell.go('you/connections/icu'), id: 'avConnIcu' },
+      { label: icu?.configured ? 'Manage' : 'Connect', onClick: () => shell.go('you/connections/icu') }, icu?.configured ? 'icu' : '');
+    // The coach may have to ask the home server for its keys, which takes seconds when that computer sleeps: fill it in later.
+    add(out, { icon: 'i-sparkles', title: 'AI coach', sub: status.ai || 'Checking…', onClick: () => shell.go('you/connections/ai'), id: 'avConnAiRow' },
+      { label: 'Manage', id: 'avConnAiBtn', onClick: () => shell.go('you/connections/ai') });
+    const ai = await ask('ai');
+    if (run !== connsRun) return;
+    status.ai = ai?.configured ? (ai.viaHost ? 'Ready · through your home server' : 'Ready')
+      : ai?.hostReachable === false ? 'Home server not reached' : 'Needs your home server or an API key';
+    out.querySelector('#avConnAiRow small').textContent = status.ai;
+    out.querySelector('#avConnAiBtn').textContent = ai?.configured ? 'Manage' : 'Set up';
+  };
+  /** The last weeks of recovery days per source from the phone database ([] without one). */
+  const recentWellness = async () => {
+    if (!services.store) return [];
+    const from = new Date(); from.setDate(from.getDate() - 60);
+    try { return await (await services.store).listWellnessDays({ from: `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(from.getDate()).padStart(2, '0')}` }); } catch (e) { return []; }
   };
   shell.registerPage('you/connections', { title: 'Connections', el: conns, mount: () => { renderConns().catch((e) => console.error(e)); } });
 
@@ -333,7 +364,7 @@ export function installYou({ shell, win = window, services = {} }) {
     P.openSettings = function (sec) { shell.go(SECTION_ROUTES[sec] || 'you'); };
     // Messages in js/ that point to a setting name its You page (js/app-settings.js settingsLabel).
     P.settingsLabels = { ai: 'You > Connections > AI coach', health: 'You > Connections > intervals.icu',
-      appleHealth: 'Connect Health Connect or intervals.icu in You > Connections' };
+      appleHealth: 'Connect your home server, Health Connect or intervals.icu in You > Connections' };
     const openModal = P.openModal, closeModal = P.closeModal;
     P.openModal = function (id, ...rest) {
       if (id === 'settingsModal') { shell.go('you'); return; }

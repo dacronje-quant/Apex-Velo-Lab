@@ -11,15 +11,20 @@
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#${esc(id)}"/></svg>`;
 const pos = (v) => Number(v) > 0;
-import { durationText } from './native-ui.js';
+import { durationText, workoutName } from './native-ui.js';
+import { sportKey, sportTile, activityFacts, countSports } from './native-sport.js';
 const PAGE_ROWS = 60;
+const SPORT_TITLES = { ride: 'Ride', strength: 'Strength', run: 'Run', walk: 'Walk', mobility: 'Mobility', other: 'Activity' };
 const ON_STRAVA = new Set(['sent', 'duplicate', 'found', 'imported']);
 
-/** Filter chips: [key, label, test(ride, app)]. */
+/** Filter chips: [key, label, test(ride, app)]. A sport without any activity has no chip. */
 export const FILTERS = [
   ['all', 'All', () => true],
-  ['rides', 'Rides', (r, w) => !w.VeloMetrics || w.VeloMetrics.isCycling(r)],
-  ['other', 'Other activities', (r, w) => !!w.VeloMetrics && !w.VeloMetrics.isCycling(r)],
+  ['rides', 'Rides', (r) => sportKey(r) === 'ride'],
+  ['strength', 'Strength', (r) => sportKey(r) === 'strength'],
+  ['runs', 'Runs', (r) => sportKey(r) === 'run'],
+  ['walks', 'Walks', (r) => sportKey(r) === 'walk'],
+  ['other', 'Other', (r) => ['mobility', 'other'].includes(sportKey(r))],
   ['power', 'With power', (r) => pos(r.np) || pos(r.avgWatts)],
   ['nostrava', 'Not on Strava', (r) => !(r.strava && ON_STRAVA.has(r.strava.state))]
 ];
@@ -55,19 +60,19 @@ const CSS = `
 .av-history .av-hist-search { min-height: 44px; width: 100%; }
 .av-history .av-hist-chips { display: flex; gap: 10px; overflow-x: auto; padding: 6px 2px; scrollbar-width: none; }
 .av-history .av-hist-chips .chip { flex: none; cursor: pointer; font: inherit; }
-.av-history .av-hist-chips .chip.on { color: #fff; background: linear-gradient(135deg, var(--zone-a), var(--zone-b)); border-color: transparent; }
-.av-history .av-hist-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px -4px; }
-.av-history .av-hist-head .av-label { margin: 0; }
-.av-history .av-month { display: flex; justify-content: space-between; gap: 8px; }
-.av-history .av-month small { text-transform: none; letter-spacing: 0; font-weight: 500; }
-.av-history .av-ride-row .zone-dot { flex: none; }
+.av-history .av-hist-head { margin: 0 4px; font-size: 14px; color: var(--text-2); }
+.av-history .av-hist-list { display: flex; flex-direction: column; gap: 10px; }
+.av-history .av-month { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 12px 4px 0; }
+.av-history .av-month:first-child { margin-top: 0; }
+.av-history .av-month span { white-space: nowrap; }
+.av-history .av-month small { font-weight: 500; font-size: 13px; color: var(--text-2); text-align: right; }
 .av-history .av-ride-row .ic-ok { color: var(--lime, #a3e635); }
 .av-history .av-hist-empty { text-align: center; }
 .av-ride-detail > .modal-content { position: static; width: auto; max-width: none; max-height: none; overflow: visible; margin: 0;
   padding: 16px; transform: none; animation: none; border-radius: 22px; }
 .av-ride-detail #btnCloseModal, .av-ride-detail .modal-actions [data-act="close"] { display: none !important; }
 .av-ride-detail .modal-header { flex-wrap: wrap; }
-.av-ride-detail #modalRideTitle, .av-import-sheet #importSyncCard .section-head { display: none; }
+.av-import-sheet #importSyncCard .section-head { display: none; }
 .av-ride-detail .btn, .av-import-sheet .btn, .av-import-sheet select.input-field { min-height: 44px; }
 .av-ride-detail .table-scroll { max-width: 100%; overflow-x: auto; }
 .av-ride-detail .av-ride-notes { white-space: pre-wrap; }
@@ -101,26 +106,25 @@ export function installHistory(shell, { win = window } = {}) {
   list.className = 'av-page-body av-history';
   list.innerHTML = `
     <div class="av-hist-tools">
-      <input type="search" class="input-field av-hist-search" id="avHistSearch" placeholder="Search rides, notes, source" aria-label="Search rides">
+      <input type="search" class="input-field av-hist-search" id="avHistSearch" placeholder="Search name, notes or source" aria-label="Search activities">
       <div class="av-hist-chips" role="group" aria-label="Filter">${FILTERS.map(([k, l]) => `<button type="button" class="chip" data-filter="${k}" aria-pressed="false">${esc(l)}</button>`).join('')}</div>
       <button type="button" class="av-text-action" id="avHistClear" hidden>Clear filters</button>
     </div>
     <div class="av-hist-import" hidden></div>
-    <div class="av-hist-head"><span class="av-label" id="avHistCount"></span></div>
+    <div class="av-hist-head num" id="avHistCount"></div>
     <div class="av-hist-list"></div>`;
   const $ = (sel) => list.querySelector(sel);
 
   const rowHtml = (r, a) => {
     const d = new Date(r.date);
     const when = isNaN(d) ? '' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-    const np = r.np || r.avgWatts || 0;
-    const bits = [when, durationText(r.duration || 0), np > 0 ? `${r.np ? 'NP' : 'Avg'} ${np} W` : ''].filter(Boolean);
+    const bits = [when, ...activityFacts(r)].filter(Boolean);
     const z = pos(r.if) && win.VeloProgress ? win.VeloProgress.ifBand(parseFloat(r.if)) : null;
     const st = r.strava && r.strava.state;
     const end = ON_STRAVA.has(st) ? `<span class="av-row-end" title="On Strava">${icon('i-check', 'ic ic-ok')}</span>`
       : st === 'failed' ? '<span class="av-row-end warn">Strava failed</span>'
         : st === 'queued' ? '<span class="av-row-end">Queued</span>' : st === 'sending' || st === 'processing' ? '<span class="av-row-end">Sending...</span>' : '';
-    return `<button type="button" class="av-row av-ride-row" data-ride="${esc(r.id)}">${z ? `<i class="zone-dot" style="--zc:${z.color}" title="${esc(z.label)}"></i>` : ''}<div class="av-row-text"><b>${esc(r.title || 'Ride')}</b><small>${esc(bits.join(' · '))}</small></div>${end || icon('i-right', 'ic av-row-chevron')}</button>`;
+    return `<button type="button" class="av-row av-ride-row" data-ride="${esc(r.id)}" data-sport="${sportKey(r)}">${sportTile(r, z ? `<i class="zone-dot" style="--zc:${z.color}" title="${esc(z.label)}"></i>` : '')}<div class="av-row-text"><b>${esc(workoutName(r.title || 'Ride'))}</b><small>${esc(bits.join(' · '))}</small></div>${end || icon('i-right', 'ic av-row-chevron')}</button>`;
   };
 
   function renderList() {
@@ -129,19 +133,24 @@ export function installHistory(shell, { win = window } = {}) {
     if (!a) { box.innerHTML = '<p class="av-note">Loading...</p>'; return; }
     const all = a.completedWorkouts || [];
     const rides = filterRides(all, state, win);
-    for (const b of list.querySelectorAll('[data-filter]')) { const on = b.dataset.filter === state.filter; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
-    $('#avHistCount').textContent = rides.length === all.length ? `${all.length} ride${all.length === 1 ? '' : 's'}` : `${rides.length} of ${all.length}`;
+    for (const b of list.querySelectorAll('[data-filter]')) {
+      const key = b.dataset.filter, on = key === state.filter;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+      if (['strength', 'runs', 'walks', 'other'].includes(key)) b.hidden = !on && !filterRides(all, { filter: key }, win).length;
+    }
+    $('#avHistCount').textContent = rides.length === all.length ? countSports(all) : `${rides.length} of ${all.length}`;
     $('#avHistClear').hidden = !state.query && state.filter === 'all';
     if (!all.length) {
-      box.innerHTML = `<div class="card av-hist-empty"><p>No rides yet. Import your ride files or history, or record a ride.</p>
+      box.innerHTML = `<div class="card av-hist-empty"><p>Nothing here yet. Record a ride, import your files, or connect your home server to bring in rides, lifts and runs.</p>
         <button type="button" class="btn btn-primary av-big" data-hist="import">${icon('i-download')}Import rides</button></div>`;
       return;
     }
-    if (!rides.length) { box.innerHTML = '<p class="av-note">No rides match.</p>'; return; }
+    if (!rides.length) { box.innerHTML = '<p class="av-note">Nothing matches.</p>'; return; }
     const shown = rides.slice(0, state.limit);
     box.innerHTML = groupByMonth(shown).map((g) => {
       const tss = g.rides.reduce((s, r) => s + (Number(r.tss) || 0), 0);
-      return `<div class="av-label av-month"><span>${esc(g.label)}</span><small>${g.rides.length} · ${Math.round(tss)} TSS</small></div>
+      const secs = g.rides.reduce((s, r) => s + (Number(r.duration) || 0), 0);
+      return `<div class="av-label av-month"><span>${esc(g.label.replace(` ${new Date().getFullYear()}`, ''))}</span><small class="num">${[`${g.rides.length} ${g.rides.length === 1 ? 'activity' : 'activities'}`, durationText(secs), tss >= 1 ? `${Math.round(tss)} TSS` : ''].filter(Boolean).map(esc).join(' · ')}</small></div>
         <div class="card av-list">${g.rides.map((r) => rowHtml(r, a)).join('')}</div>`;
     }).join('') + (rides.length > shown.length ? `<button type="button" class="btn av-big" data-hist="more">Show more (${rides.length - shown.length})</button>` : '');
   }
@@ -217,16 +226,16 @@ export function installHistory(shell, { win = window } = {}) {
     ];
     return items;
   };
-  const moreBtn = shell.more(listMore, { title: 'History', label: 'History options' });
+  const moreBtn = shell.more(listMore, { title: 'Activity', label: 'Activity options' });
   moreBtn.id = 'avHistMore';
 
   shell.registerPage('history', {
-    title: 'History',
+    title: 'Activity',
     el: list,
     parent: null,
     actions: () => [
       moreBtn,
-      (() => { const b = shell.button({ icon: 'i-plus', label: 'Import rides', id: 'avHistAdd', onClick: openImport }); b.classList.add('av-labelled-action'); b.insertAdjacentHTML('beforeend', '<span>Import</span>'); return b; })()
+      (() => { return shell.button({ icon: 'i-plus', label: 'Import rides', id: 'avHistAdd', onClick: openImport }); })()
     ],
     mount: () => {
       renderList();
@@ -250,6 +259,30 @@ export function installHistory(shell, { win = window } = {}) {
     n.textContent = (ride && ride.notes) || '';
   };
 
+  /** The desktop summary without what says nothing on a phone: empty figures, the sport (it is the title), "not for Strava". */
+  function tidySummary(ride) {
+    const root = detail.querySelector('.modal-content');
+    if (!root || detailFor !== ride.id) return;
+    const d = new Date(ride.date);
+    const sub = root.querySelector('#modalRideSub');
+    if (sub) sub.textContent = [isNaN(d) ? '' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+      isNaN(d) ? '' : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), ride.source].filter(Boolean).join(' · ');
+    for (const cell of root.querySelectorAll('.inspector-header-stats .metric-cell, .peak-grid .metric-cell')) {
+      const value = (cell.querySelector('.metric-cell-val') || cell).textContent.trim();
+      if (value === '--') cell.hidden = true;
+    }
+    for (const grid of root.querySelectorAll('.peak-grid')) grid.hidden = !grid.querySelector('.metric-cell:not([hidden])');
+    const noStream = root.querySelector('.summary-only');
+    if (noStream) noStream.innerHTML = '<p class="av-note">This activity has no second-by-second data, so there are no charts or peaks.</p>';
+    if (sportKey(ride) !== 'ride') {
+      const first = root.querySelector('.inspector-header-stats .metric-cell');
+      if (first) first.hidden = true;
+      const a = app();
+      const panel = root.querySelector('#rideStravaPanel');
+      if (panel) panel.hidden = !(ride.strava && ON_STRAVA.has(ride.strava.state)) && !(a && a.canSendToStrava && a.canSendToStrava(ride));
+    }
+  }
+
   function editRide(ride) {
     const a = app();
     const form = doc.createElement('form');
@@ -266,8 +299,6 @@ export function installHistory(shell, { win = window } = {}) {
       shell.closeSheet();
       const titleEl = doc.getElementById('modalRideTitle');
       if (titleEl) titleEl.textContent = ride.title || 'Workout';
-      const h1 = doc.querySelector('.av-topbar .av-title');
-      if (h1 && detailFor === ride.id) h1.textContent = ride.title || 'Ride';
       renderNotes(ride);
       if (a) {
         await a.saveHistory();
@@ -297,7 +328,7 @@ export function installHistory(shell, { win = window } = {}) {
     tab: 'history',
     parent: 'history',
     el: detail,
-    title: () => 'Ride details',
+    title: ({ rideId }) => SPORT_TITLES[sportKey(findRide(rideId) || {})],
     actions: ({ rideId }) => { const r = findRide(rideId); return r ? rideMore(r) : null; },
     mount: (el, { rideId }) => {
       const a = app();
@@ -317,7 +348,7 @@ export function installHistory(shell, { win = window } = {}) {
         detail.appendChild(content);
         restoreSummary = () => { home.appendChild(content); restoreSummary = null; };
       }
-      Promise.resolve(showSummary.call(a, ride)).catch((e) => console.error(e));
+      Promise.resolve(showSummary.call(a, ride)).then(() => tidySummary(ride)).catch((e) => console.error(e));
     },
     unmount: () => {
       const a = app();

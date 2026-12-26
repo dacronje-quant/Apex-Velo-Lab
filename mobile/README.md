@@ -10,20 +10,21 @@ It is the same web app as the desktop version, wrapped with [Capacitor](https://
 |---|---|
 | **Trainer control** | Bluetooth FTMS smart trainers in ERG mode (Wahoo KICKR, Tacx, Elite, Zwift Hub, Saris...), with the same ERG logic, power-range limits and auto-reconnect as the desktop app |
 | **Sensors** | Bluetooth power meters (Cycling Power Service, incl. calibration), heart-rate straps, KICKR HEADWIND |
-| **You and first run** | Settings live in the **You** tab: Profile, Devices, Connections, Your data, App settings and Help & about (simulator, API keys and training-load options under **Advanced**). A new install opens a three-step setup (about you, devices, connect or import) that can be skipped at any step, with **Explore a demo** on the first step |
+| **Home screen** | A **Today** widget (readiness with sleep and HRV, today's planned session and a start button), long-press shortcuts on the app icon (Start ride, Ask the coach, Activity) and a themed icon on Android 13+. The widget shows the last picture the app left and never yesterday's readiness (`src/native-home.js`, `android/.../home/`) |
+| **You and first run** | Settings live in **You** (the round button at the top right): Profile, Devices, Connections, Your data, App settings and Help & about (simulator, API keys and training-load options under **Advanced**). A new install opens a three-step setup (about you, devices, connect or import) that can be skipped at any step, with **Explore a demo** on the first step |
 | **Ride screen** | One screen: power against target, the step countdown, a live graph and the tiles you pick in **Metrics**. Tap the power number to step its averaging (now, 3 s, 5 s, 10 s; kept for the next ride). **Controls** has every ride control, and two switches that put **Intensity** (−5% / +5%) and **Interval length** (−30 s / +30 s) buttons on the ride screen itself |
 | **Progress** | Four key numbers (fitness, fatigue, form, FTP), then one short page per topic: each shows its two or three main charts, with the rest under **More detail** |
 | **Workouts** | The full workout library, the custom interval builder, saved workouts, ramp tests, audio cues and the offline coach (workouts and multi-week plans) |
 | **Storage** | Rides, profiles and settings are saved in a SQLite database in the app on the phone (ride samples compressed), as the desktop app saves them on the PC, and survive restarts and app updates. The first start after updating from a version that kept them in the app's web storage moves them in a ride at a time ("Moving your rides into the phone database", with progress), checks each one and keeps a snapshot of the earlier data; if that start is interrupted nothing is half-moved and the next start goes on where it stopped. Verified snapshots are kept in the app's private storage (not in Android cloud backup): a minute after each change, when the app goes to the background and at least daily, with daily, weekly and monthly copies kept for a year and the newest three always kept, within about 500 MB (or more if the newest copies need it). **You > Your data > Backups** lists them, backs up now and restores one (asking first, after a safety copy); **Back up everything** saves a copy outside the app. The app starts with each ride's summary rather than its per-second samples, so a long history starts quickly: a ride's samples load when you open it, export it or send it, and the power curve, FTP history and other analytics read the summaries (`js/velo-ride-summary.js`, made when a ride is saved; rides saved before get theirs in the background after the first start). You > Help & about lists the open-source licences |
 | **Strava** | Connect your account and send rides (FIT upload): per ride, or automatically when a ride finishes. Upload only: the app never reads your Strava activities |
-| **Ride files** | Every ride recorded on the phone is also saved as a FIT file in **Documents/ApexVelo** (switch: You > Your data > Ride files), ready for any file manager, Garmin Connect, TrainingPeaks or intervals.icu. History > Export (FIT, TCX, CSV, full JSON backup) saves there too; the workout image opens the share sheet. FIT/TCX/CSV import works in History, and **History > Import history** takes many files or whole archives at once (.fit/.tcx/.gpx/.csv, .gz, .zip, a Garmin data export or Strava's "Download your data" zip), with a sport filter (all cycling incl. indoor/virtual by default), duplicate detection and a progress panel; rides from a Strava export are never uploaded back to Strava |
+| **Ride files** | Every ride recorded on the phone is also saved as a FIT file in **Documents/ApexVelo** (switch: You > Your data > Ride files), ready for any file manager, Garmin Connect, TrainingPeaks or intervals.icu. Activity > ⋯ > Export (FIT, TCX, CSV, full JSON backup) saves there too; the workout image opens the share sheet. FIT/TCX/CSV import works in History, and **History > Import history** takes many files or whole archives at once (.fit/.tcx/.gpx/.csv, .gz, .zip, a Garmin data export or Strava's "Download your data" zip), with a sport filter (all cycling incl. indoor/virtual by default), duplicate detection and a progress panel; rides from a Strava export are never uploaded back to Strava |
 | **Share card** | Every ride with recorded power gets a picture for Strava or Instagram (Full or Minimal, 4:5): **Share card** on the end-of-ride summary or on any ride page. **Share** opens Android's share sheet (choose Strava to add it to the ride); **Download image** saves it to Documents/ApexVelo. See *Share card* in [the feature reference](../docs/FEATURES.md) |
 | **Import folder and sharing** | Pick a folder in **You > Your data > Watch a folder** (a Dropbox or Drive folder, or where a Garmin, Wahoo or Karoo export lands) and new ride files there are imported when the app opens, when it comes back to the screen and once a day; or share .fit/.tcx/.gpx/.zip/.gz files to Apex Velo from Garmin Connect, Wahoo, Files or email. See [Import rides automatically](#import-rides-automatically) |
 | **Health** | Resting HR, HRV and sleep read from **Health Connect** (Samsung Health, Fitbit, Google Fit, Garmin, Oura...) and/or **intervals.icu**, for the readiness score, the calendar recovery strip and the recovery trends. When both have a day, You > Connections > Health Connect picks which comes first per value (Health Connect by default). One-time backfill of two years, then only changes. intervals.icu is read every time the app opens or comes back to the screen (a minute apart at least) |
 | **Health Connect rides** | Cycling sessions other apps write to Health Connect (Zwift, Samsung Health, Garmin...) join your history with their power, heart rate, cadence, speed and distance; duplicates of rides you already have are skipped (the copy with power is kept). Rides recorded in Apex Velo can be saved to Health Connect |
 | **Analytics** | History, calendar, PMC (fitness/fatigue/form), power curve, CP, FTP history, and **Health**: every intervals.icu wellness value over time (resting and sleeping HR, HRV rMSSD and SDNN with your normal range, sleep stages, sleep and readiness scores, Baevsky stress index, breathing, SpO2, weight, blood pressure, glucose) and how your next-morning HRV, resting HR and sleep answer the previous day's training |
-| **History tab** | Rides grouped by month (title, date, duration, NP, TSS, a tick when on Strava), with search (title, notes, source) and filters (rides, other activities, with power, not on Strava). Tap a ride for its page: the full ride summary (Strava send and status, AI breakdown, power analysis, zones, intervals, previous/next) with its samples loaded on demand, and ⋯ for Edit title and notes, Export FIT/TCX/CSV and Delete. **+** opens Add rides (files, Import history with its progress, Watch a folder). The ⋯ menu in the top bar has the full JSON backup, current-session exports, training-load options (opens You › Your data) and Clear all history (`src/native-history.js`) |
-| **AI** | One **AI coach** chat (the Train tab's home) for questions about your own training, workouts and multi-week plans, plus ride **interval breakdowns**, with Claude, Gemini or ChatGPT and your own API key. Switch the model on the spot with the ✦ engine switcher at the top of the chat or on ride breakdowns (it changes it everywhere, the same as You > Connections > AI coach). Without a key, questions are off and the built-in offline coach builds workouts and plans |
+| **Activity tab** | Rides, lifts, runs and walks grouped by month, each with its own figures (NP for a ride, sets and volume for a lift, distance and pace for a run; a tick when on Strava), with search (title, notes, source) and filters (rides, strength, runs, with power, not on Strava). Tap a ride for its page: the full ride summary (Strava send and status, AI breakdown, power analysis, zones, intervals, previous/next) with its samples loaded on demand, and ⋯ for Edit title and notes, Export FIT/TCX/CSV and Delete. **+** opens Add rides (files, Import history with its progress, Watch a folder). The ⋯ menu in the top bar has the full JSON backup, current-session exports, training-load options (opens You › Your data) and Clear all history (`src/native-history.js`) |
+| **AI** | One **AI coach** chat (the Coach tab) for questions about your own training, workouts and multi-week plans, plus ride **interval breakdowns**, with Claude, Gemini or ChatGPT and your own API key. Switch the model on the spot with the ✦ engine switcher at the top of the chat or on ride breakdowns (it changes it everywhere, the same as You > Connections > AI coach). Without a key, questions are off and the built-in offline coach builds workouts and plans |
 
 ## Not in this first version
 
@@ -67,7 +68,7 @@ Requirements: Android 7.0 (API 24) or newer with Bluetooth LE. Health Connect ne
 
 Newer CI builds install over older ones and keep your data: every build is signed with the same debug key (`android/app/apex-debug.keystore`) and CI numbers the versions. The test APK shows up as **Apex Velo (dev)** (app id `com.apexvelo.lab.debug`) and installs next to the release/Play app (`com.apexvelo.lab`). With both installed, Android asks which app should finish a Strava sign-in; pick the one you signed in from.
 
-**Moving from the test APK to the release/Play app** (or from a test APK built before the app was renamed "Apex Velo (dev)"): export first (**History > Export**, full JSON backup), then import it in the new app. The two are signed with different keys, so Android can't update one over the other, and each keeps its own data. Strava, intervals.icu and AI keys are not in the export; enter them again.
+**Moving from the test APK to the release/Play app** (or from a test APK built before the app was renamed "Apex Velo (dev)"): export first (**Activity > ⋯ > Export**, full JSON backup), then import it in the new app. The two are signed with different keys, so Android can't update one over the other, and each keeps its own data. Strava, intervals.icu and AI keys are not in the export; enter them again.
 
 ## Import rides automatically
 
@@ -172,7 +173,7 @@ cd android && ./gradlew assembleDebug
 
 Or open `mobile/android` in Android Studio after `npm run sync`, and run it on a connected phone. Chrome's `chrome://inspect` shows the app's console and DevTools.
 
-Run `npm run build && npx cap sync android` again after changing anything in the root app or in `mobile/src/`. After changing `apex-velo-icon.png`, run `python3 scripts/make-icons.py` to regenerate the launcher icons and splash screens.
+Run `npm run build && npx cap sync android` again after changing anything in the root app or in `mobile/src/`. After changing `apex-velo-icon.png`, run `python3 scripts/make-icons.py` to regenerate the launcher icons (square, round, adaptive foreground and themed). The launch screen shows the same icon on the app's background (`res/values/styles.xml`).
 
 ## Release builds
 
@@ -210,7 +211,7 @@ Without them, `bundleRelease`/`assembleRelease` still work but leave the output 
 
 **Release build settings.** R8 minification and resource shrinking are on for release (`android/app/proguard-rules.pro` keeps the Capacitor bridge, plugins and Cordova classes, which are found by name at run time). The app targets API 36.
 
-**Backups.** Android Auto Backup is on, but leaves out the Capacitor Preferences file with Strava sign-ins and API keys (`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`); after a restore the rider signs in again. Don't rely on it for rides: cloud backup is best-effort and capped at 25 MB per app, and past that Android silently skips it. Moving to a new phone with a cable or device-to-device transfer carries rides, profiles and settings reliably. To keep a copy of your own, use **History > Export** (full JSON backup, saved to **Documents/ApexVelo**).
+**Backups.** Android Auto Backup is on, but leaves out the Capacitor Preferences file with Strava sign-ins and API keys (`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`); after a restore the rider signs in again. Don't rely on it for rides: cloud backup is best-effort and capped at 25 MB per app, and past that Android silently skips it. Moving to a new phone with a cable or device-to-device transfer carries rides, profiles and settings reliably. To keep a copy of your own, use **Activity > ⋯ > Export** (full JSON backup, saved to **Documents/ApexVelo**).
 
 **Owner checklist for a Play release**
 
@@ -221,12 +222,14 @@ Without them, `bundleRelease`/`assembleRelease` still work but leave the output 
 
 ## Phone layout
 
-The app has five tabs at the bottom: **Ride**, **Train**, **History**, **Progress** and **You** (docs/ANDROID-UX.md).
-Android back closes a sheet, then goes back a page, then to the tab's first screen, then to Ride, then leaves the app.
+The app has five tabs at the bottom: **Today**, **Train**, **Coach**, **Activity** and **Progress**. Your profile, devices,
+connections and settings are behind the round button at the top right of each tab (docs/ANDROID-UX.md, section 6).
+Android back closes a sheet, then goes back a page, then to the tab's first screen, then to Today, then leaves the app.
 
-- **Ride** opens on **Today**: your readiness, today's planned or loaded workout with **Start ride**, *Change workout*
-  and *Free ride*, your last ride and this week. The devices chip at the top opens the devices sheet: each device,
-  its state and Connect. Tap a device for its details (calibration, PowerMatch, power and cadence source, fan).
+- **Today** has your readiness with sleep, HRV and resting HR next to what is normal for you, today's planned or loaded
+  workout with **Start ride**, *Change workout* and *Free ride*, this week and the latest activities of every sport
+  (rides, lifts, runs, walks), and when your home server last synced (tap to sync now). *Connect your trainer* above
+  Start ride opens the devices sheet: each device, its state and Connect. Tap a device for its details (calibration, PowerMatch, power and cadence source, fan).
 - **The ride screen** is one full screen, with no other views to switch between. It always shows power against
   target, the step countdown (it pulses before a step change), elapsed time and time left, and **End**, **Pause**
   and **Next interval** fixed at the bottom. End asks before it saves, and so does back.
@@ -242,11 +245,9 @@ Android back closes a sheet, then goes back a page, then to the tab's first scre
   *Restore the default screen* goes back to the graph, the next step, heart rate and cadence.
 - **Controls** (next to Metrics) has what you change during a ride: intensity, ERG, shorten or extend the step,
   Stand, restart, power smoothing, ERG response, audio, devices, simulator and rider.
-- **Train** opens on the AI coach chat: everything to do with training starts here. *Workouts* and *Plan* are
-  in the top bar.
-  - Above the chat, one line says what today is: the session from your plan or the workout the coach built
-    today, with **Ride**; the ride under way (**Back to ride**); today's ride (**See ride**); or **Workout for
-    today**, which asks the coach at once. Tap the line for the plan.
+- **Coach** is the AI coach chat.
+  - Above the chat, one line says what today is, when there is something: the session from your plan or the workout
+    the coach built today, with **Ride**; the ride under way (**Back to ride**); or today's ride (**Details**).
   - The chat: pick **Ask** (questions about your riding), **Workout** (one session to ride) or **Plan** (a 4-12
     week plan) above the message box and type in your own words; lengths, weeks and days off you name set the
     options, and the gear beside the switch has the rest, the AI engine included. Answers, workout cards
@@ -254,9 +255,11 @@ Android back closes a sheet, then goes back a page, then to the tab's first scre
     conversation, and each turn sees the chat so far (*Make it a workout* under an answer builds the session it
     describes). An empty chat shows examples for the picked mode. A ride's **Discuss with the coach** opens it
     too. It keeps your conversation.
-  - *Plan* is the schedule on one page: this week day by day (planned and ridden days are marked; *Calendar* in
-    its header shows the week, month, year or all time, with load and recovery), the selected day's session with
-    **Start ride** and *Change workout*, then your training plan (its weeks, suggested changes, *Re-plan from
+- **Train** is the schedule on one page.
+  - This week day by day with an icon per sport (planned days have a ring; the calendar button at the top shows the
+    week, month, year or all time, with load and recovery), the selected day's session with **Start ride** and
+    *Change workout*, or **Pick one for me** when nothing is planned, a row of workouts that suit your readiness
+    (*See all* opens the library), then your training plan (its weeks, suggested changes, *Re-plan from
     today*, *Delete*, or **Plan my training** to build one in the chat) and what the coach reads (readiness,
     form, fitness, fatigue, volume, intensity mix, power profile).
   - *Workouts* is the library as a short list with type chips (Endurance, Sweet spot, Threshold, VO2, Hard-start,
@@ -298,7 +301,10 @@ The browser test pairs the trainer through the in-app chooser and rides an ERG w
 | `src/native-migrate.js` | Moves the earlier WebView data (IndexedDB + localStorage) into the store on the first start, a ride at a time, resumable |
 | `src/native-snapshot.js` | Streaming SHA-256, gzip file writer and check for the store's snapshots |
 | `src/native-licences.js` | You > Help & about: open-source licences |
-| `src/native-you.js` | The You tab: Profile, Devices, Connections (Strava, Health Connect, intervals.icu, AI coach), Your data, App settings, Help & about. Moves the Settings sections, the profile form and History's training-load card into these pages; `app.openSettings(section)` opens the page that holds the section |
+| `src/native-home.js` | The home-screen widget's content, the app's own links (`apexvelo://open/...`) behind the widget and the icon shortcuts, and touch feedback (plugin `ApexHome`) |
+| `src/native-sport.js` | One reading of every activity for all screens: its sport, the figures that matter for it, week days, and the newest data of each source |
+| `src/native-icons.js` | Icons added to the desktop app's set |
+| `src/native-you.js` | The You pages: Profile, Devices, Connections (Strava, Health Connect, intervals.icu, AI coach), Your data, App settings, Help & about. Moves the Settings sections, the profile form and History's training-load card into these pages; `app.openSettings(section)` opens the page that holds the section |
 | `src/native-onboarding.js` | First-run onboarding: About you > Pair your devices > Connect (optional), each step skippable; resumes where it stopped, never shows again once done or skipped (`apex_onboarding` in localStorage). Replaces the welcome card |
 | `src/native-sqlite.js` | The store's driver over `@capacitor-community/sqlite`, and its snapshot folder through `@capacitor/filesystem` |
 | `src/native-app.js` | Answers `/api/` calls on the phone (saved data from `native-store.js`), adds Settings > Strava (with auto-upload), hides Sync from Strava, keeps the screen on, shares exports, handles the back button, hides PC-only features |

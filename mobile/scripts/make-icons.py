@@ -1,17 +1,28 @@
-"""Builds the Android launcher icons and splash screens from ../apex-velo-icon.png (run once after
-changing the artwork: python3 scripts/make-icons.py). The artwork is transparent, so it is placed on
-the app's background colour."""
+"""Builds the Android launcher icons from ../apex-velo-icon.png (run once after changing the artwork:
+python3 scripts/make-icons.py). The artwork is transparent and dark, so it sits on a teal glow that lifts it off the
+background; the launch screen shows the same foreground (values/styles.xml). The monochrome layer is the artwork's
+outline, which Android 13+ tints for themed icons."""
 import os
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, '..', 'android', 'app', 'src', 'main', 'res')
-BG = (6, 8, 18, 255)  # #060812, the app's --bg-1
+GLOW, EDGE = (31, 92, 99), (12, 14, 16)  # centre and rim; the same colours as drawable/ic_launcher_glow.xml
 art = Image.open(os.path.join(HERE, '..', '..', 'apex-velo-icon.png')).convert('RGBA')
 art = art.crop(art.getbbox())
 
-def place(size, scale, bg=None, mask=None):
-    canvas = Image.new('RGBA', size, bg or (0, 0, 0, 0))
+def glow(size):
+    """The radial background, drawn small and scaled up."""
+    n = 96
+    img = Image.new('RGBA', (n, n))
+    for y in range(n):
+        for x in range(n):
+            t = min(1.0, (((x - n / 2) ** 2 + (y - n / 2) ** 2) ** 0.5) / (n * 0.62))
+            img.putpixel((x, y), tuple(round(g + (e - g) * t) for g, e in zip(GLOW, EDGE)) + (255,))
+    return img.resize(size, Image.LANCZOS)
+
+def place(size, scale, bg=False, mask=None):
+    canvas = glow(size) if bg else Image.new('RGBA', size, (0, 0, 0, 0))
     side = int(min(size) * scale)
     a = art.copy(); a.thumbnail((side, side), Image.LANCZOS)
     canvas.alpha_composite(a, ((size[0] - a.width) // 2, (size[1] - a.height) // 2))
@@ -22,17 +33,11 @@ def place(size, scale, bg=None, mask=None):
 
 for density, px in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
     d = os.path.join(RES, f'mipmap-{density}')
-    place((px, px), 0.84, BG).save(os.path.join(d, 'ic_launcher.png'))
-    place((px, px), 0.78, BG, 'circle').save(os.path.join(d, 'ic_launcher_round.png'))
+    place((px, px), 0.84, True).save(os.path.join(d, 'ic_launcher.png'))
+    place((px, px), 0.78, True, 'circle').save(os.path.join(d, 'ic_launcher_round.png'))
     fg = px * 108 // 48  # adaptive foreground is 108dp; keep the art inside the 66dp safe zone
     place((fg, fg), 0.6).save(os.path.join(d, 'ic_launcher_foreground.png'))
+    mono = Image.new('RGBA', (fg, fg), (255, 255, 255, 0)); mono.putalpha(place((fg, fg), 0.6).getchannel('A'))
+    mono.save(os.path.join(d, 'ic_launcher_monochrome.png'))
 
-for folder in os.listdir(RES):
-    path = os.path.join(RES, folder, 'splash.png')
-    if folder.startswith('drawable') and os.path.exists(path):
-        size = Image.open(path).size
-        place(size, 0.42, BG).convert('RGB').save(path)
-
-with open(os.path.join(RES, 'values', 'ic_launcher_background.xml'), 'w') as f:
-    f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#060812</color>\n</resources>\n')
-print('icons and splash screens written')
+print('icons written')

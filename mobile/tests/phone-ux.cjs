@@ -91,14 +91,21 @@ const FLOWS = [
     const page = await openPhone(browser);
     assert.equal(await route(page), 'ride');
     const tabs = await page.locator('.av-tabbar [data-av-tab]').allTextContents();
-    assert.deepEqual(tabs.map((t) => t.trim()), ['Ride', 'Train', 'History', 'Progress', 'You']);
-    for (const [tab, root] of [['train', 'train/coach'], ['history', 'history'], ['progress', 'progress'], ['you', 'you']]) {
+    assert.deepEqual(tabs.map((t) => t.trim()), ['Today', 'Train', 'Coach', 'Activity', 'Progress']);
+    for (const [tab, root] of [['train', 'train/plan'], ['coach', 'train/coach'], ['history', 'history'], ['progress', 'progress']]) {
       await tap(page, `.av-tabbar [data-av-tab="${tab}"]`);
       assert.equal(await route(page), root);
       assert.ok(await page.locator('.av-tabbar').isVisible(), `bottom bar on ${root}`);
+      assert.equal(await page.locator('.av-tabbar .av-tab.on').getAttribute('data-av-tab'), tab, 'its own tab is marked');
+      assert.ok(await page.locator('.av-topbar #avProfileBtn').isVisible(), `the avatar on ${root}`);
     }
+    await tap(page, '#avProfileBtn');
+    assert.equal(await route(page), 'you', 'the avatar opens You');
     await back(page);
-    assert.equal(await route(page), 'ride', 'back from a tab root goes to Ride');
+    assert.equal(await route(page), 'ride', 'back from You goes to Today');
+    await tap(page, '.av-tabbar [data-av-tab="progress"]');
+    await back(page);
+    assert.equal(await route(page), 'ride', 'back from a tab root goes to Today');
     await page.evaluate(() => { window.__exited = false; ApexNative.shell.exit = () => { window.__exited = true; }; });
     await back(page);
     assert.equal(await page.evaluate(() => window.__exited), true, 'back on Ride leaves the app');
@@ -109,6 +116,9 @@ const FLOWS = [
     assert.equal(await route(page), 'train/workouts');
     assert.ok(await page.locator('#avWorkoutList').isVisible()); // the Train tab's library (U2)
     await tap(page, '.av-tabbar [data-av-tab="train"]');
+    assert.equal(await route(page), 'train/plan');
+    assert.ok(await page.locator('.av-week-strip').isVisible());
+    await tap(page, '.av-tabbar [data-av-tab="coach"]');
     assert.equal(await route(page), 'train/coach');
     assert.ok(await page.locator('#view-ai-coach #askThread').isVisible());
     await page.evaluate(() => app.switchTab('history'));
@@ -173,7 +183,8 @@ const FLOWS = [
     await page.fill('#avHistSearch', 'tempo');
     const titles = await page.locator('.av-ride-row b').allTextContents();
     assert.ok(titles.length && titles.every((t) => /tempo/i.test(t)), 'search filters by title');
-    await tap(page, '.av-hist-chips [data-filter="other"]');
+    assert.equal(await page.locator('.av-hist-chips [data-filter="strength"]').isVisible(), false, 'no chip for a sport without activities');
+    await tap(page, '.av-hist-chips [data-filter="rides"]');
     assert.match(await page.locator('#avHistCount').textContent(), / of /);
     await tap(page, '#avHistClear');
     assert.equal(await page.locator('#avHistCount').textContent(), `${await page.evaluate(() => app.completedWorkouts.length)} rides`, 'Clear filters restores every ride');
@@ -242,7 +253,7 @@ const FLOWS = [
     await page.fill('#avRideNotes', 'Windy, legs good');
     await tap(page, '.av-sheet button[type=submit]');
     assert.equal(await page.evaluate((id) => app.completedWorkouts.find((r) => r.id === id).title, id), 'Hill repeats');
-    assert.equal(await page.locator('.av-topbar .av-title').textContent(), 'Hill repeats');
+    assert.equal(await page.locator('.av-ride-detail #modalRideTitle').textContent(), 'Hill repeats');
     assert.equal(await page.locator('.av-ride-notes').textContent(), 'Windy, legs good');
     await tap(page, '.av-topbar .av-more-btn');
     const rows = (await page.locator('.av-sheet .av-row b').allTextContents()).join('|');
@@ -258,7 +269,7 @@ const FLOWS = [
   // ------------------------------------------------------------------ U5: You and onboarding --
   ['you: six pages one tap from You; every You route passes the sweep; back follows page > You > Ride', async (browser) => {
     const page = await openPhone(browser);
-    await tap(page, '.av-tabbar [data-av-tab="you"]');
+    await tap(page, '#avProfileBtn');
     const rows = (await page.locator('#avYouList > .av-row b').allTextContents()).slice(1);
     assert.deepEqual(rows, ['Devices', 'Connections', 'Your data', 'App settings', 'Help & about']);
     for (const r of ['you', 'you/profile', 'you/devices', 'you/connections', 'you/connections/strava', 'you/connections/icu', 'you/connections/healthconnect',
@@ -282,7 +293,7 @@ const FLOWS = [
   ['you: edit FTP or weight in 2 taps, saved and kept ready to edit; the root fits one screen', async (browser) => {
     const page = await openPhone(browser);
     const c = { taps: 0 };
-    await tap(page, '.av-tabbar [data-av-tab="you"]', c);
+    await tap(page, '#avProfileBtn', c);
     assert.ok((await page.evaluate(() => document.documentElement.scrollHeight)) <= 852 * 1.5, 'You fits 1.5 screens');
     await tap(page, '#avYouProfile', c);
     assert.equal(c.taps, 2);
@@ -303,7 +314,7 @@ const FLOWS = [
     const page = await openPhone(browser);
     let c = { taps: 0 };
     await page.evaluate(() => { window.__stravaConnects = 0; app.connectStrava = async () => { window.__stravaConnects++; }; });
-    await tap(page, '.av-tabbar [data-av-tab="you"]', c);
+    await tap(page, '#avProfileBtn', c);
     await tap(page, '#avYou-connections', c);
     await page.locator('#avConnStravaConnect').waitFor();
     await tap(page, '#avConnStravaConnect', c);
@@ -311,7 +322,7 @@ const FLOWS = [
     assert.equal(await route(page), 'you/connections/strava', 'without a broker, Connect opens explicit account setup');
     c = { taps: 0 };
     await tap(page, '.av-tabbar [data-av-tab="ride"]');
-    await tap(page, '.av-tabbar [data-av-tab="you"]', c);
+    await tap(page, '#avProfileBtn', c);
     await tap(page, '#avYou-connections', c);
     await page.locator('#avConnHcConnect').waitFor();
     await tap(page, '#avConnHcConnect', c);
@@ -769,9 +780,9 @@ const TRAIN_PARITY = [
   ['the day\'s session: find a workout', 'train/plan', '#avPlanAskCoach'],
   ['training block: build (or re-plan, delete), open', 'train/plan', '#planWelcomeCard [data-coach-open="plan"]'],
   ['calendar', 'train/plan', '#avOpenCalendar'],
-  ['today: the planned session or coach workout (Ride), or Workout for today', 'train/coach', '#avToday #avTodayGo'],
-  ['top bar: Workouts and Plan from the coach', 'train/coach', '#avTopWorkouts'],
-  ['top bar: Plan', 'train/coach', '#avTopPlan'],
+  ['today without a plan: the coach picks a workout', 'train/plan', '#avPlanCoach'],
+  ['workouts to pick from, and the whole library', 'train/plan', '#avTopWorkouts'],
+  ['a workout to pick from', 'train/plan', '.av-picks [data-av-pick]'],
   ['library list (name, duration, TSS)', 'train/workouts', '#avWorkoutList [data-av-workout]'],
   ...['all', 'endurance', 'sweetspot', 'threshold', 'vo2', 'hardstart', 'custom', 'assessment'].map((c) => [`filter: ${c}`, 'train/workouts', `[data-av-cat="${c}"]`]),
   ['search', 'train/workouts', '#avWorkoutSearch'],
@@ -827,7 +838,7 @@ FLOWS.push(['train: taps from launch (library workout 4 → ride screen, coach c
   let page = await openPhone(browser);
   const c = { taps: 0 };
   await tap(page, '.av-tabbar [data-av-tab="train"]', c);
-  assert.equal(await route(page), 'train/coach', 'Train opens on the coach chat');
+  assert.equal(await route(page), 'train/plan', 'Train opens on the week');
   await tap(page, '#avTopWorkouts', c);
   await tap(page, '#avWorkoutList [data-av-workout]:nth-child(3)', c);
   const id = await page.evaluate(() => document.querySelector('#avWorkoutList [data-av-workout]:nth-child(3)').dataset.avWorkout);
@@ -839,9 +850,9 @@ FLOWS.push(['train: taps from launch (library workout 4 → ride screen, coach c
   await page.context().close();
   page = await openPhone(browser);
   c.taps = 0;
-  await tap(page, '.av-tabbar [data-av-tab="train"]', c);
+  await tap(page, '.av-tabbar [data-av-tab="coach"]', c);
   assert.equal(c.taps, 1); assert.equal(await route(page), 'train/coach');
-  assert.equal(await page.locator('.av-subnav').isVisible(), false, 'no segmented control: the library and the plan are in the top bar');
+  assert.equal(await page.locator('.av-subnav').isVisible(), false, 'no segmented control');
   const box = await page.locator('#askInput').boundingBox();
   assert.ok(box && box.y + box.height <= 852 - 76, 'message box above the fold and the tab bar');
   for (const r of ['train/coach', 'train/plan', 'train/workouts', 'train/calendar', 'train/builder']) {
@@ -872,24 +883,23 @@ FLOWS.push(['train: taps from launch (library workout 4 → ride screen, coach c
 }]);
 
 FLOWS.push(['train: back follows the stack; the app\'s own switches land on Train; ramp test and Fine-tune ride; the coach chat kept', async (browser) => {
-  let page = await openPhone(browser, { route: 'train/coach' });
-  await tap(page, '#avTopPlan'); assert.equal(await route(page), 'train/plan');
+  let page = await openPhone(browser, { route: 'train/plan' });
   await tap(page, '#avOpenCalendar'); assert.equal(await route(page), 'train/calendar');
   await back(page); assert.equal(await route(page), 'train/plan');
-  await back(page); assert.equal(await route(page), 'train/coach', 'Plan goes back to the coach');
-  await tap(page, '#avTodayOpen'); assert.equal(await route(page), 'train/plan', 'the Today line opens the plan');
-  await back(page);
+  await back(page); assert.equal(await route(page), 'ride', 'the Train home goes back to Today');
+  await page.evaluate(() => ApexNative.shell.go('train/coach'));
+  assert.equal(await page.locator('#avToday').isVisible(), false, 'nothing planned: the chat starts at the top');
   await page.evaluate(() => app.openTrainingPlan()); assert.equal(await route(page), 'train/plan', 'the chat\'s View full plan opens Plan');
   await page.evaluate(() => ApexNative.shell.go('train/block')); await page.waitForFunction(() => ApexNative.shell.current.route === 'train/plan');
-  await back(page); assert.equal(await route(page), 'train/coach');
-  await back(page); assert.equal(await route(page), 'ride', 'the Train home goes back to Ride');
+  await tap(page, '.av-tabbar [data-av-tab="coach"]');
+  await back(page); assert.equal(await route(page), 'ride', 'the coach goes back to Today');
   await page.evaluate(() => app.switchTab('calendar')); assert.equal(await route(page), 'train/calendar');
   await page.evaluate(() => app.switchTab('ai-coach')); assert.equal(await route(page), 'train/coach');
   await page.evaluate(() => app.switchTab('workouts')); assert.equal(await route(page), 'train/workouts');
   await page.evaluate(() => app.switchTab('ask')); assert.equal(await route(page), 'train/coach', 'the old Ask lands on the coach chat');
   assert.equal(await page.locator('#coachIntents [data-intent="chat"]').getAttribute('aria-checked'), 'true');
   await page.evaluate(() => app.switchTab('workouts'));
-  await back(page); assert.equal(await route(page), 'train/coach', 'Workouts goes back to the coach');
+  await back(page); assert.equal(await route(page), 'train/plan', 'Workouts goes back to Train');
   await page.evaluate(() => app.switchTab('workouts'));
   // Fine-tune: the builder edits the loaded workout; back returns to Workouts.
   await page.evaluate(() => ApexNative.trainTab.openWorkout('carson'));
@@ -908,8 +918,8 @@ FLOWS.push(['train: back follows the stack; the app\'s own switches land on Trai
   assert.ok(await page.evaluate(() => !!app.rampTestConfig(app.currentWorkout)), 'ramp test loaded');
   await page.context().close();
   // Coach chat: Workout for today from the built-in engine, Ride now opens the ride screen with it.
-  page = await openPhone(browser, { route: 'train/coach' });
-  await tap(page, '#avToday #avTodayGo'); // nothing planned: Workout for today asks the coach at once
+  page = await openPhone(browser, { route: 'train/plan' });
+  await tap(page, '#avPlanCoach'); // nothing planned: "Pick one for me" asks the coach at once
   await page.waitForSelector('#askThread .coach-workout', { state: 'visible', timeout: 30000 });
   assert.equal(await route(page), 'train/coach');
   const title = (await page.locator('#askThread .coach-workout .cc-title').textContent()).trim();
@@ -1173,6 +1183,110 @@ FLOWS.push(['UI polish: visual workouts, explicit actions, form validation and r
   assert.equal(await route(setup),'onboarding/devices');
   assert.match(await setup.locator('#onbPairTrainer').innerText(),/Pair/);
   await setup.context().close();
+}]);
+
+// ------------------------------------------------------------------------------ one app for every sport --
+
+/** A week of rides, Hevy lifts and a Strava run with 40 days of recovery data, and a paired home server. */
+async function seedMixedWeek(page) {
+  await page.evaluate(() => {
+    const at = (d, h) => { const x = new Date(); x.setDate(x.getDate() - d); x.setHours(h, 10, 0, 0); return x.toISOString(); };
+    app.completedWorkouts.unshift(
+      { id: 'hevy_a', source: 'Hevy', activityType: 'strength', sportType: 'WeightTraining', title: 'Lower body strength', date: at(0, 0), duration: 5220, tss: 0, strengthTss: 42, avgHr: 118, maxHr: 151,
+        hevy: { setCount: 19, workingSetCount: 16, volumeKg: 9840 }, exercises: ['Squat (Barbell): 4 x 5 @ 100 kg', 'Leg Press: 3 x 10 @ 160 kg'] },
+      { id: 'strava_b', source: 'Strava', activityType: 'run', sportType: 'Run', title: 'Easy run', date: at(1, 23), duration: 1610, distanceKm: 4.2, tss: 0, avgHr: 146, strava: { state: 'imported', activityId: '1' } });
+    app.healthDays = Array.from({ length: 41 }, (_, k) => { const i = 40 - k, d = new Date(); d.setDate(d.getDate() - i); return { day: app.localDayKey(d), rhr: 50 + (i % 4), hrv: 58 + ((i * 7) % 11), sleepH: 7 + (i % 3) / 4 }; });
+    window.__sync = { url: 'https://home.example.ts.net', token: 'x', configured: true, useHostAi: true, lastAt: Date.now() - 6 * 60000, lastError: null, syncing: false };
+    window.__syncs = [];
+    ApexNative.sync.status = async () => ({ ...window.__sync });
+    ApexNative.sync.sync = async (o) => { window.__syncs.push(o); };
+    ApexNative.shell.go('progress'); ApexNative.shell.go('ride');
+  });
+  await page.locator('.av-sync-line button').waitFor();
+}
+
+FLOWS.push(['today: recovery figures, the week and the latest activities of every sport, and the home server; each opens its page', async (browser) => {
+  const page = await openPhone(browser);
+  await seedMixedWeek(page);
+  await page.evaluate(() => { document.getElementById('firstRunHelp').hidden = true; });
+  assert.match((await page.locator('.av-ready').innerText()).replace(/\s+/g, ' '), /Sleep 7:00 h.*HRV 58 ms.*Resting HR 50 bpm/);
+  assert.match(await page.locator('#avWeek').getAttribute('aria-label'), /1 lift/);
+  const rows = await page.locator('.av-recent .av-row-text').allInnerTexts();
+  assert.equal(rows.length, 3);
+  assert.match(rows[0], /Lower body strength[\s\S]*today · 1 h 27 min · 16 sets · 9\.8 t/);
+  assert.match(rows[1], /Easy run[\s\S]*yesterday · 4\.2 km · 27 min · 6:23 \/km/);
+  assert.match(await page.locator('#avSyncNow').innerText(), /Home server synced 6 min ago/);
+  assert.ok((await page.evaluate(() => document.documentElement.scrollHeight)) <= 852 * 1.5 + 80, 'Today fits 1.5 screens');
+  const s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
+  await screenshot(page, 'today-mixed');
+  await tap(page, '#avSyncNow');
+  assert.deepEqual(await page.evaluate(() => window.__syncs), [{ reason: 'manual', announce: true }], 'a tap syncs now');
+  await page.evaluate(() => { window.__sync.lastError = 'timeout'; return ApexNative.rideTab.today.renderSync(); });
+  assert.match(await page.locator('#avSyncNow').innerText(), /not reached · last synced 6 min ago/);
+  await tap(page, '#avWeek'); assert.equal(await route(page), 'train/plan');
+  await page.evaluate(() => ApexNative.shell.go('ride'));
+  await tap(page, '#avLastRide'); assert.equal(await route(page), 'history/hevy_a');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+}]);
+
+FLOWS.push(['activity: sport filters; a lift shows its sets and exercises without empty figures or cycling talk', async (browser) => {
+  const page = await openPhone(browser);
+  await seedMixedWeek(page);
+  await tap(page, '.av-tabbar [data-av-tab="history"]');
+  assert.match(await page.locator('#avHistCount').textContent(), /\d+ rides · 1 lift · 1 run/);
+  for (const [filter, sport] of [['strength', 'strength'], ['runs', 'run'], ['rides', 'ride']]) {
+    await page.locator(`[data-filter="${filter}"]`).scrollIntoViewIfNeeded();
+    await tap(page, `[data-filter="${filter}"]`);
+    const sports = await page.locator('.av-ride-row').evaluateAll((l) => [...new Set(l.map((r) => r.dataset.sport))]);
+    assert.deepEqual(sports, [sport], filter);
+  }
+  await tap(page, '#avHistClear');
+  const s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
+  await tap(page, '[data-ride="hevy_a"]');
+  await page.locator('.av-ride-detail .exercise-list').waitFor();
+  assert.equal(await page.locator('.av-topbar .av-title').textContent(), 'Strength');
+  assert.equal(await page.locator('#modalRideTitle').textContent(), 'Lower body strength');
+  const text = await page.locator('.av-ride-detail').innerText();
+  assert.match(text, /16[\s\S]*9,840 kg/); assert.match(text, /Squat \(Barbell\): 4 x 5 @ 100 kg/);
+  assert.doesNotMatch(text, /--|Upload unavailable|MMP/, 'nothing empty and nothing about cycling');
+  await tap(page, '.av-topbar .av-back');
+  await tap(page, '[data-ride="strava_b"]');
+  assert.equal(await page.locator('.av-topbar .av-title').textContent(), 'Run');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+}]);
+
+FLOWS.push(['home screen: the widget gets readiness and the session, never demo data; its links and the icon shortcuts open their place once', async (browser) => {
+  const demo = await openPhone(browser);
+  await demo.waitForTimeout(1600);
+  assert.equal(await demo.evaluate(() => __nativeLog.home.glances.length), 0, 'made-up rides stay out of the widget');
+  await demo.context().close();
+  const page = await openPhone(browser, { demo: false });
+  await seedMixedWeek(page);
+  await page.waitForFunction(() => __nativeLog.home.glances.some((g) => g.readiness), null, { timeout: 5000 });
+  const g = await page.evaluate(() => __nativeLog.home.glances.at(-1));
+  assert.match(g.figures, /^Sleep 7:00 · HRV 58$/);
+  assert.ok(g.loaded.title && /min|h/.test(g.loaded.meta), 'the loaded workout with its length');
+  await tap(page, '.av-tabbar [data-av-tab="train"]');
+  assert.deepEqual(await page.evaluate(() => __nativeLog.home.haptics), ['tick'], 'a light tap on a tab');
+  for (const [place, r] of [['coach', 'train/coach'], ['activity', 'history'], ['today', 'ride']]) {
+    await page.evaluate((p) => __fireNative('appUrlOpen', { url: `apexvelo://open/${p}` }), place);
+    assert.equal(await route(page), r, place);
+  }
+  await page.evaluate(() => __fireNative('appUrlOpen', { url: 'apexvelo://open/start' }));
+  assert.equal(await route(page), 'ride/live');
+  await page.waitForFunction(() => app.isPlaying);
+  const id = await page.evaluate(() => app.currentWorkout.id);
+  await page.evaluate(() => { ApexNative.shell.go('ride'); return __fireNative('appUrlOpen', { url: 'apexvelo://open/start' }); });
+  assert.deepEqual(await page.evaluate(() => [ApexNative.shell.current.route, app.isPlaying, app.currentWorkout.id]), ['ride/live', true, id], 'a second tap returns to the ride, it does not pause or restart it');
+  // A cold start reports its link twice, as an event and as the launch link: it counts once.
+  assert.equal(await page.evaluate(() => { ApexNative.shell.go('ride'); ApexNative.home.open('apexvelo://open/start', { launch: true }); return ApexNative.shell.current.route; }), 'ride', 'the second report is dropped');
+  // The link that started the app is used once, also when the page loads again.
+  assert.deepEqual(await page.evaluate(() => { ApexNative.shell.go('progress'); return [ApexNative.home.open('apexvelo://open/coach', { launch: true }), ApexNative.shell.current.route]; }), [true, 'train/coach']);
+  assert.deepEqual(await page.evaluate(() => { ApexNative.shell.go('progress'); return [ApexNative.home.open('apexvelo://open/coach', { launch: true }), ApexNative.shell.current.route]; }), [true, 'progress']);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
 }]);
 
 if (require.main === module) {

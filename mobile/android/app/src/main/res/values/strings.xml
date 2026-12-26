@@ -20,4 +20,14 @@
 <p>You can change or remove each permission at any time in Health Connect, and disconnect in Apex Velo under You &gt; Connections &gt; Health Connect.</p>
 <p><a href="%1$s">Read the full privacy policy</a></p>
 ]]></string>
+    <!-- Launcher shortcuts and the home-screen widget (home/) -->
+    <string name="shortcut_start">Start ride</string>
+    <string name="shortcut_coach">Ask the coach</string>
+    <string name="shortcut_activity">Activity</string>
+    <string name="widget_today_name">Today</string>
+    <string name="widget_today_description">Your readiness and today\'s session, with a start button.</string>
+    <string name="widget_sample_readiness">Ready for intensity</string>
+    <string name="widget_sample_figures">Sleep 7:40 · HRV 62</string>
+    <string name="widget_sample_title">Sweet spot 5 × 5</string>
+    <string name="widget_sample_meta">46 min · planned today</string>
 </resources>

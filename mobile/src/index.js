@@ -1,7 +1,7 @@
 /**
  * Entry point of the Android layer, bundled to www/mobile/apex-native.js and loaded first in <head>.
  * In a plain browser it does nothing, so the same www/ folder still opens on a PC.
- * Browser tests set window.__APEX_NATIVE_FAKE__ = { ble, http, aiHttp, prefs, plugins, sqlite, backupFiles, importPlugin, ridePlugin, brokerUrl } before
+ * Browser tests set window.__APEX_NATIVE_FAKE__ = { ble, http, aiHttp, prefs, plugins, sqlite, backupFiles, importPlugin, ridePlugin, homePlugin, brokerUrl } before
  * this runs (`sqlite` is a native-store db driver; without it the app keeps the WebView storage; plugins.HealthConnect
  * is the Health Connect plugin, left out when the test has none; `brokerUrl` replaces the build's token broker, so
  * tests do not depend on how the app was built).
@@ -24,7 +24,9 @@ import { NativeIcu } from './native-icu.js';
 import { NativeSync } from './native-sync.js';
 import { bootNativeApp } from './native-app.js';
 import { installShell } from './native-shell.js';
+import { installIcons } from './native-icons.js';
 import { installHistory } from './native-history.js';
+import { installHome } from './native-home.js';
 import { installRideTab } from './native-today.js';
 import { installTrainTab } from './native-train.js';
 import { installYou } from './native-you.js';
@@ -130,16 +132,20 @@ if (fake || Capacitor.isNativePlatform()) {
   const ride = ridePlugin ? new NativeRide({ plugin: ridePlugin, prefs }) : null;
   window.ApexNative.ride = ride;
   // Phone navigation (docs/ANDROID-UX.md): bottom tabs, pages, sheets, routes; the screens register their pages on it.
+  if (document.getElementById('i-grid')) installIcons(document); else document.addEventListener('DOMContentLoaded', () => installIcons(document), { once: true });
   const shell = installShell({ exit: () => plugins.App.minimizeApp().catch(() => {}) });
   window.ApexNative.shell = shell;
   window.ApexNative.history = installHistory(shell); // History tab and ride detail (U3)
-  window.ApexNative.rideTab = installRideTab({ shell });
+  window.ApexNative.rideTab = installRideTab({ shell, sync });
   window.ApexNative.trainTab = installTrainTab({ shell, rideTab: window.ApexNative.rideTab });
   window.ApexNative.progressTab = installProgressTab({ shell });
-  bootNativeApp({ bluetooth, storage, strava, ai, icu, sync, uploads, plugins, ride, healthConnect, wellness, shell });
+  // Home-screen widget, icon shortcuts and touch feedback (com.apexvelo.lab.home).
+  const home = installHome({ plugin: fake ? fake.homePlugin : registerPlugin('ApexHome'), shell, today: window.ApexNative.rideTab.today });
+  window.ApexNative.home = home;
+  bootNativeApp({ home, bluetooth, storage, strava, ai, icu, sync, uploads, plugins, ride, healthConnect, wellness, shell });
   installNativeImportUi({ nativeImport, jobs: importJobs, App: plugins.App });
   // You (Settings, profile, devices, connections, data) and the first-run onboarding (workstream U5).
-  installYou({ shell, services: { strava, icu, healthConnect, ai, sync } });
+  installYou({ shell, services: { strava, icu, healthConnect, ai, sync, store } });
   installOnboarding({ shell });
   installUiPolish({ shell });
 }

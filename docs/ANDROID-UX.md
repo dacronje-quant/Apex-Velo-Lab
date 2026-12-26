@@ -1,6 +1,6 @@
 # Apex Velo for Android: phone UX proposal
 
-Status: **implemented** (five tabs, simple ride view by default, phone only, "You" plus 3-step onboarding). Sections 1–4 are the original approved UX proposal; Section 5 records the implemented design.
+Status: **implemented** (five tabs, simple ride view by default, phone only, "You" plus 3-step onboarding). Sections 1–4 are the original approved UX proposal, Section 5 records the implemented design, and **Section 6 is the current structure**: where it differs from the sections above it, Section 6 is right.
 
 The owner's brief: the look is fine, but the app is hard to use on a phone. Too much happens on each screen, finding
 tabs and sections takes too much scrolling, and moving around is hard. Make it simpler and easier to browse without
@@ -495,3 +495,49 @@ live telemetry that zooms, and a graph that can never rewind or fast-forward the
 | Tapped to 3 minutes | ![](ux/after/ride-graph-zoom.png) |
 | Metrics | ![](ux/after/ride-metrics-sheet.png) |
 | Six tiles on | ![](ux/after/ride-more-metrics.png) |
+
+## 6. One app for every sport (current structure)
+
+The owner's brief: the app feels outdated, should fit the rest of the setup better, and should be as intuitive as the
+best apps in the store. The setup is a home server (iPhone health data, Hevy, Strava), a smart trainer and the phone.
+
+### 6.1 Tabs
+
+| Tab | Root route | What it answers |
+|---|---|---|
+| Today | `ride` | How am I, and what do I do now? |
+| Train | `train/plan` | What does my week look like, and what can I pick? |
+| Coach | `train/coach` (its page has `tab: 'coach'`) | Ask, build a workout, build a plan |
+| Activity | `history` | What did I do? Every sport, one list |
+| Progress | `progress` | Is it working? |
+
+- **You** (`you/...`) is behind the avatar on every tab root (`shell.avatar()`), and goes back to Today. Settings are
+  opened rarely; the coach is used daily, so it has the tab.
+- `train/ask` opens `train/coach` and `train/block` opens `train/plan`. Routes and ids are otherwise unchanged.
+
+### 6.2 Every sport reads the same way
+
+`src/native-sport.js` is the one place that decides an activity's sport, icon, colour and figures: NP or average
+watts for a ride, sets and volume for a lift, distance and pace for a run. Today, Train, Activity and the detail page
+use it. An empty figure ("--") is left out, and a lift shows no cycling analysis.
+
+### 6.3 The setup is visible
+
+- Today ends with the home server's last sync; a tap syncs now, and a failed sync says so in amber.
+- You > Connections says what each source brought last ("HRV, resting HR · today", "Last lift yesterday") and marks
+  recovery data older than two days.
+
+### 6.4 Look
+
+Tokens are at the top of `web/apex-polish.css` (`--av-*`; the Android colours in `res/values/colors.xml` repeat them).
+Neutral graphite surfaces without borders, one aqua accent for the main action, sport and zone colours only for
+sports and zones, sentence case, and figures in tabular numbers. Never name a token `--accent`: `css/style.css` has one.
+
+### 6.5 Outside the app
+
+- **Widget** `home/TodayWidget.kt`: the page sends `glanceData()` after each change; `TodayGlance.kt` picks the day's
+  part, so a widget drawn tomorrow shows tomorrow's session and asks to open the app for readiness. Demo data is never sent.
+- **Links** `apexvelo://open/{today,start,train,coach,activity,progress}` are explicit intents from the widget and the
+  shortcuts. The manifest does not offer them to web pages, and a launch from Recents does not repeat one.
+- **Haptics**: a light tick on tabs, days and switches, a firmer one on start and pause; Android's touch-feedback
+  setting decides.
