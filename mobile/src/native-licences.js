@@ -18,6 +18,9 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY ZETETIC LLC ''AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL ZETETIC LLC BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`;
 
+const BIG_SHOULDERS = 'Copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders)';
+const OFL = `This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org. The font files are in the app unchanged except for the characters they leave out; the full licence text is next to them (mobile/fonts/LICENSE-BigShoulders-OFL.txt).`;
+
 export const LICENCES = [
   { name: 'SQLCipher for Android', use: 'the phone database (opened without encryption)', licence: 'BSD-style', text: SQLCIPHER },
   { name: 'SQLite', use: 'the database engine inside SQLCipher', licence: 'Public domain', text: 'The SQLite source code is in the public domain (https://sqlite.org/copyright.html).' },
@@ -25,7 +28,8 @@ export const LICENCES = [
   { name: 'Capacitor and its plugins (App, Browser, Filesystem, Preferences, Share)', use: 'the Android shell', licence: 'MIT', text: `Copyright (c) 2017-present Drifty Co.\nCopyright 2020-present Ionic\n\n${MIT}` },
   { name: '@capacitor-community/bluetooth-le', use: 'trainers and sensors', licence: 'MIT', text: `Copyright (c) 2021 Capacitor plugin for Bluetooth Low Energy\n\n${MIT}` },
   { name: '@capacitor-community/keep-awake', use: 'the screen on during a ride', licence: 'MIT', text: `Copyright (c) 2019 The keep-awake developers.\n\n${MIT}` },
-  { name: 'AndroidX libraries and Google Tink', use: 'Android support code the plugins use', licence: 'Apache License 2.0', text: 'Licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Copyright The Android Open Source Project and Google LLC.' }
+  { name: 'AndroidX libraries and Google Tink', use: 'Android support code the plugins use', licence: 'Apache License 2.0', text: 'Licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Copyright The Android Open Source Project and Google LLC.' },
+  { name: 'Big Shoulders', use: 'the typeface of titles and figures', licence: 'SIL Open Font License 1.1', text: `${BIG_SHOULDERS}\n\n${OFL}` },
 ];
 
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

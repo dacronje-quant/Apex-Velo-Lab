@@ -41,6 +41,16 @@ export function activityFacts(r) {
   return [time, watts ? `${num(r.np) ? 'NP' : 'Avg'} ${watts} W` : ''].filter(Boolean);
 }
 
+/** The one figure an activity is remembered by: { value, unit, text }, text as activityFacts writes it; null without one. */
+export function mainFigure(r) {
+  const key = sportKey(r), facts = activityFacts(r);
+  const text = key === 'strength' ? facts.find((f) => /(\d t|kg)$/.test(f)) || facts.find((f) => / sets$/.test(f)) : key === 'ride' ? facts.find((f) => / W$/.test(f)) : facts.find((f) => / km$/.test(f));
+  const m = text && /^(?:(NP|Avg) )?([\d.,]+) (.+)$/.exec(text);
+  return m ? { value: m[2], unit: m[3], text } : null;
+}
+
+export function figureHtml(f) { return `<span class="av-row-figure num">${f.value}<small>${f.unit}</small></span>`; }
+
 /** "3 rides · 2 lifts" for a list of activities, in the order of SPORTS. */
 export function countSports(list) {
   const n = {};

@@ -80,7 +80,7 @@ async function screenshot(page, name) {
   await page.screenshot({ path: path.join(out, `phone-${name}.png`) }).catch(() => {});
 }
 
-module.exports = { openPhone, tap, route, back, sweep, screenshot, PHONE };
+module.exports = { openPhone, tap, route, back, sweep, screenshot, seedMixedWeek, PHONE };
 
 // ---------------------------------------------------------------------------------------------------- flows --
 
@@ -541,6 +541,28 @@ FLOWS.push(['ride: taps from launch (start 1, devices sheet 1, last ride 2), no 
   await page.context().close();
 }]);
 
+FLOWS.push(['ride: the default screen fits every phone under its system bars, upright or on its side; nothing under the controls', async (browser) => {
+  await Promise.all([[393, 852, 44, 24], [360, 640, 24, 48], [430, 932, 54, 24], [852, 393, 0, 20]].map(async ([width, height, top, bottom]) => {
+    const page = await openPhone(browser), at = `${width} x ${height}`;
+    await page.setViewportSize({ width, height });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, topMax: top, bottom, bottomMax: bottom } });
+    await page.evaluate(() => document.getElementById('avStartRide').click());
+    await page.waitForFunction(() => app.isPlaying && document.getElementById('avRide').dataset.fit);
+    await page.waitForTimeout(600);
+    const m = await page.evaluate(() => {
+      const box = (n) => n.getBoundingClientRect(), shown = (n) => n.getClientRects().length;
+      return { over: document.documentElement.scrollHeight - innerHeight, top: Math.min(...[...document.querySelectorAll('.av-ride-top > *')].map((n) => box(n).top)),
+        gap: box(document.querySelector('.av-ride-ctrl .btn')).top - Math.max(...[...document.querySelectorAll('.av-ride-grid > *')].filter(shown).map((n) => box(n).bottom)),
+        low: innerHeight - box(document.querySelector('.av-ride-ctrl .btn')).bottom };
+    });
+    assert.ok(m.over <= 0, `${at}: no scrolling (${m.over})`); assert.ok(m.gap >= 0, `${at}: the controls cover nothing (${m.gap})`);
+    assert.ok(m.top >= top && m.low >= bottom, `${at}: clear of the system bars`);
+    assert.deepEqual(page.errors, []);
+    await page.context().close();
+  }));
+}]);
+
 FLOWS.push(['ride: back asks before ending, End saves and returns to Today', async (browser) => {
   const page = await openPhone(browser);
   await tap(page, '#avStartRide');
@@ -567,6 +589,7 @@ FLOWS.push(['ride summary: KPIs and graph, rename saves to history, Strava send,
   await page.waitForFunction(() => /^ride\/summary\//.test(ApexNative.shell.current.route));
   const id = await page.evaluate(() => ApexNative.shell.current.params.rideId);
   assert.ok(await page.locator('#avSummaryGraph').isVisible());
+  await page.waitForFunction(() => { const c = document.getElementById('avSummaryGraph'); return c.width && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v); }, null, { timeout: 3000 });
   assert.equal(await page.locator('.av-kpi').count(), 6);
   assert.ok(await page.locator('#avSummarySync').isVisible(), 'sync rows');
   const sw = await sweep(page); assert.deepEqual(sw.small, [], 'small targets on the summary'); assert.ok(sw.overflowX <= 0);
@@ -1213,8 +1236,9 @@ FLOWS.push(['today: recovery figures, the week and the latest activities of ever
   assert.match(await page.locator('#avWeek').getAttribute('aria-label'), /1 lift/);
   const rows = await page.locator('.av-recent .av-row-text').allInnerTexts();
   assert.equal(rows.length, 3);
-  assert.match(rows[0], /Lower body strength[\s\S]*today · 1 h 27 min · 16 sets · 9\.8 t/);
-  assert.match(rows[1], /Easy run[\s\S]*yesterday · 4\.2 km · 27 min · 6:23 \/km/);
+  assert.match(rows[0], /Lower body strength[\s\S]*today · 1 h 27 min · 16 sets$/);
+  assert.match(rows[1], /Easy run[\s\S]*yesterday · 27 min · 6:23 \/km$/);
+  assert.deepEqual((await page.locator('.av-recent .av-row-figure').allInnerTexts()).slice(0, 2).map((t) => t.replace(/\s+/g, '')), ['9.8t', '4.2km'], 'the figure that sums it up stands large on the right');
   assert.match(await page.locator('#avSyncNow').innerText(), /Home server synced 6 min ago/);
   assert.ok((await page.evaluate(() => document.documentElement.scrollHeight)) <= 852 * 1.5 + 80, 'Today fits 1.5 screens');
   const s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
@@ -1228,6 +1252,74 @@ FLOWS.push(['today: recovery figures, the week and the latest activities of ever
   await tap(page, '#avLastRide'); assert.equal(await route(page), 'history/hevy_a');
   assert.deepEqual(page.errors, []);
   await page.context().close();
+}]);
+
+/** The lowest contrast of the texts that stand on the landscape: the canvas is read under every line of each. */
+const SKY_TEXTS = () => {
+  const cv = document.querySelector('.av-scene canvas'), c = cv.getContext('2d'), k = cv.width / cv.clientWidth, H = cv.clientHeight;
+  const lin = (v) => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }, L = (r, g, b) => .2126 * lin(r) + .7152 * lin(g) + .0722 * lin(b);
+  const found = [], texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const n = texts.currentNode, el = n.parentElement;
+    if (!n.textContent.trim() || !el.getClientRects().length || el.closest('.av-tabbar, .card, .btn, [data-av-sun], .av-avatar, .av-day, .coach-composer, script, style')) continue;
+    const st = getComputedStyle(el), range = document.createRange(), [r, g, b, a = 1] = st.color.match(/[\d.]+/g).map(Number);
+    if (st.visibility === 'hidden') continue;
+    range.selectNodeContents(n);
+    for (const q of range.getClientRects()) {
+      if (q.bottom > H - 4 || q.width < 4) continue;
+      const x = Math.max(0, q.left) * k, d = c.getImageData(x, Math.max(0, q.top + q.height * .2) * k, Math.max(1, Math.min(cv.width - x, q.width * k)), Math.max(1, q.height * .6 * k)).data, all = [];
+      for (let i = 0; i < d.length; i += 28) {
+        const under = L(d[i], d[i + 1], d[i + 2]), ink = L(...[r, g, b].map((v, j) => v * a + d[i + j] * (1 - a)));
+        all.push((Math.max(under, ink) + .05) / (Math.min(under, ink) + .05));
+      }
+      all.sort((p, q2) => p - q2);
+      found.push({ text: n.textContent.trim().slice(0, 40), large: parseFloat(st.fontSize) >= 24, contrast: all[Math.floor(all.length * .03)] });
+    }
+  }
+  return found;
+};
+
+FLOWS.push(['landscape: every page has it and its text stays readable under every sky; the sky is a setting that is kept; still with reduced motion', async (browser) => {
+  const page = await openPhone(browser);
+  await page.evaluate(() => { document.getElementById('firstRunHelp').hidden = true; });
+  await page.evaluate(() => ApexNative.shell.go('you/app'));
+  assert.equal(await page.locator('[data-sky="auto"]').getAttribute('aria-checked'), 'true', 'it follows the time of day');
+  const id = await page.evaluate(() => app.completedWorkouts[0].id);
+  const wait = () => page.waitForFunction(() => ApexNative.scene.t === 1);
+  for (const sky of ['dawn', 'day', 'dusk', 'night']) {
+    await page.evaluate(() => ApexNative.shell.go('you/app'));
+    await tap(page, `[data-sky="${sky}"]`);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.avSky), sky);
+    for (const r of ['ride', 'train/plan', 'train/coach', 'history', 'progress', 'you', 'you/connections', 'history/' + id, 'ride/summary/' + id]) {
+      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await wait(); await page.waitForTimeout(120);
+      const texts = await page.evaluate(SKY_TEXTS);
+      assert.ok(texts.length, `${r} has text on the landscape`);
+      assert.deepEqual(texts.filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sky}, ${r}: readable`);
+    }
+  }
+  await page.evaluate(() => ApexNative.shell.go('ride')); await wait();
+  const off = await page.evaluate(async () => { await Promise.all(document.querySelector('.av-sun').closest('.av-page').getAnimations().map((a) => a.finished)); const m = document.querySelector('.av-sun').getBoundingClientRect(), s = ApexNative.scene.geo.sun; return Math.hypot(m.left + m.width / 2 - s.x, m.top + scrollY + m.height / 2 - s.y); });
+  assert.ok(off < 1.5, `the sun is drawn where its mark stands (${off} px)`);
+  await page.evaluate(() => { ApexNative.shell.go('history'); scrollTo(0, 0); }); await wait();
+  await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(100);
+  assert.equal(await page.locator('.av-topbar').evaluate((n) => Math.round(n.getBoundingClientRect().top)), 0, 'the top bar stays while the page scrolls');
+  // A page without a text block of its own has the low strip, also after an activity was open.
+  await page.evaluate(() => ApexNative.shell.go('you')); await wait();
+  assert.ok(await page.evaluate(() => document.querySelector('.av-scene').clientHeight) < 110, 'a low strip on sub-pages');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+  const own = await openPhone(browser, { demo: false, route: 'you/app' }); // the demo keeps nothing
+  await tap(own, '[data-sky="dusk"]');
+  await own.waitForTimeout(400);
+  await own.reload(); await own.waitForFunction(() => window.ApexNative && ApexNative.shell && ApexNative.shell.current && ApexNative.scene.t === 1);
+  assert.equal(await own.evaluate(() => document.documentElement.dataset.avSky), 'dusk', 'the chosen sky is kept');
+  assert.deepEqual(own.errors, []);
+  await own.context().close();
+  const still = await openPhone(browser);
+  await still.emulateMedia({ reducedMotion: 'reduce' });
+  await still.evaluate(() => ApexNative.shell.go('progress'));
+  assert.equal(await still.evaluate(() => ApexNative.scene.t), 1, 'no entrance with reduced motion');
+  await still.context().close();
 }]);
 
 FLOWS.push(['activity: sport filters; a lift shows its sets and exercises without empty figures or cycling talk', async (browser) => {
@@ -1248,7 +1340,9 @@ FLOWS.push(['activity: sport filters; a lift shows its sets and exercises withou
   assert.equal(await page.locator('.av-topbar .av-title').textContent(), 'Strength');
   assert.equal(await page.locator('#modalRideTitle').textContent(), 'Lower body strength');
   const text = await page.locator('.av-ride-detail').innerText();
-  assert.match(text, /16[\s\S]*9,840 kg/); assert.match(text, /Squat \(Barbell\): 4 x 5 @ 100 kg/);
+  assert.match(text.replace(/\s+/g, ' '), /16.*9,840 kg/); assert.match(text, /Squat \(Barbell\): 4 x 5 @ 100 kg/);
+  assert.match(await page.locator('.av-bar-card svg').getAttribute('aria-label'), /100 kg: 25, 15 kg on each side/);
+  assert.match((await page.locator('.av-bar-text').innerText()).replace(/\s+/g, ' '), /100 ?kg × 5 Squat/);
   assert.doesNotMatch(text, /--|Upload unavailable|MMP/, 'nothing empty and nothing about cycling');
   await tap(page, '.av-topbar .av-back');
   await tap(page, '[data-ride="strava_b"]');

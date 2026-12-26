@@ -20,7 +20,7 @@
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
-import { workoutName, durationText, labelIntervalFields } from './native-ui.js';
+import { workoutName, durationText, bigTime, labelIntervalFields } from './native-ui.js';
 import { SPORTS, sportKey, activityFacts, countSports } from './native-sport.js';
 
 
@@ -223,10 +223,23 @@ export class TrainTab {
       return `<button type="button" class="av-day${k === this.day ? ' on' : ''}${k === today ? ' today' : ''}" data-av-day="${k}" aria-pressed="${k === this.day}" aria-label="${esc(`${dateOf(k).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}, ${state}`)}">
         <span>${esc(name)}</span><b>${dateOf(k).getDate()}</b><span class="av-day-marks">${sports.length ? sports.map((x) => `<i style="color:${SPORTS[x].color}">${icon(SPORTS[x].icon)}</i>`).join('') : s && s.status === 'planned' ? '<i class="todo"></i>' : ''}</span></button>`;
     }).join('');
-    el.innerHTML = `<div class="av-week-strip" role="group" aria-label="This week">${days}</div>
+    const week = [...rides.values()].flat(), secs = week.reduce((a, r) => a + (Number(r.duration) || 0), 0);
+    const open = keys.filter((k) => k >= today && (planned.get(k) || []).some((s) => s.status === 'planned') && !(rides.get(k) || []).length).length;
+    el.innerHTML = `<div class="av-hero-text" data-av-hero="78"><b class="num">${week.length ? bigTime(secs) : 'This week'}</b>
+        <small>${esc([week.length ? `this week · ${countSports(week)}` : bp ? 'Your plan is ready.' : 'Nothing trained yet.', open ? `${open} ${open === 1 ? 'session' : 'sessions'} to go` : ''].filter(Boolean).join(' · '))}</small></div>
+      <div class="av-week-strip" role="group" aria-label="This week">${days}</div>
       <div class="card av-day-card" id="avPlanDay"></div>`;
     el.querySelectorAll('[data-av-day]').forEach((b) => b.addEventListener('click', () => { this.day = b.dataset.avDay; this.renderWeek(); }));
     this.renderDay(app, planned.get(this.day) || [], rides.get(this.day) || [], this.day === today);
+  }
+
+  /** Minutes of each day of this week, done or else planned: the peaks above the week (native-scene.js). */
+  weekMinutes() {
+    const app = this.app;
+    if (!app) return [];
+    const bp = this.plan(), planned = bp ? bp.sessionsByDate() : new Map();
+    return weekKeys().map((k) => (app.completedWorkouts || []).reduce((a, r) => a + (dayKeyOf(r.date) === k ? (Number(r.duration) || 0) / 60 : 0), 0)
+      || (planned.get(k) || []).reduce((a, s) => a + (s.status === 'planned' ? Number(s.durationMin) || 45 : 0), 0));
   }
 
   renderDay(app, sessions, rides, isToday) {
@@ -290,11 +303,29 @@ export class TrainTab {
       if (hint) hint.after(row); else tray.prepend(row);
     }
     // Today follows the chat: a workout the coach builds becomes today's, a cleared chat drops it.
+    this.dressWelcome();
     if (thread && !this._todayWatch) {
-      this._todayWatch = new this.win.MutationObserver(() => { if (this.shell.current && this.shell.current.route === 'train/coach') this.renderToday(); });
+      this._todayWatch = new this.win.MutationObserver(() => { if (this.shell.current && this.shell.current.route === 'train/coach') { this.renderToday(); this.dressWelcome(); } });
       this._todayWatch.observe(thread, { childList: true });
     }
     this.renderToday();
+  }
+
+  /** The empty chat's greeting stands in the coach's landscape, its spark in the sun. */
+  dressWelcome() {
+    const box = this.doc.querySelector('#askThread .coach-welcome');
+    const spark = box && box.querySelector(':scope > .ask-empty-icon');
+    if (spark) {
+      const hero = this.doc.createElement('div');
+      hero.className = 'av-coach-hero';
+      hero.dataset.avHero = '58';
+      spark.dataset.avSun = '';
+      hero.append(spark, box.querySelector(':scope > h3'), box.querySelector(':scope > p'));
+      hero.querySelector('p').textContent = 'Ask about your training, get a workout for today, or build a plan.';
+      box.prepend(hero);
+    }
+    const scene = this.win.ApexNative && this.win.ApexNative.scene;
+    if (scene) scene.refresh();
   }
 
   renderToday() {

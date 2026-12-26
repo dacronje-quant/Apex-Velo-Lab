@@ -10,7 +10,9 @@ body.av-shell[data-av-host="page"] main > .tab-view { display: none !important; 
 body.av-shell.av-fullscreen .av-topbar,
 body.av-shell.av-fullscreen .av-subnav,
 body.av-shell.av-fullscreen .av-tabbar { display: none !important; }
-html.apex-native, html.apex-native body { overflow-x: hidden; }
+html.apex-native { overflow-x: hidden; }
+/* Clipped, not hidden: hidden would make the body its own scroller, and the top bar would not stay in place. */
+html.apex-native body { overflow: visible; overflow-x: clip; }
 
 /* --- Top bar: title and at most two 44 px actions --- */
 .av-topbar {

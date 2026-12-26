@@ -4,10 +4,10 @@
   "webDir": "www",
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#0f1214"
+    "backgroundColor": "#07131d"
   },
   "plugins": {
     "CapacitorHttp": { "enabled": false },
-    "SystemBars": { "style": "DARK" }
+    "SystemBars": { "style": "DARK", "initialViewportFitValueHint": "cover" }
   }
 }

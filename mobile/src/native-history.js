@@ -11,8 +11,9 @@
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#${esc(id)}"/></svg>`;
 const pos = (v) => Number(v) > 0;
-import { durationText, workoutName } from './native-ui.js';
-import { sportKey, sportTile, activityFacts, countSports } from './native-sport.js';
+import { durationText, workoutName, bigTime } from './native-ui.js';
+import { sportKey, sportTile, activityFacts, mainFigure, figureHtml, countSports } from './native-sport.js';
+import { barbellCard } from './native-barbell.js';
 const PAGE_ROWS = 60;
 const SPORT_TITLES = { ride: 'Ride', strength: 'Strength', run: 'Run', walk: 'Walk', mobility: 'Mobility', other: 'Activity' };
 const ON_STRAVA = new Set(['sent', 'duplicate', 'found', 'imported']);
@@ -105,6 +106,7 @@ export function installHistory(shell, { win = window } = {}) {
   const list = doc.createElement('div');
   list.className = 'av-page-body av-history';
   list.innerHTML = `
+    <div class="av-hist-hero av-hero-text" data-av-hero="44"></div>
     <div class="av-hist-tools">
       <input type="search" class="input-field av-hist-search" id="avHistSearch" placeholder="Search name, notes or source" aria-label="Search activities">
       <div class="av-hist-chips" role="group" aria-label="Filter">${FILTERS.map(([k, l]) => `<button type="button" class="chip" data-filter="${k}" aria-pressed="false">${esc(l)}</button>`).join('')}</div>
@@ -118,14 +120,25 @@ export function installHistory(shell, { win = window } = {}) {
   const rowHtml = (r, a) => {
     const d = new Date(r.date);
     const when = isNaN(d) ? '' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-    const bits = [when, ...activityFacts(r)].filter(Boolean);
+    const main = mainFigure(r);
+    const bits = [when, ...activityFacts(r).filter((f) => f !== (main && main.text))].filter(Boolean);
     const z = pos(r.if) && win.VeloProgress ? win.VeloProgress.ifBand(parseFloat(r.if)) : null;
     const st = r.strava && r.strava.state;
     const end = ON_STRAVA.has(st) ? `<span class="av-row-end" title="On Strava">${icon('i-check', 'ic ic-ok')}</span>`
       : st === 'failed' ? '<span class="av-row-end warn">Strava failed</span>'
         : st === 'queued' ? '<span class="av-row-end">Queued</span>' : st === 'sending' || st === 'processing' ? '<span class="av-row-end">Sending...</span>' : '';
-    return `<button type="button" class="av-row av-ride-row" data-ride="${esc(r.id)}" data-sport="${sportKey(r)}">${sportTile(r, z ? `<i class="zone-dot" style="--zc:${z.color}" title="${esc(z.label)}"></i>` : '')}<div class="av-row-text"><b>${esc(workoutName(r.title || 'Ride'))}</b><small>${esc(bits.join(' · '))}</small></div>${end || icon('i-right', 'ic av-row-chevron')}</button>`;
+    return `<button type="button" class="av-row av-ride-row" data-ride="${esc(r.id)}" data-sport="${sportKey(r)}">${sportTile(r, z ? `<i class="zone-dot" style="--zc:${z.color}" title="${esc(z.label)}"></i>` : '')}<div class="av-row-text"><b>${esc(workoutName(r.title || 'Ride'))}</b><small>${esc(bits.join(' · '))}</small></div>${end}${main ? figureHtml(main) : icon('i-right', 'ic av-row-chevron')}</button>`;
   };
+
+  /** Time trained in the last 30 days, over a forest with one tree for each of its activities (native-scene.js). */
+  function renderHero(all) {
+    const from = Date.now() - 30 * 86400000;
+    const recent = all.filter((r) => { const t = new Date(r.date).getTime(); return t > from && t <= Date.now() + 86400000; });
+    const secs = recent.reduce((s, r) => s + (Number(r.duration) || 0), 0);
+    $('.av-hist-hero').innerHTML = recent.length
+      ? `<b class="num">${bigTime(secs)}</b><small>in the last 30 days. Every tree is an activity: ${esc(countSports(recent))}.</small>`
+      : `<b>${all.length ? 'Quiet lately' : 'Plant your first tree'}</b><small>${all.length ? 'Nothing in the last 30 days. Every activity plants a tree here.' : 'Every activity plants a tree here: the longer it is, the taller it grows.'}</small>`;
+  }
 
   function renderList() {
     const a = app();
@@ -138,6 +151,7 @@ export function installHistory(shell, { win = window } = {}) {
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
       if (['strength', 'runs', 'walks', 'other'].includes(key)) b.hidden = !on && !filterRides(all, { filter: key }, win).length;
     }
+    renderHero(all);
     $('#avHistCount').textContent = rides.length === all.length ? countSports(all) : `${rides.length} of ${all.length}`;
     $('#avHistClear').hidden = !state.query && state.filter === 'all';
     if (!all.length) {
@@ -259,10 +273,21 @@ export function installHistory(shell, { win = window } = {}) {
     n.textContent = (ride && ride.notes) || '';
   };
 
+  /** Its own sky, title and ridge at the top, and for a lift the bar as it was loaded. */
+  function dressDetail(root, ride) {
+    const head = root.querySelector('.modal-header');
+    if (head) { head.dataset.avHero = '62'; }
+    root.querySelector('.av-bar-card')?.remove();
+    const bar = sportKey(ride) === 'strength' ? barbellCard(ride.exercises) : '';
+    if (bar && head) head.insertAdjacentHTML('afterend', bar);
+    win.ApexNative?.scene?.update();
+  }
+
   /** The desktop summary without what says nothing on a phone: empty figures, the sport (it is the title), "not for Strava". */
   function tidySummary(ride) {
     const root = detail.querySelector('.modal-content');
     if (!root || detailFor !== ride.id) return;
+    dressDetail(root, ride);
     const d = new Date(ride.date);
     const sub = root.querySelector('#modalRideSub');
     if (sub) sub.textContent = [isNaN(d) ? '' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
@@ -271,6 +296,13 @@ export function installHistory(shell, { win = window } = {}) {
       const value = (cell.querySelector('.metric-cell-val') || cell).textContent.trim();
       if (value === '--') cell.hidden = true;
     }
+    // "105W", "118 / 151 bpm": the unit small, so the figure can be large.
+    for (const v of root.querySelectorAll('.metric-cell-val')) {
+      const m = !v.children.length && /^([\d.,:/ +−-]*\d)\s*([a-z/%²]+)$/i.exec(v.textContent.trim());
+      if (m) v.innerHTML = `${esc(m[1])}<small> ${esc(m[2])}</small>`;
+    }
+    const title = root.querySelector('#modalRideTitle');
+    if (title) title.textContent = workoutName(ride.title || 'Ride');
     for (const grid of root.querySelectorAll('.peak-grid')) grid.hidden = !grid.querySelector('.metric-cell:not([hidden])');
     const noStream = root.querySelector('.summary-only');
     if (noStream) noStream.innerHTML = '<p class="av-note">This activity has no second-by-second data, so there are no charts or peaks.</p>';

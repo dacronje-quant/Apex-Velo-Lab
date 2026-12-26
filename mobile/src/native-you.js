@@ -9,6 +9,8 @@
  */
 
 import { latestBySource, agoText } from './native-sport.js';
+import { SKIES } from './native-scene-draw.js';
+import { SKY_CHOICES } from './native-scene.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -117,7 +119,7 @@ export function installYou({ shell, win = window, services = {} }) {
       { icon: 'i-bluetooth', title: 'Devices', sub: 'Trainer, power meter, heart rate, fan', route: 'you/devices' },
       { icon: 'i-av-server', title: 'Connections', sub: 'Home server, Hevy, Apple Health, Strava, AI coach', route: 'you/connections' },
       { icon: 'i-folder', title: 'Your data', sub: 'Import, watched folder, backup, ride files', route: 'you/data' },
-      { icon: 'i-gear', title: 'App settings', sub: 'Audio cues, simulator', route: 'you/app' },
+      { icon: 'i-gear', title: 'App settings', sub: 'Sky, audio cues, simulator', route: 'you/app' },
       { icon: 'i-book', title: 'Help & about', sub: 'Training guide, licences', route: 'you/help' }
     ]) list.appendChild(shell.row({ ...r, id: 'avYou-' + r.route.split('/')[1], onClick: () => shell.go(r.route) }));
   };
@@ -319,7 +321,20 @@ export function installYou({ shell, win = window, services = {} }) {
   });
 
   // ------------------------------------------------------------------ App settings --
-  const appPage = page('<div class="card av-list" id="avAppList"></div><details class="av-more card" id="avAppAdvanced"><summary>Advanced · simulator</summary><div class="av-list" id="avAppAdvList"></div></details>');
+  const appPage = page('<div class="card av-sky-card"><b id="avSkyTitle">Sky</b><p class="av-note" id="avSkyNote"></p><div class="av-skies" id="avSkies" role="radiogroup" aria-labelledby="avSkyTitle"></div></div><div class="card av-list" id="avAppList"></div><details class="av-more card" id="avAppAdvanced"><summary>Advanced · simulator</summary><div class="av-list" id="avAppAdvList"></div></details>');
+  // The sky behind every page and the colours that go with it: the time of day, or always the same one.
+  const skyBox = appPage.querySelector('#avSkies');
+  const syncSky = () => {
+    const now = win.ApexNative.scene ? win.ApexNative.scene.choice : 'auto';
+    for (const b of skyBox.children) b.setAttribute('aria-checked', String(b.dataset.sky === now));
+    appPage.querySelector('#avSkyNote').textContent = now === 'auto' ? 'The app follows the time of day: dawn, day, dusk and night.' : `Always ${now}.`;
+  };
+  const css = (sky) => `linear-gradient(180deg, ${SKIES[sky].sky.map(([at, color]) => `${color} ${at * 74}%`).join(', ')}, ${SKIES[sky].ink} 74%)`;
+  skyBox.innerHTML = SKY_CHOICES.map(([key, label]) => `<button type="button" role="radio" data-sky="${key}"><i aria-hidden="true">${(key === 'auto' ? ['dawn', 'day', 'dusk', 'night'] : [key]).map((k) => `<u style="background:${css(k)}"></u>`).join('')}<s></s></i><span>${key === 'auto' ? 'Auto' : label}</span></button>`).join('');
+  skyBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sky]');
+    if (b && win.ApexNative.scene) { win.ApexNative.scene.choice = b.dataset.sky; syncSky(); }
+  });
   const switchRow = (id, title, sub, get, toggle) => {
     const sw = doc.createElement('button');
     sw.type = 'button'; sw.className = 'av-switch'; sw.id = id; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', title);
@@ -331,6 +346,7 @@ export function installYou({ shell, win = window, services = {} }) {
   shell.registerPage('you/app', {
     title: 'App settings', el: appPage,
     mount: () => {
+      syncSky();
       const a = app();
       const list = appPage.querySelector('#avAppList'), adv = appPage.querySelector('#avAppAdvList');
       list.innerHTML = ''; adv.innerHTML = '';

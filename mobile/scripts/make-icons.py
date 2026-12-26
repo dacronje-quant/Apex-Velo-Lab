@@ -1,28 +1,42 @@
 """Builds the Android launcher icons from ../apex-velo-icon.png (run once after changing the artwork:
-python3 scripts/make-icons.py). The artwork is transparent and dark, so it sits on a teal glow that lifts it off the
-background; the launch screen shows the same foreground (values/styles.xml). The monochrome layer is the artwork's
+python3 scripts/make-icons.py). The artwork is transparent and dark, so it stands in front of the sun; the launch screen shows the same foreground (values/styles.xml). The monochrome layer is the artwork's
 outline, which Android 13+ tints for themed icons."""
 import os
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, '..', 'android', 'app', 'src', 'main', 'res')
-GLOW, EDGE = (31, 92, 99), (12, 14, 16)  # centre and rim; the same colours as drawable/ic_launcher_glow.xml
+# The dawn sky and the sun, the same as drawable/ic_launcher_sky.xml: (share of the height, colour) and the sun's top and bottom.
+SKY = [(.13, (0x1B, 0x1F, 0x48)), (.47, (0x7A, 0x3F, 0x73)), (.72, (0xE8, 0x74, 0x5F)), (.89, (0xFF, 0xC0, 0x8A))]
+SUN = [(.222, (0xFF, 0xF8, 0xE6)), (.778, (0xFF, 0xC4, 0x7E))]
 art = Image.open(os.path.join(HERE, '..', '..', 'apex-velo-icon.png')).convert('RGBA')
 art = art.crop(art.getbbox())
 
-def glow(size):
-    """The radial background, drawn small and scaled up."""
-    n = 96
-    img = Image.new('RGBA', (n, n))
-    for y in range(n):
-        for x in range(n):
-            t = min(1.0, (((x - n / 2) ** 2 + (y - n / 2) ** 2) ** 0.5) / (n * 0.62))
-            img.putpixel((x, y), tuple(round(g + (e - g) * t) for g, e in zip(GLOW, EDGE)) + (255,))
+def shade(stops, t):
+    for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+        if t <= t1:
+            k = max(0.0, (t - t0) / (t1 - t0))
+            return tuple(round(a + (b - a) * k) for a, b in zip(c0, c1)) + (255,)
+    return stops[-1][1] + (255,)
+
+def sky(size):
+    """The background of a square icon: four times as large, then scaled down for smooth edges. The older icons show
+    all of it, an adaptive one only its middle 72 of 108, so the sun is drawn larger here."""
+    n = 768
+    img = Image.new('RGBA', (n, n)); d = ImageDraw.Draw(img)
+    for y in range(n): d.line((0, y, n, y), fill=shade(SKY, 1 / 6 + y / n * 2 / 3))
+    halo = Image.new('RGBA', (n, n), (0, 0, 0, 0)); r = n * .51
+    ImageDraw.Draw(halo).ellipse((n / 2 - r, n / 2 - r, n / 2 + r, n / 2 + r), fill=(255, 241, 214, 46))
+    img.alpha_composite(halo)
+    disc = Image.new('RGBA', (n, n)); d = ImageDraw.Draw(disc)
+    for y in range(n): d.line((0, y, n, y), fill=shade(SUN, 1 / 6 + y / n * 2 / 3))
+    mask = Image.new('L', (n, n), 0); r = n * .417
+    ImageDraw.Draw(mask).ellipse((n / 2 - r, n / 2 - r, n / 2 + r, n / 2 + r), fill=255)
+    img.paste(disc, (0, 0), mask)
     return img.resize(size, Image.LANCZOS)
 
 def place(size, scale, bg=False, mask=None):
-    canvas = glow(size) if bg else Image.new('RGBA', size, (0, 0, 0, 0))
+    canvas = sky(size) if bg else Image.new('RGBA', size, (0, 0, 0, 0))
     side = int(min(size) * scale)
     a = art.copy(); a.thumbnail((side, side), Image.LANCZOS)
     canvas.alpha_composite(a, ((size[0] - a.width) // 2, (size[1] - a.height) // 2))

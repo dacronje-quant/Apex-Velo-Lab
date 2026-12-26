@@ -1,0 +1,305 @@
+/* The look of the phone app (docs/ANDROID-UX.md 6.4): a landscape behind the top of every page (native-scene.js draws
+   it and sets the colours for the time of day), poster type, and controls that float above it. Loaded last. */
+@font-face { font-family: 'Big Shoulders'; src: url('fonts/big-shoulders-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: block; }
+
+/* --- The landscape --- */
+html.apex-native body { background: var(--bg-1); }
+.av-scene { position: absolute; top: 0; left: 0; right: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.av-scene[hidden] { display: none; }
+.av-scene canvas { display: block; }
+html.apex-native main { position: relative; }
+/* The text block of a page with a landscape: the ridge stands in its lower padding. */
+[data-av-hero] { box-sizing: border-box; width: 100%; padding-bottom: 104px; }
+.av-hero-text { display: flex; flex-direction: column; gap: 6px; }
+.apex-native .av-hero-text > b, .apex-native .av-hero-text > b.num { font: 850 clamp(50px, 15.5vw, 68px)/.92 var(--font-display); letter-spacing: -.012em; color: #fff; overflow-wrap: anywhere; }
+.apex-native .av-hero-text > b small { font-size: .5em; font-weight: 700; letter-spacing: 0; margin: 0 .22em 0 .06em; }
+.av-hero-text small, .av-hero-text p { margin: 0; font-size: 15px; line-height: 1.45; color: rgba(255, 255, 255, .92); }
+
+/* --- Top bar: on the sky, and frosted once the page scrolls under it --- */
+.av-topbar { background: transparent; transition: background-color .2s ease; }
+.av-scrolled .av-topbar { background: color-mix(in srgb, var(--bg-1) 90%, transparent); backdrop-filter: blur(18px) saturate(1.4); }
+.apex-native .av-topbar .av-title { font: 800 31px/1.3 var(--font-display); letter-spacing: 0; color: #fff; }
+.apex-native .av-topbar .av-icon-btn { color: #fff; }
+.apex-native .av-topbar .av-avatar { background: rgba(255, 255, 255, .16); color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .5); font: 800 19px var(--font-display); }
+.av-subnav { background: color-mix(in srgb, var(--bg-1) 55%, transparent); backdrop-filter: blur(14px); }
+
+/* A phone on its side: nothing under the camera. */
+html.apex-native body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+html.apex-native body.av-fullscreen { padding-left: 0; padding-right: 0; }
+.apex-native :is(.av-ride, .av-summary, .av-ride-ctrl) { padding-left: calc(16px + env(safe-area-inset-left, 0px)); padding-right: calc(16px + env(safe-area-inset-right, 0px)); }
+
+/* --- The dock --- */
+html.apex-native body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+html.apex-native body.av-fullscreen { padding-bottom: 0; }
+.av-tabbar { --n: 5; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); max-width: 520px; margin: 0 auto; gap: 0; padding: 6px; border-radius: 34px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--av-card-top) 82%, transparent), color-mix(in srgb, var(--bg-1) 86%, transparent)); backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 0 0 1px rgba(255, 255, 255, .06), 0 18px 40px -12px rgba(0, 0, 0, .75), 0 2px 10px rgba(0, 0, 0, .3); }
+.av-tab { position: relative; z-index: 1; gap: 1px; min-height: 58px; font-size: 11.5px; border-radius: 28px; color: var(--text-2); }
+.av-tab .ic { width: 24px; height: 24px; }
+.av-tab-pill, .av-tab.on .av-tab-pill { width: auto; height: 28px; background: none; }
+.av-tab.on { color: var(--av-sun-ink, #1d1a17); font-weight: 700; }
+.av-tab.on .ic { color: inherit; }
+.av-dock-light { position: absolute; z-index: 0; top: 6px; bottom: 6px; left: 6px; width: calc((100% - 12px) / var(--n)); border-radius: 28px; background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2));
+  box-shadow: 0 0 26px -2px color-mix(in srgb, var(--av-halo) 70%, transparent), inset 0 1px 0 #fff; transform: translateX(calc(var(--at, 0) * 100%)); transition: transform .42s cubic-bezier(.3, 1.35, .5, 1), opacity .2s ease; }
+.av-none .av-dock-light { opacity: 0; }
+/* The page fades out under the dock. */
+html.apex-native body:not(.av-fullscreen)::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; height: calc(96px + env(safe-area-inset-bottom, 0px)); pointer-events: none; background: linear-gradient(180deg, transparent, var(--bg-1) 58%); }
+
+/* --- Cards and rows --- */
+.apex-native :is(.av-page, #view-analytics, #view-calendar, #view-ai-coach) .card:not(.av-flat) {
+  border: 0; background: linear-gradient(180deg, var(--av-card-top), var(--bg-3) min(130px, 60%)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 18px 34px -26px rgba(0, 0, 0, .9); }
+.apex-native .av-list { padding: 6px 16px !important; }
+.apex-native .av-recent { padding: 2px 16px !important; }
+.apex-native .av-recent .av-row { min-height: 62px; padding-top: 7px; padding-bottom: 7px; }
+/* The demo's note: one line. */
+.apex-native #firstRunHelp:not([hidden]) { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; }
+.apex-native #firstRunHelp h2 { flex: 1; margin: 0; font-size: 15px; line-height: 1.25; }
+.apex-native #firstRunHelp p { display: none; }
+.apex-native #firstRunHelp .btn-row { flex: none; flex-wrap: nowrap; gap: 6px; margin: 0; }
+.apex-native #firstRunHelp .btn { width: auto; min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+.av-sport { width: 46px; height: 46px; border-radius: 15px; color: #14100c; background: linear-gradient(160deg, color-mix(in srgb, var(--sport) 72%, white), var(--sport) 65%); box-shadow: 0 8px 18px -10px var(--sport), inset 0 1px 0 rgba(255, 255, 255, .5); }
+.av-sport .ic { width: 25px; height: 25px; }
+.av-row-figure { flex: none; font: 800 27px/1 var(--font-display) !important; color: var(--text-1); white-space: nowrap; }
+/* "On Strava" sits on the corner of the sport's tile, so the row's text keeps its width. */
+.av-ride-row { position: relative; }
+.av-ride-row > .av-row-end:has(.ic-ok) { position: absolute; left: 34px; top: calc(50% - 28px); display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border-radius: 50%; background: var(--bg-3); }
+.av-ride-row > .av-row-end .ic-ok { width: 13px; height: 13px; stroke-width: 3; }
+.av-row-figure small { margin-left: 3px; font-size: 15px; font-weight: 600; color: var(--text-2); }
+.apex-native .av-label, .apex-native .av-week-head b { font: 800 25px/1.1 var(--font-display); letter-spacing: .002em; }
+.apex-native .av-label { margin: 14px 2px 0; }
+
+/* --- Buttons: the main action is a piece of the sun --- */
+.apex-native :is(.btn-primary, .btn-start, .btn-ai) { border: 0; color: #1d1712; background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); box-shadow: inset 0 1px 0 #fff, 0 14px 30px -14px color-mix(in srgb, var(--av-halo) 85%, transparent); }
+.apex-native :is(.btn-primary, .btn-start, .btn-ai):active { color: #1d1712; background: var(--av-sun-2); }
+.apex-native .av-list .btn-primary { color: var(--av-on-tonal); background: var(--av-tonal); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+.apex-native .av-big { min-height: 62px !important; font-size: 18px; letter-spacing: -.01em; }
+.apex-native :is(.btn-start) .ic { fill: currentColor; }
+
+/* --- Type --- */
+.apex-native :is(.av-plan-title, .av-prog-verdict, .av-onb h2, .av-sheet-head h3, #modalRideTitle, .coach-welcome h3) { font-family: var(--font-display); font-weight: 800; letter-spacing: 0; line-height: 1.04; }
+.apex-native .av-plan-title { font-size: 42px; line-height: 1.04; margin-top: 0; }
+.apex-native .av-sheet-head h3 { font-size: 30px; }
+.apex-native :is(.av-prog-kpis b, .metric-cell-val, .av-kpi b, .av-pow-ftp b, .av-pow-tile b, .av-tile-val, .calendar-stat-val, .pmc-stat-pill .val, .av-ready-figures dd.num:not(.av-ready-sub)) { font-family: var(--font-display) !important; font-weight: 800; letter-spacing: .002em; }
+
+/* --- Today --- */
+.av-ready-row { position: relative; display: block; min-height: 0; margin-top: 6px; padding-bottom: 106px; }
+.av-ready-text { display: block; max-width: 72%; min-height: 132px; }
+.apex-native .av-ready-row .eyebrow { display: block; color: rgba(255, 255, 255, .85); font-size: 14px; }
+.apex-native .av-ready-row b { display: block; margin: 4px 0 10px; font: 850 clamp(58px, 18.6vw, 82px)/.86 var(--font-display); letter-spacing: -.014em; color: #fff; }
+.apex-native .av-ready-row b.long { font-size: clamp(36px, 11vw, 46px); line-height: .95; }
+.apex-native .av-ready-row small { display: block; max-width: 250px; color: rgba(255, 255, 255, .92); font-size: 15px; line-height: 1.42; }
+.av-sun { position: absolute; right: 6px; top: calc(4px + (1 - var(--up, .6)) * 76px); display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; }
+.apex-native .av-sun .ic { width: 34px; height: 34px; color: #2a1a10; stroke-width: 2.6; }
+.av-ready-figures { margin: -8px 0 2px; padding: 0 2px; border: 0; }
+.apex-native .av-ready-figures dt { font-size: 13.5px; color: var(--text-2); }
+.apex-native .av-ready-figures dd.num:not(.av-ready-sub) { font-size: 40px; line-height: 1.02; }
+.apex-native .av-ready-figures dd small { margin-left: 2px; font: 600 14px var(--font-sans); }
+.apex-native .av-ready-figures .av-ready-sub { font-size: 12.5px; color: var(--text-3); }
+
+/* The workout as a stage profile: columns of light, edge to edge. */
+.apex-native .av-page .av-plan.card { overflow: hidden; padding: 14px 18px 12px; }
+.av-stage { margin: 4px -18px 10px; }
+.av-stage-bars { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 94px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+.av-stage-bars i { position: relative; flex: 1 1 0; min-width: 2px; border-radius: 5px 5px 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--z) 92%, white), color-mix(in srgb, var(--z) 16%, transparent)); box-shadow: 0 -10px 30px -8px color-mix(in srgb, var(--z) 75%, transparent); }
+.av-stage-bars i::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--z) 45%, white); }
+.av-stage-bars u { position: absolute; left: 0; right: 0; z-index: 1; border-top: 1px dashed rgba(255, 255, 255, .3); text-decoration: none; }
+.av-stage-bars u b { position: absolute; right: 8px; bottom: 2px; font: 600 11px var(--font-sans); color: var(--text-2); }
+.av-stage-time { position: relative; height: 18px; margin: 5px 18px 0; font-size: 12px; color: var(--text-2); }
+.av-stage-time s { position: absolute; text-decoration: none; white-space: nowrap; }
+@keyframes av-grow { from { transform: scaleY(.04); } }
+.av-stage-bars i, .av-week-bars i { transform-origin: bottom; animation: av-grow .7s cubic-bezier(.2, .9, .25, 1) backwards; }
+/* What is connected stands in the card's first line; it stays 44 px high to the finger. */
+.av-plan-devices { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 24px; }
+.av-plan-devices .eyebrow { flex: none; }
+.av-plan .av-devices-chip { width: auto; min-width: 44px; gap: 8px; font-size: 13.5px; }
+.av-plan .av-devices-chip span:not(.av-dot) { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apex-native .av-plan-more { margin-top: 10px; }
+.apex-native .av-page:has(> .av-ready) { gap: 10px; }
+.apex-native .av-sync-line { min-height: 44px; }
+.apex-native .av-plan-more .btn-ghost { background: rgba(255, 255, 255, .09); }
+
+/* The week as blocks of training: the taller, the longer. */
+.apex-native .av-page .av-week.card { padding: 14px 16px 10px; }
+.av-week-days { gap: 6px; margin-top: 8px; }
+.av-week-day { gap: 6px; }
+.av-week-bars { display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 3px; width: 100%; height: 90px; }
+.av-week-day .av-week-bars > i { display: grid; place-items: center; width: 100%; height: auto; border-radius: 13px; color: #14100c; background: linear-gradient(180deg, color-mix(in srgb, var(--sport) 78%, white), var(--sport)); box-shadow: 0 10px 22px -14px var(--sport), inset 0 1px 0 rgba(255, 255, 255, .45); }
+.av-week-day .av-week-bars > i .ic { width: 20px; height: 20px; }
+.av-week-day .av-week-bars > i.none { height: 5px; border-radius: 5px; background: var(--line-strong); box-shadow: none; }
+.av-week-day .av-week-bars > i.planned { background: color-mix(in srgb, var(--av-accent) 10%, transparent); box-shadow: none; border: 1.5px dashed color-mix(in srgb, var(--av-accent) 70%, transparent); box-sizing: border-box; }
+.av-week-day > small { min-width: 26px; padding: 3px 0; border-radius: 99px; text-align: center; font-size: 13px; color: var(--text-2); }
+.av-week-day.today > small { color: #1d1712; background: var(--av-sun-2); }
+
+@media (max-width: 370px) { .av-tab { font-size: 11px; } .av-ready-text { max-width: 74%; } }
+@media (prefers-reduced-motion: reduce) { .av-dock-light { transition: none; } }
+
+/* --- Train: a peak over every day of the week --- */
+.av-train-plan .av-hero-text, .av-hist-hero, .av-progress .av-hero-text { padding-top: 10px; }
+.av-train-plan .av-hero-text { padding-bottom: 112px; }
+.apex-native .av-week-strip { gap: 4px; margin-top: -30px; }
+.apex-native .av-day { min-height: 78px; border-radius: 18px; border: 0; background: color-mix(in srgb, var(--bg-1) 40%, transparent); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+.apex-native .av-day b { font: 800 25px/1 var(--font-display); }
+.apex-native .av-day > span:first-child { color: var(--text-2); }
+.apex-native .av-day.today { box-shadow: inset 0 0 0 1.5px var(--av-sun-2); }
+.apex-native .av-day.on { background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); color: #1d1712; }
+.apex-native .av-day.on > span:first-child { color: #1d1712; }
+.apex-native .av-day.on .av-day-marks i { color: #1d1712 !important; }
+.apex-native .av-day.on .av-day-marks .todo { box-shadow: inset 0 0 0 2px #1d1712; }
+.apex-native .av-day-card .btn-row { margin-top: 14px; }
+.av-pick { border-radius: 24px; background: linear-gradient(180deg, color-mix(in srgb, var(--workout-accent) 20%, var(--av-card-top)), var(--bg-3) 70%) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.av-pick b { font: 800 26px/1.02 var(--font-display) !important; }
+.apex-native .av-workout-card { border-radius: var(--av-shape); background: linear-gradient(180deg, color-mix(in srgb, var(--workout-accent) 15%, var(--av-card-top)), var(--bg-3) 70%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.apex-native .av-workout-card .av-row-text b { font: 800 30px/1.02 var(--font-display); }
+.apex-native .av-workout-card.av-wk-loaded { box-shadow: inset 0 0 0 2px var(--av-sun-2); }
+
+/* --- Coach --- */
+.av-coach-hero { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 0 92px; }
+.apex-native .coach-welcome .av-coach-hero .ask-empty-icon { display: grid; place-items: center; width: 68px; height: 68px; margin: 10px auto 20px; border-radius: 50%; border: 0; background: none; box-shadow: none; color: #2a1a10; }
+.av-coach-hero .ask-empty-icon .ic { width: 38px; height: 38px; color: #2a1a10; }
+.apex-native .coach-welcome .av-coach-hero h3 { font: 850 clamp(38px, 11.6vw, 50px)/.92 var(--font-display); color: #fff; margin: 0 0 8px; text-wrap: balance; }
+.apex-native .coach-welcome .av-coach-hero p { max-width: 300px; margin: 0; font-size: 15px; color: rgba(255, 255, 255, .92); }
+
+/* --- Activity --- */
+.av-hist-hero { padding-bottom: 96px; }
+.av-hist-hero > small { max-width: 262px; }
+.av-history .av-hist-tools { margin-top: -8px; }
+
+/* --- Progress --- */
+.av-prog-answer { gap: 0; }
+.av-prog-answer > .btn { margin-bottom: 26px; }
+.apex-native .av-prog-answer .av-prog-verdict, .av-prog-answer[data-trend] .av-prog-verdict { max-width: 300px; font: 850 clamp(50px, 15.5vw, 68px)/.9 var(--font-display); letter-spacing: -.012em; color: #fff; }
+.av-prog-answer .av-hero-text { padding-bottom: 148px; }
+.av-prog-answer .av-hero-text small { max-width: 270px; }
+.apex-native .av-prog-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: -4px 0 6px; }
+.apex-native .av-prog-kpis b { font-size: 34px; line-height: 1.05; white-space: nowrap; }
+.apex-native .av-prog-kpis b small { font: 600 13px var(--font-sans); }
+.apex-native .av-prog-kpis > div > small { font-size: 12.5px; line-height: 1.3; color: var(--text-2); }
+.apex-native .av-prog-kpis > div > .av-form { padding: 0; border: 0; background: none; font-weight: 650; color: var(--text-1); }
+
+/* --- An activity --- */
+.apex-native .av-ride-detail .modal-header { padding: 10px 0 118px; margin: 0; }
+.apex-native #modalRideTitle { font: 850 clamp(42px, 13vw, 58px)/.92 var(--font-display); letter-spacing: -.01em; color: #fff; }
+.apex-native .av-ride-detail .modal-sub { margin-top: 10px; font-size: 15px; color: rgba(255, 255, 255, .92); }
+.apex-native .av-ride-detail .modal-header .icon-btn { color: #fff; }
+.apex-native #modalRideDetails .metric-cell { border-radius: 22px; background: linear-gradient(180deg, var(--av-card-top), var(--bg-3)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.apex-native #modalRideDetails .metric-cell-val { font-size: 32px; line-height: 1.05; }
+
+.apex-native #modalRideDetails .metric-cell-val { white-space: nowrap; }
+.apex-native #modalRideDetails .metric-cell-val small { display: inline; font: 600 14px var(--font-sans); color: var(--text-2); }
+.apex-native .av-ride-detail .av-bar-card { margin: 0 0 12px !important; padding: 18px 18px 16px; text-align: center; background: linear-gradient(180deg, color-mix(in srgb, #f472b6 16%, var(--av-card-top)), var(--bg-3)) !important; }
+.av-barbell { display: block; width: calc(100% + 36px); margin: 12px -18px 10px; filter: drop-shadow(0 16px 14px rgba(0, 0, 0, .5)); }
+.av-bar-text { display: flex; align-items: baseline; justify-content: center; gap: 12px; }
+.av-bar-text b { font: 850 44px/1 var(--font-display) !important; }
+.av-bar-text b small { font-size: 22px; margin-left: 2px; }
+.av-bar-text span { font-size: 16px; color: var(--text-2); }
+
+/* --- Selected is lit: tabs, days, chips and switches all take the sun's colour --- */
+.apex-native :is(button.chip[aria-pressed=true], .av-hist-chips .chip.on, .av-seg > button.on, .av-wk-chips .chip.on) { background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); color: #1d1712; border-color: transparent; font-weight: 700; }
+.av-switch[aria-checked="true"]::before { background: var(--av-sun-2); }
+.av-switch[aria-checked="true"]::after { background: #1d1712; }
+.av-you input[type=checkbox]:checked::before { background: var(--av-sun-2) !important; }
+.av-you input[type=checkbox]:checked::after { background: #1d1712 !important; }
+
+/* --- The ride: the whole screen takes the zone's colour, the power stands in the sun --- */
+@property --zone-a { syntax: '<color>'; inherits: true; initial-value: #7c8aa5; }
+@property --zone-b { syntax: '<color>'; inherits: true; initial-value: #94a3b8; }
+body[data-av-route="ride/live"] { transition: --zone-a 1.2s ease, --zone-b 1.2s ease; }
+.apex-native .av-ride { --effort: .2; --k: 1; --d: calc(min(208px, 54vw) * var(--k)); position: relative; gap: 7px; overflow: hidden; --ride-ink: #06090e;
+  background: radial-gradient(130% 62% at 50% 27%, color-mix(in srgb, var(--zone-a) calc(26% + var(--effort) * 34%), transparent), transparent 72%), linear-gradient(180deg, color-mix(in srgb, var(--zone-a) 34%, var(--ride-ink)), color-mix(in srgb, var(--zone-a) 15%, var(--ride-ink)) 52%, var(--ride-ink) 88%); }
+.apex-native .av-ride-step { border: 0; background: rgba(0, 0, 0, .26); color: #fff; font-weight: 650; }
+.apex-native .av-ride .av-labelled-action { background: rgba(0, 0, 0, .26); color: #fff; }
+.apex-native .av-ride-time { font: 700 21px/1 var(--font-display); }
+.apex-native .av-ride-time .num { font-family: inherit; }
+.apex-native .av-ride-time #avRideRemain { color: rgba(255, 255, 255, .86); }
+.av-ride-progress { height: 6px; background: rgba(255, 255, 255, .18); }
+.av-ride-progress i { background: #fff; }
+.av-ride .num > i { display: inline-block; width: .505em; text-align: center; font-style: normal; }
+.av-power-sun { position: relative; z-index: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; width: var(--d); height: var(--d); margin: calc(var(--d) * .08) 0; border-radius: 50%; color: #0f0c0a;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--zone-b) 24%, white), color-mix(in srgb, var(--zone-b) 62%, white)); box-shadow: 0 0 calc(30px + var(--effort) * 90px) color-mix(in srgb, var(--zone-b) 80%, transparent); transition: box-shadow .5s ease; }
+.av-power-sun::before, .av-power-sun::after { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--zone-b) 40%, white); opacity: .16; transform: scale(calc(1.05 + var(--effort) * .34)); transition: transform .6s cubic-bezier(.2, .8, .3, 1); }
+.av-power-sun::after { opacity: .1; transform: scale(calc(1.1 + var(--effort) * .75)); }
+.apex-native .av-ride .av-ride-power.num { font: 850 calc(var(--d) * .56)/.86 var(--font-display); letter-spacing: -.02em; color: #0f0c0a; text-shadow: none; padding-top: .1em; }
+.apex-native .av-power-sun .av-power-view { min-height: 24px; margin: 0; border-color: rgba(0, 0, 0, .3); color: #0f0c0a; font-size: 12.5px; }
+.apex-native .av-power-sun .av-ride-unit { max-width: 72%; line-height: 1.12; margin-top: 2px; color: #0f0c0a; font-size: 13px; font-weight: 650; }
+.apex-native .av-hr-only .av-power-sun .av-ride-unit { max-width: 66%; text-wrap: balance; }
+.apex-native .av-ride-target { color: #fff; opacity: 1; font-size: 16px; font-weight: 600; }
+.apex-native .av-ride-dev { display: inline-block; margin-left: 4px; white-space: nowrap; }
+.apex-native .av-ride-dev:empty { display: none; }
+.av-ride-dev[data-dev="on"] { color: #0c1a12; background: #7df0bd; }
+.av-ride-dev[data-dev="over"] { color: #2a0a10; background: #ff9db2; }
+.av-ride-dev[data-dev="under"] { color: #071a2a; background: #a9dcff; }
+.apex-native .av-ride-hero { min-height: 0; }
+.apex-native .av-ride .av-ride-countdown.num { margin-top: 6px; font: 850 calc(min(80px, 20vw) * (.3 + var(--k) * .7))/.9 var(--font-display); letter-spacing: -.01em; color: #fff; }
+.apex-native .av-ride .av-ride-left { color: rgba(255, 255, 255, .84); }
+.apex-native .av-graph-view { width: calc(100% + 32px); margin: 0 -16px; border: 0; border-radius: 0; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .28)); }
+.apex-native .av-graph-view canvas#avRideGraph { height: calc(146px * var(--k)); }
+.av-graph-view canvas.av-graph-rider { position: absolute; left: 0; top: 0; width: 50px !important; height: 43px !important; transition: transform .9s linear; }
+.av-legend { left: 14px; top: auto !important; bottom: 5px; } .av-zoom-lbl { right: 14px; }
+.apex-native :is(.av-ride-next, .av-ride-coach, .av-ride .av-tile) { border: 0; border-radius: 22px; background: rgba(255, 255, 255, .1); backdrop-filter: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+.apex-native .av-ride .av-tile { padding: 6px 16px; }
+.apex-native .av-ride .av-tile-val { font-size: 36px; line-height: 1; color: #fff !important; }
+.apex-native .av-ride .av-tile-val small { font: 600 14px var(--font-sans); color: rgba(255, 255, 255, .8); }
+.apex-native .av-ride :is(.av-tile-lbl, .av-tile-sub) { color: rgba(255, 255, 255, .84); }
+.apex-native .av-ride .av-tile-lbl { font-size: 13px; letter-spacing: 0; }
+.apex-native .av-ride-ctrl { background: linear-gradient(180deg, transparent, var(--ride-ink) 34%); }
+.apex-native .av-ride-ctrl .btn { min-height: 62px; }
+.apex-native .av-ride-ctrl .btn:not(.btn-pause, .btn-start) { background: rgba(255, 255, 255, .14); }
+.apex-native .av-ride-ctrl .btn:is(.btn-pause, .btn-start) { background: #fff; color: #14100c; font-size: 18px; box-shadow: 0 0 34px -6px var(--zone-b); }
+.apex-native .av-hr-only .av-tile[data-tile=hr] { display: none; }
+.apex-native .av-ride:is([data-density="dense"], [data-density="packed"]) .av-tile-val { font-size: 29px; }
+.apex-native .av-ride:is([data-density="dense"], [data-density="packed"]) .av-tile { padding: 8px 12px; }
+
+
+/* The steps native-ride-view.js takes until the screen fits: smaller, then without the second lines. */
+.apex-native .av-ride[data-fit="1"] { --k: .88; }
+.apex-native .av-ride[data-fit="2"] { --k: .76; }
+.apex-native .av-ride[data-fit="3"] { --k: .68; }
+.apex-native .av-ride[data-fit="4"] { --k: .58; gap: 5px; }
+.apex-native .av-ride[data-fit="5"] { --k: .52; gap: 4px; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.apex-native .av-ride[data-fit="5"] :is(.av-ride-next, .av-devbar) { display: none; }
+.apex-native .av-ride[data-fit="5"] .av-ride-ctrl .btn { min-height: 52px; }
+.apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) :is(.av-tile-sub, .av-ride-left, .av-ride-next small) { display: none; }
+.apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .av-ride-next { min-height: 40px; padding: 4px 14px; }
+.apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .av-tile { padding: 5px 14px; }
+.apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .av-tile-val { font-size: 29px; }
+.apex-native .av-ride:not([data-fit="0"], [data-fit="1"]) .av-power-sun .av-ride-unit { font-size: 11px; }
+
+/* Lying on its side: the sun beside the clock, the graph and tiles to the right. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .apex-native .av-ride { padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+  .apex-native .av-ride-grid > .av-ride-hero { grid-row: 1 / span 4; }
+  .apex-native .av-ride-hero { display: grid !important; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; column-gap: 28px; text-align: left; }
+  .apex-native .av-ride { --d: min(168px, 40vh) !important; }
+  .apex-native .av-ride-hero > .av-power-sun { grid-row: 1 / span 6; margin: 0 0 0 16px; }
+  .apex-native .av-ride-hero > :not(.av-power-sun) { justify-self: start; margin-left: 0; }
+  .apex-native .av-ride .av-ride-countdown.num { font-size: 64px; }
+  .apex-native .av-graph-view canvas#avRideGraph { height: 64px; }
+  .apex-native .av-ride :is(.av-tile-sub, .av-ride-next small) { display: none; }
+  .apex-native .av-ride .av-ride-next { min-height: 40px; padding: 4px 14px; }
+  .apex-native .av-ride .av-tile { padding: 4px 14px; }
+  .apex-native .av-ride .av-tile-val { font-size: 28px; }
+  .apex-native .av-ride-ctrl .btn { min-height: 48px; }
+}
+
+/* --- After the ride, and the first run --- */
+.av-summary > .av-hero-text { padding: 34px 0 104px; }
+.apex-native .av-summary > .av-hero-text .av-title { white-space: normal; font: 850 clamp(54px, 17vw, 74px)/.9 var(--font-display); color: #fff; overflow: visible; }
+.apex-native .av-hero-text > .eyebrow { color: rgba(255, 255, 255, .92); font-size: 14px; }
+.apex-native .av-kpi { border-radius: 22px; background: linear-gradient(180deg, var(--av-card-top), var(--bg-3)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.apex-native .av-kpi b { font-size: 34px; line-height: 1.05; }
+.av-onb-hero { padding-bottom: 92px; }
+.apex-native .av-onb h2 { margin: 26px 0 8px; font: 850 clamp(52px, 16.5vw, 72px)/.9 var(--font-display); letter-spacing: -.012em; color: #fff; }
+.apex-native .av-onb-hero .av-note, .apex-native .av-onb .av-onb-step { max-width: 270px; font-size: 15px; color: rgba(255, 255, 255, .92); }
+.av-onb-bar i { background: rgba(255, 255, 255, .28); }
+.av-onb-bar i.on { background: #fff !important; }
+.apex-native .av-onb-hero .btn-ghost { background: rgba(255, 255, 255, .16); color: #fff; }
+
+/* --- App settings: the sky --- */
+.apex-native .av-sky-card > b { font: 800 26px/1.1 var(--font-display); }
+.av-skies { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.av-skies button { display: flex; flex-direction: column; align-items: center; gap: 7px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); font: 600 13.5px var(--font-sans); }
+.av-skies i { position: relative; display: flex; width: 100%; height: 84px; overflow: hidden; border-radius: 18px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.av-skies u { flex: 1; }
+.av-skies s { position: absolute; left: 50%; top: 34%; width: 17px; height: 17px; margin-left: -8.5px; border-radius: 50%; background: #fff3d8; box-shadow: 0 0 0 6px rgba(255, 243, 216, .2); }
+.av-skies button[aria-checked="true"] { color: var(--text-1); }
+.av-skies button[aria-checked="true"] i { box-shadow: 0 0 0 2px var(--bg-3), 0 0 0 4.5px var(--av-sun-2); }

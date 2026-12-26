@@ -1,21 +1,23 @@
 /* Android UI polish. Kept in the native layer so the desktop app retains its layout. */
 html.apex-native {
-  /* Neutral graphite surfaces told apart by tone, not by borders, and one accent (the crank colour of the app icon)
-     for actions and selection. Every other colour means data: a zone, a sport, a warning. */
-  --av-accent: #43d3dd; --av-accent-press: #74e2e9; --av-on-accent: #032226; --av-tonal: #163d42; --av-on-tonal: #a8eff5;
-  --bg-0: #0c0e10; --bg-1: #0f1214; --bg-2: #171b1e; --bg-3: #1a1f22; --av-field: #121618;
-  --surface: #1a1f22; --surface-2: #252b2f; --surface-sunk: rgba(0, 0, 0, .28);
-  --text-1: #f3f6f7; --text-2: #bcc6cb; --text-3: #9ba7ad;
-  --cyan: var(--av-accent); --cyan-soft: rgba(67, 211, 221, .16); --line-glow: rgba(67, 211, 221, .4);
-  --av-blue: #7cc8ff; --av-shape: 20px;
-  --line: rgba(255, 255, 255, .08); --line-strong: rgba(255, 255, 255, .2);
+  /* The night sky's colours, until native-scene.js sets those of the time of day (skyTokens there; the Android
+     resources in values/colors.xml use the same). Every surface is the page's own colour, only lighter. Zone, sport and
+     warning colours are data and stay the same under every sky. */
+  --av-accent: #8fe0d0; --av-accent-press: #b1e9de; --av-on-accent: #060f17; --av-tonal: #284448; --av-on-tonal: #c9f0e8;
+  --bg-0: #050d14; --bg-1: #07131d; --bg-2: #0d1f2a; --bg-3: #0f232e; --av-card-top: #142c37; --av-field: #050f17;
+  --surface: #0f232e; --surface-2: #173240; --surface-sunk: rgba(0, 0, 0, .28);
+  --text-1: #fffaf4; --text-2: #bccacd; --text-3: #9db0b5;
+  --av-sun-1: #fbfff6; --av-sun-2: #cfe6dc; --av-ink: #07131d; --av-sky-1: #040814; --av-sky-2: #14405a; --av-halo: #9fd9cf;
+  --cyan: var(--av-accent); --cyan-soft: rgba(143, 224, 208, .16); --line-glow: rgba(143, 224, 208, .4);
+  --av-blue: #7cc8ff; --av-shape: 26px;
+  --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .22);
 }
 /* Cyan is also a data colour (cadence, "under target", the optimal form band): there it keeps the charts' own blue. */
 .apex-native :is(.av-ride, .metric-cell, .pmc-stat-pill, .form-badge) { --cyan: var(--av-blue); --cyan-soft: rgba(124, 200, 255, .14); }
 /* The live zone light belongs to the ride screen. Everywhere else a selected control is the calm tonal accent. */
 .apex-native body:not([data-av-route="ride/live"]) > * { --zone-a: var(--av-tonal); --zone-b: var(--av-tonal); }
 .apex-native body:not(.av-fullscreen)::before { background: none; }
-.apex-native body[data-av-route^="onboarding/"]::before { background: none; }
+.apex-native body:is([data-av-route^="onboarding/"], [data-av-route^="ride/summary/"])::before { background: none; }
 .apex-native button.chip { min-height: 48px; }
 .apex-native :is(#coachReadinessChip, #cockpitReadinessChip, #anaReadinessChip) { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; cursor: pointer; }
 /* Selected is one look everywhere: the tonal accent. The filled accent is kept for the one main action. */
@@ -224,8 +226,8 @@ html.apex-native {
 .apex-native #aiCoachInsights .insight:last-child:nth-child(odd) { grid-column: 1/-1; }
 /* Editing the active rider: the back arrow already leaves the page, so Cancel only shows for a new rider. */
 .apex-native #avProfileForm.av-profile-editing #btnCancelEditProfile { display: none !important; }
-/* One modern typeface across the phone app. */
-html.apex-native { --font-display: var(--font-sans); }
+/* Two voices: tall poster capitals for verdicts, titles and figures, Figtree for everything one reads. */
+html.apex-native { --font-display: 'Big Shoulders', var(--font-sans); }
 /* Motion: pages ease in, sheets slide up, controls respond to touch. */
 @keyframes av-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes av-fade { from { opacity: 0; } }

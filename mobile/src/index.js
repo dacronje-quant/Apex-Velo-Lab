@@ -25,6 +25,7 @@ import { NativeSync } from './native-sync.js';
 import { bootNativeApp } from './native-app.js';
 import { installShell } from './native-shell.js';
 import { installIcons } from './native-icons.js';
+import { installScene } from './native-scene.js';
 import { installHistory } from './native-history.js';
 import { installHome } from './native-home.js';
 import { installRideTab } from './native-today.js';
@@ -135,6 +136,7 @@ if (fake || Capacitor.isNativePlatform()) {
   if (document.getElementById('i-grid')) installIcons(document); else document.addEventListener('DOMContentLoaded', () => installIcons(document), { once: true });
   const shell = installShell({ exit: () => plugins.App.minimizeApp().catch(() => {}) });
   window.ApexNative.shell = shell;
+  window.ApexNative.scene = installScene({ shell }); // the landscape behind the top of each page, and the app's colours
   window.ApexNative.history = installHistory(shell); // History tab and ride detail (U3)
   window.ApexNative.rideTab = installRideTab({ shell, sync });
   window.ApexNative.trainTab = installTrainTab({ shell, rideTab: window.ApexNative.rideTab });

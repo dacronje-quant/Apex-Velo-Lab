@@ -334,12 +334,21 @@ export class Shell {
     return b;
   }
 
+  /** The dock is built once and then only updated, so the light under the open tab can slide to the next one. */
   renderTabbar() {
-    const cur = this.current && this.current.tab;
-    this.tabbar.innerHTML = TAB_IDS.map((id) => {
-      const t = this.tabs[id];
-      return `<button type="button" class="av-tab${id === cur ? ' on' : ''}" data-av-tab="${id}"${id === cur ? ' aria-current="page"' : ''}><span class="av-tab-pill">${icon(t.icon)}</span><span>${esc(t.label)}</span></button>`;
-    }).join('');
+    const cur = this.current && this.current.tab, i = TAB_IDS.indexOf(cur);
+    const key = TAB_IDS.map((id) => this.tabs[id].label + this.tabs[id].icon).join();
+    if (this._tabKey !== key) {
+      this._tabKey = key;
+      this.tabbar.innerHTML = `<span class="av-dock-light" aria-hidden="true"></span>${TAB_IDS.map((id) => `<button type="button" class="av-tab" data-av-tab="${id}"><span class="av-tab-pill">${icon(this.tabs[id].icon)}</span><span>${esc(this.tabs[id].label)}</span></button>`).join('')}`;
+    }
+    this.tabbar.style.setProperty('--at', String(Math.max(0, i)));
+    this.tabbar.classList.toggle('av-none', i < 0);
+    for (const b of this.tabbar.querySelectorAll('.av-tab')) {
+      const on = b.dataset.avTab === cur;
+      b.classList.toggle('on', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
   }
 
   adoptPage(el) {
