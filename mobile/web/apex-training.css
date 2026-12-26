@@ -1,0 +1,252 @@
+/* My Training on the phone (native-training.js draws it) and its cards on Today and Train. Loaded after apex-scene.css:
+   the same landscape, poster type and sport colours. --sport is the colour of a session's sport. */
+#view-training .ss-page-head { display: none; }
+#view-training .tr-page { max-width: 640px; }
+.av-tr, .av-tr-form { display: flex; flex-direction: column; gap: 14px; }
+.apex-native #view-training .card { margin: 0; padding: 18px; border-radius: var(--av-shape); }
+.apex-native #view-training .av-list { padding: 4px 16px !important; }
+.av-tr-hero { padding-top: 6px; padding-bottom: 122px; margin-bottom: -22px; }
+.apex-native .av-tr-hero > b { max-width: 330px; font-size: clamp(44px, 13.4vw, 60px); }
+.av-tr-hero > small { max-width: 250px; font-weight: 500; }
+.av-tr-hero { position: relative; }
+.av-train-plan .av-hero-text { position: relative; }
+.av-train-plan .av-hero-text small { text-wrap: balance; }
+.av-tr-sun { position: absolute; right: 26px; top: 74px; width: 54px; height: 54px; }
+.av-train-plan .av-tr-sun { top: 12px; }
+.apex-native .av-tr :is(.btn, select, summary) { min-height: 48px; }
+.apex-native .av-tr .av-note { margin: 10px 0 0; font-size: 14.5px; line-height: 1.5; color: var(--text-2); }
+.av-tr .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.av-tr-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.apex-native .av-tr-head h3 { margin: 0; font: 800 27px/1.1 var(--font-display); color: var(--text-1); }
+.av-tr-head small { display: block; margin-top: 3px; font-size: 14px; color: var(--text-2); }
+.apex-native .av-tr-goals h4 { margin: 24px 0 0; font: 800 21px/1.1 var(--font-display); color: var(--text-1); }
+
+/* --- Today: a poster in the sport's colour --- */
+.apex-native #view-training .av-tr-session { overflow: hidden; background: radial-gradient(120% 220px at 100% 0, color-mix(in srgb, var(--sport) 30%, transparent), transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--sport) 13%, var(--av-card-top)), var(--bg-3) 260px); }
+.av-tr-top, .av-day-top { display: flex; align-items: center; gap: 12px; }
+.av-tr-when { flex: 1; min-width: 0; }
+.av-tr-when b { display: block; font-size: 16px; font-weight: 700; color: var(--text-1); }
+.av-tr-when small { display: block; font-size: 14px; color: var(--text-2); }
+.apex-native .av-tr-session .av-plan-title { margin: 14px 0 0; font-size: clamp(38px, 11.4vw, 48px); line-height: .98; }
+.av-tr-flag { flex: none; padding: 5px 12px; border-radius: 99px; font-size: 13px; font-weight: 700; color: #1d1712; background: var(--av-sun-2); }
+.av-tr-reason { margin: 10px 0 0; font-size: 15px; line-height: 1.5; color: var(--amber); }
+.av-tr-reason.soft { color: var(--text-2); }
+.av-tr-bar { position: relative; margin-top: 4px; text-align: center; }
+.av-tr-bar .av-barbell { margin: 12px -18px 6px; }
+.apex-native .av-tr-bar .av-bar-text b { font-size: 54px !important; }
+.av-tr .av-stage { margin-top: 14px; }
+.av-tr-onbar { position: absolute; left: 0; right: 0; top: calc(50% + 8px); font-size: 13px; line-height: 1.2; color: var(--text-2); }
+.apex-native .av-tr-onbar b { display: block; font: 850 28px/1 var(--font-display); color: var(--text-1); }
+.av-tr-actions .btn { flex: 1 1 auto; justify-content: center; }
+.apex-native .av-tr-actions > :is(.btn-primary, .btn-start, [data-tr="hevy"]) { flex-basis: 100%; min-height: 60px; font-size: 18px; }
+
+.av-tr-lifts, .av-tr-brief { list-style: none; margin: 8px 0 0; padding: 0; }
+.av-tr-lifts li { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 13px 0; border-top: 1px solid var(--line); }
+.av-tr-lifts li:first-child { border-top: 0; }
+.av-tr-lift { flex: 1; min-width: 0; }
+.av-tr-lift b { display: block; font-size: 17px; font-weight: 650; line-height: 1.25; color: var(--text-1); }
+.av-tr-lift i { font-style: normal; font-weight: 500; font-size: 14px; color: var(--text-2); }
+.av-tr-lift small { display: block; margin-top: 4px; font-size: 14px; line-height: 1.42; color: var(--text-2); }
+.apex-native .av-tr-fig { flex: none; text-align: right; font: 800 30px/1 var(--font-display); color: var(--text-1); white-space: nowrap; }
+.av-tr-fig em { display: block; margin-top: 5px; font-style: normal; font-size: 23px; color: color-mix(in srgb, var(--sport, var(--av-accent)) 75%, white); }
+.av-tr-fig small { margin-left: 2px; font: 600 14px var(--font-sans); }
+.av-tr-brief li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 15.5px; color: var(--text-1); }
+.apex-native .av-tr-brief b { flex: none; font: 800 20px/1.1 var(--font-display); }
+.av-tr-brief em { font-style: normal; color: var(--text-2); }
+
+.av-tr-run { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-top: 10px; }
+.apex-native .av-tr-run b { font: 850 68px/.95 var(--font-display); color: color-mix(in srgb, var(--sport, #fb923c) 55%, white); }
+.av-tr-run b small { margin-left: 5px; font-size: 28px; }
+.av-tr-run span { font-size: 15px; color: var(--text-2); }
+.av-tr-strip { display: flex; align-items: flex-end; gap: 3px; height: 46px; margin-top: 10px; }
+.av-tr-strip :is(i, u) { flex: 1 1 0; min-width: 2px; border-radius: 6px; }
+.av-tr-strip i { height: 100%; background: linear-gradient(180deg, color-mix(in srgb, var(--sport, #fb923c) 80%, white), var(--sport, #fb923c)); }
+.av-tr-strip u { height: 34%; background: var(--line-strong); }
+.av-tr-stairs { display: flex; align-items: flex-end; gap: 4px; height: 74px; margin-top: 20px; }
+.av-tr-stairs i { flex: 1; border-radius: 6px 6px 2px 2px; background: rgba(255, 255, 255, .1); }
+.av-tr-stairs .past { background: color-mix(in srgb, #fb923c 48%, var(--bg-3)); }
+.av-tr-stairs .here { background: linear-gradient(180deg, #ffd9b0, #fb923c); box-shadow: 0 0 24px -2px #fb923c; }
+.av-tr-stairs-text { display: flex; justify-content: space-between; margin-top: 6px; font-size: 14px; color: var(--text-2); }
+
+.av-tr-doneb { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.av-tr-doneb .av-sport, .av-tr-dot { position: relative; }
+.av-tr-tick { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; color: #0d1512; background: var(--lime); box-shadow: 0 0 0 2.5px var(--bg-3); }
+.av-tr-tick .ic { width: 12px !important; height: 12px !important; stroke-width: 3.4; color: #0d1512; }
+.av-tr-rate { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 12px; font-size: 15px; color: var(--text-2); }
+.apex-native .av-tr-rate .input-field { width: auto; min-width: 140px; }
+
+/* --- Check-in: the sun as high as you feel, bars as heavy as the legs --- */
+.apex-native .av-tr-ready { font-weight: 700; color: var(--text-1); }
+.av-tr-ready.green { color: var(--lime); } .av-tr-ready.amber { color: var(--amber); } .av-tr-ready.red { color: var(--rose); }
+.av-tr-q { margin-top: 20px; }
+.av-tr-q > span { display: block; margin-bottom: 9px; font-size: 15.5px; font-weight: 600; color: var(--text-1); }
+.av-tr-scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.av-tr-scale button { display: flex; flex-direction: column; align-items: stretch; gap: 7px; min-height: 92px; padding: 0 0 8px; border: 0; border-radius: 18px; overflow: hidden; background: rgba(255, 255, 255, .06); color: var(--text-2); font: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.av-tr-scale small { font-size: 12.5px; line-height: 1.15; font-weight: 600; text-align: center; min-height: 29px; display: grid; place-items: center; padding: 0 2px; }
+.av-tr-scale i { position: relative; display: block; height: 52px; overflow: hidden; }
+.av-tr-scale.feel i { background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--av-halo) calc(var(--n) * 9%), transparent)); }
+.av-tr-scale.feel i::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 11px; background: color-mix(in srgb, var(--bg-1) 78%, var(--av-card-top)); }
+.av-tr-scale.feel s { position: absolute; left: calc(50% - 11px); top: calc(37px - var(--n) * 7.5px); width: 22px; height: 22px; border-radius: 50%; background: color-mix(in srgb, var(--av-sun-2) 62%, var(--bg-3)); }
+.av-tr-scale.legs i { display: flex; align-items: flex-end; justify-content: center; gap: 3px; padding-top: 10px; box-sizing: border-box; }
+.av-tr-scale.legs s { width: 6px; height: 26%; border-radius: 3px; background: rgba(255, 255, 255, .13); }
+.av-tr-scale.legs s:nth-child(2) { height: 42%; } .av-tr-scale.legs s:nth-child(3) { height: 60%; } .av-tr-scale.legs s:nth-child(4) { height: 80%; } .av-tr-scale.legs s:nth-child(5) { height: 100%; }
+.av-tr-scale.legs s.on { background: color-mix(in srgb, var(--rose) calc(var(--n) * 25%), var(--lime)); }
+.av-tr-scale button[aria-pressed="true"] { background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); color: #1d1712; box-shadow: 0 12px 26px -14px var(--av-halo); }
+.av-tr-scale button[aria-pressed="true"] small { font-weight: 750; }
+.av-tr-scale.feel button[aria-pressed="true"] s { background: #fff; box-shadow: 0 0 18px 5px rgba(255, 255, 255, .75); }
+.av-tr-scale.feel button[aria-pressed="true"] i { background: none; }
+.av-tr-scale.feel button[aria-pressed="true"] i::after { background: #e9a873; }
+.av-tr-scale.legs button[aria-pressed="true"] s { background: rgba(29, 23, 18, .2); }
+.av-tr-scale.legs button[aria-pressed="true"] s.on { background: #1d1712; }
+.av-tr-issues { margin: 0 !important; }
+.apex-native .av-tr-issue { flex: 1; justify-content: center; border-radius: 18px; }
+.apex-native .av-tr-issue[aria-pressed="true"] { background: var(--rose); color: #2a0b12; font-weight: 700; }
+.av-tr-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+.av-tr-num { position: relative; display: block; padding: 11px 14px 9px; border-radius: 20px; background: var(--av-field); box-shadow: inset 0 0 0 1px var(--line); }
+.av-tr-num > span { display: block; font-size: 14px; color: var(--text-2); }
+.apex-native .av-tr-num input { width: 100%; min-height: 44px; height: 44px; padding: 0 !important; border: 0 !important; border-radius: 0; background: none !important; box-shadow: none !important; color: var(--text-1); font: 800 34px/1 var(--font-display) !important; appearance: textfield; }
+.av-tr-num input::-webkit-inner-spin-button { appearance: none; }
+.av-tr-num em { position: absolute; right: 16px; bottom: 19px; font-style: normal; font-weight: 600; color: var(--text-2); }
+.av-tr-num:focus-within { box-shadow: inset 0 0 0 2px var(--av-sun-2); }
+.apex-native .av-tr-num input:focus-visible { outline: none; }
+
+.av-tr-sg { padding-top: 14px; }
+.av-tr-sg + .av-tr-sg { margin-top: 16px; border-top: 1px solid var(--line); }
+.av-tr-sg > b { font-size: 17px; line-height: 1.3; color: var(--text-1); }
+
+/* --- The week --- */
+.av-tr-nav { display: flex; gap: 6px; }
+.apex-native .av-tr-nav .btn { width: 48px; padding: 0; justify-content: center; border-radius: 50%; }
+.av-tr-weekc .tr-week { margin-top: 12px; }
+.av-tr-day { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 12px; align-items: center; padding: 7px 0; }
+.av-tr-day.rest { padding: 1px 0; }
+.av-tr-date { align-self: start; padding: 6px 0; border-radius: 15px; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.apex-native .av-tr-date b { display: block; font: 800 23px/1 var(--font-display); color: var(--text-1); }
+.av-tr-day.rest .av-tr-date b { color: var(--text-2); }
+.av-tr-day.today .av-tr-date { color: #1d1712; background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); }
+.apex-native .av-tr-day.today .av-tr-date b { color: #1d1712; }
+.av-tr-items { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.apex-native .av-tr .av-tr-items > .av-note { margin: 0; }
+.av-tr-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 7px 12px 7px 8px; border: 0; border-radius: 18px; color: var(--text-1); font: inherit; text-align: left; background: linear-gradient(90deg, color-mix(in srgb, var(--sport) 20%, transparent), color-mix(in srgb, var(--sport) 7%, transparent)); }
+.av-tr-item b { display: block; font-size: 16px; font-weight: 650; line-height: 1.2; }
+.av-tr-item small { display: block; margin-top: 2px; font-size: 13.5px; color: var(--text-2); }
+.av-tr-dot { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 13px; color: var(--sport); box-shadow: inset 0 0 0 2px var(--sport); }
+.av-tr-dot .ic { width: 22px; height: 22px; }
+.av-tr-item.done { background: rgba(255, 255, 255, .05); }
+.av-tr-item.done .av-tr-dot { color: #14100c; background: linear-gradient(160deg, color-mix(in srgb, var(--sport) 72%, white), var(--sport) 65%); box-shadow: none; }
+.av-tr-item:is(.missed, .skipped) { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.av-tr-item:is(.missed, .skipped) .av-tr-dot { color: var(--text-2); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.av-tr-item:is(.missed, .skipped) b { font-weight: 550; color: var(--text-2); }
+.av-tr-item[aria-expanded="true"] { box-shadow: inset 0 0 0 1.5px var(--sport); }
+.av-tr .tr-detail { margin: 2px 0 12px; padding: 16px 0 14px; border-top: 0; border-bottom: 1px solid var(--line); }
+.apex-native .av-tr .tr-detail h4 { margin: 0; font: 800 23px/1.1 var(--font-display); }
+.av-tr .tr-detail :is(.tr-lift, .tr-dose) { font-size: 15.5px; }
+.av-tr .tr-detail .tr-lifts small { font-size: 14px; }
+.av-tr .tr-detail .btn { flex: 1 1 auto; justify-content: center; }
+.av-tr .tr-move { flex: 1 1 100%; justify-content: space-between; font-size: 15px; }
+
+/* --- Tiredness on a body --- */
+.av-tr-tired-row { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 18px; align-items: center; margin-top: 10px; }
+.av-tr-tired .low { --lv: #4fd1a5; } .av-tr-tired .some { --lv: #ffb84d; } .av-tr-tired .high { --lv: #ff6b81; }
+.av-tr-body { width: 128px; height: auto; overflow: visible; filter: drop-shadow(0 14px 14px rgba(0, 0, 0, .4)); }
+.av-tr-body .skin { fill: color-mix(in srgb, var(--text-1) 82%, var(--bg-3)); }
+.av-tr-body path { fill: var(--lv); }
+.av-tr-body .limb { fill: none; stroke: var(--lv); stroke-linecap: round; }
+.av-tr-body .heart { stroke: var(--bg-1); stroke-width: 3; paint-order: stroke; animation: av-beat 1.6s ease-in-out infinite; transform-origin: 67px 66px; }
+@keyframes av-beat { 0%, 45%, 100% { transform: scale(1); } 15% { transform: scale(1.16); } 30% { transform: scale(.98); } }
+.av-tr-levels { display: flex; flex-direction: column; gap: 15px; }
+.av-tr-levels > div { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; font-size: 15px; color: var(--text-1); }
+.av-tr-levels b { font-weight: 700; color: var(--lv); }
+.av-tr-levels i { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 9px; background: rgba(255, 255, 255, .09); overflow: hidden; }
+.av-tr-levels i::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--w); border-radius: 9px; background: linear-gradient(90deg, color-mix(in srgb, var(--lv) 45%, transparent), var(--lv)); }
+
+/* --- Goals --- */
+.av-tr-strength { margin-top: 14px; padding: 16px; border-radius: 22px; background: radial-gradient(100% 150px at 100% 0, color-mix(in srgb, var(--sport) 30%, transparent), transparent), color-mix(in srgb, var(--sport) 9%, var(--av-field)); }
+.av-tr-strength > span, .av-tr-goal > span { display: flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 600; color: var(--text-1); }
+.av-tr-strength > span .ic, .av-tr-goal > span .ic { width: 19px; height: 19px; color: var(--sport); }
+.apex-native .av-tr-strength > b { display: block; margin: 6px 0 2px; font: 850 62px/.95 var(--font-display); color: var(--text-1); }
+.av-tr-strength > b small { font-size: .5em; margin-left: 2px; }
+.apex-native :is(.av-tr-strength, .av-tr-goal) > small { display: block; font-size: 13.5px; line-height: 1.4; color: var(--text-2); }
+.av-tr-strength ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.av-tr-strength li { display: grid; grid-template-columns: minmax(0, 1fr) auto 62px; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; color: var(--text-1); }
+.apex-native .av-tr-strength li b { font: 800 22px/1 var(--font-display); }
+.av-tr-strength li b small { margin-left: 2px; font: 600 13px var(--font-sans); color: var(--text-2); }
+.av-tr-strength li em { text-align: right; font-style: normal; font-weight: 700; color: var(--text-2); }
+.av-tr-strength li em.up { color: var(--lime); }
+.av-tr-strength li em.down { color: var(--amber); }
+.av-tr-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.av-tr-goal { padding: 14px; border-radius: 22px; background: color-mix(in srgb, var(--sport) 9%, var(--av-field)); }
+.apex-native .av-tr-goal b { display: block; margin: 8px 0 4px; font: 850 40px/1 var(--font-display); color: var(--text-1); white-space: nowrap; }
+.av-tr-goal b small { margin-left: 4px; font: 600 14px var(--font-sans); color: var(--text-2); }
+.av-tr-sets { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; height: 130px; margin: 6px 0 0; padding-top: 22px; box-sizing: border-box; }
+.av-tr-sets > div { position: relative; }
+.apex-native .av-tr-sets b { position: absolute; left: 0; right: 0; bottom: 6px; z-index: 2; text-align: center; font: 800 20px/1.25 var(--font-display); color: var(--text-1); }
+.av-tr-sets i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 9px 9px 3px 3px; background: linear-gradient(180deg, color-mix(in srgb, #f472b6 75%, white), color-mix(in srgb, #f472b6 30%, var(--bg-3))); }
+.av-tr-sets i.full { background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); }
+.av-tr-sets > u { position: absolute; left: 0; right: 0; bottom: 0; height: calc((100% - 22px) * var(--ten)); border-top: 1.5px dashed rgba(255, 255, 255, .42); text-decoration: none; z-index: 1; }
+.av-tr-sets em { position: absolute; right: 0; top: -20px; font-style: normal; font-size: 13px; color: var(--text-2); }
+.av-tr-sets-text { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 6px; text-align: center; font-size: 13px; color: var(--text-2); }
+.av-tr-notes { margin: 16px 0 0; padding: 14px 0 0 18px; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.5; color: var(--text-1); }
+
+.apex-native .av-tr .tr-why { font-size: 14.5px; }
+.apex-native .av-tr .tr-why summary { width: auto; line-height: 48px; font-size: 16px; font-weight: 650; color: var(--av-on-tonal); }
+.apex-native #view-training .tr-science { padding: 4px 18px; }
+.apex-native .av-tr .tr-science .hint { font-size: 14px; }
+.av-tr .tr-ref { color: var(--text-2); }
+
+/* --- Setting up --- */
+.av-tr-focus { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.av-tr-focus button { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; min-height: 112px; padding: 14px; border: 0; border-radius: 22px; text-align: left; color: var(--text-1); font: inherit; background: radial-gradient(130% 110px at 100% 0, color-mix(in srgb, var(--sport) 26%, transparent), transparent), color-mix(in srgb, var(--sport) 9%, var(--av-field)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+.av-tr-focus .ic { width: 28px; height: 28px; color: var(--sport); }
+.apex-native .av-tr-focus b { font: 800 22px/1.02 var(--font-display); }
+.av-tr-focus .active { color: #1d1712; background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); box-shadow: 0 16px 30px -18px var(--av-halo); }
+.av-tr-focus .active .ic { color: #1d1712; }
+.av-tr-count { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
+.av-tr-count > div { flex: 1; min-width: 0; }
+.av-tr-count > div > span { font-size: 16px; font-weight: 650; color: var(--text-1); }
+.av-tr-count small { margin-left: 6px; font-size: 13.5px; font-weight: 500; color: var(--text-2); }
+.av-tr-nums { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; margin-top: 7px; }
+.apex-native .av-tr-nums button { min-height: 48px; border: 0; border-radius: 15px; color: var(--text-1); background: rgba(255, 255, 255, .07); font: 800 22px/1 var(--font-display); }
+.apex-native .av-tr-nums .active { color: #14100c; background: linear-gradient(180deg, color-mix(in srgb, var(--sport) 70%, white), var(--sport)); }
+.av-tr-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 14px -8px 0; }
+/* The gap is part of the button, so seven of them stay 44 px wide on a small phone. */
+.av-tr-days button { min-height: 56px; padding: 0; border: solid transparent; border-width: 0 2.5px; background-clip: padding-box !important; border-radius: 19px; color: var(--text-2); background: rgba(255, 255, 255, .06); font: inherit; font-size: 14px; font-weight: 650; }
+.av-tr-days .active { color: #1d1712; background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); }
+.av-tr-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+.av-tr-field > span { display: block; margin-bottom: 7px; font-size: 14.5px; font-weight: 600; color: var(--text-1); }
+.apex-native .av-tr-field .input-field { width: 100%; }
+.av-tr-more { margin-top: 8px; }
+.av-tr :is(.tr-why, .av-tr-more) summary { display: flex; align-items: center; justify-content: space-between; list-style: none; }
+.av-tr :is(.tr-why, .av-tr-more) summary::-webkit-details-marker { display: none; }
+.av-tr :is(.tr-why, .av-tr-more) summary::after { content: ''; width: 9px; height: 9px; margin: -4px 5px 0 0; border: solid currentColor; border-width: 0 2.2px 2.2px 0; transform: rotate(45deg); transition: transform .2s ease; }
+.av-tr details[open] > summary::after { transform: translateY(5px) rotate(225deg); }
+.av-tr-more summary { line-height: 48px; font-weight: 650; color: var(--av-on-tonal); }
+.apex-native .av-tr-form .btn { width: 100%; justify-content: center; }
+.apex-native .av-tr-stop { color: var(--rose); }
+
+/* --- Its cards on Train and Today --- */
+.av-day-top { margin-bottom: 10px; }
+.av-day-marks i.plan { color: var(--text-1); opacity: .62; }
+.apex-native .av-day.on .av-day-marks .plan { opacity: 1; }
+.av-day-also { display: flex; align-items: center; gap: 9px; margin: 9px 0 0; font-size: 15px; color: var(--text-1); }
+.av-day-also .ic { flex: none; width: 19px; height: 19px; color: var(--av-accent); }
+.apex-native .av-plan-my:not(.av-list) { padding: 18px; }
+.av-plan-trio { display: flex; margin-bottom: 14px; }
+.av-plan-trio .av-sport + .av-sport { margin-left: -9px; box-shadow: 0 0 0 3px var(--av-card-top); }
+.av-plan-trio .av-sport:nth-child(1) { transform: rotate(-7deg); } .av-plan-trio .av-sport:nth-child(3) { transform: rotate(7deg); }
+.apex-native .av-plan-my .av-plan-title { font-size: 34px; }
+.av-plan-my .btn { width: 100%; justify-content: center; margin-top: 14px; min-height: 52px; }
+.av-has-plan #planWelcomeCard { display: none !important; }
+.av-today .av-tr-bar .av-barbell { margin: -8px -18px 0; }
+.av-today .av-plan-devices:has(.av-tr-flag) { margin-bottom: 8px; }
+.apex-native .av-plan-title { text-wrap: balance; }
+.apex-native .av-plan-title.long { font-size: clamp(31px, 9.6vw, 39px); }
+.apex-native .av-today .av-tr-also { margin: 0 0 12px; font-size: 14px; line-height: 1.4; }
+.av-today .av-tr-brief { margin: 0 0 14px; }
+.av-today .av-day-also { margin: 0 0 12px; }
+.av-today .av-tr-stairs { height: 62px; margin: 8px 0 0; }
+.av-today .av-tr-stairs-text { margin-bottom: 14px; }
+.av-week-day .av-week-bars > i.planned { color: var(--av-accent); }
+
+@media (max-width: 370px) { .av-tr-tired-row { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; } .av-tr-body { width: 104px; } .av-tr-count > .av-sport { display: none; } .av-tr-scale small { font-size: 11.5px; } }
+@media (prefers-reduced-motion: reduce) { .av-tr-body .heart { animation: none; } }

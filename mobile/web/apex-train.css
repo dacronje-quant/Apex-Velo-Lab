@@ -72,11 +72,7 @@ body:is([data-av-tab="train"], [data-av-tab="coach"]) :is(#view-ai-coach, #view-
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-calendar .calendar-week-nav { flex-wrap: wrap; gap: 6px; }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-calendar .calendar-week-nav .btn { min-width: 44px; }
 
-body[data-av-tab="train"] #view-training :is(.btn, .day-chip, .tr-chip, .tr-link, select, input) { min-height: 44px; }
-body[data-av-tab="train"] #view-training .tr-nav .btn { min-width: 44px; }
-body[data-av-tab="train"] #view-training .tr-why summary { min-height: 44px; line-height: 44px; }
-body[data-av-tab="train"] #view-ai-coach .coach-own > summary { min-height: 44px; line-height: 44px; }
-body[data-av-tab="train"] #view-training .ss-page-head :is(.eyebrow, .section-title) { display: none; }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-own > summary { min-height: 44px; line-height: 44px; }
 
 /* The top bar names the screen: the views' own headings go, their controls stay. */
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-calendar .ss-page-head { display: none; }
@@ -127,10 +123,15 @@ body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-star
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-start-chips .ask-chip { display: flex; align-items: center; width: 100%; white-space: normal; text-align: left; }
 /* Cards and turns in the thread */
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .ask-avatar { display: none; }
-body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-card { padding: 14px; }
-body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-title { font-size: 18px; }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-card { --sport: var(--av-accent); overflow: hidden; padding: 16px; border: 0; border-radius: var(--av-shape); background: radial-gradient(120% 200px at 100% 0, color-mix(in srgb, var(--sport) 24%, transparent), transparent 72%), linear-gradient(180deg, var(--av-card-top), var(--bg-3) 200px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-lift { --sport: #f472b6; }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-workout { --sport: #7cc8ff; }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-eyebrow { font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-2); }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-eyebrow .ic { width: 18px; height: 18px; color: var(--sport); }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-meta { font-size: 15px; }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-title { font: 800 34px/1.02 var(--font-display); }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-actions .btn { flex: 1 1 0; justify-content: center; min-height: 48px; }
-body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-actions .btn-start { flex-basis: 100%; }
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-actions :is(.btn-start, [data-coach-act="lift-send"]) { flex-basis: 100%; min-height: 54px; }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .cc-actions .cc-icon-btn { flex: 0 0 48px; width: 48px; }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .ask-meta { gap: 4px 12px; }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .ask-meta .link-btn { font-size: 13px; padding: 0 4px; }

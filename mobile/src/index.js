@@ -30,6 +30,7 @@ import { installHistory } from './native-history.js';
 import { installHome } from './native-home.js';
 import { installRideTab } from './native-today.js';
 import { installTrainTab } from './native-train.js';
+import { installTraining } from './native-training.js';
 import { installYou } from './native-you.js';
 import { installOnboarding } from './native-onboarding.js';
 import { installProgressTab } from './native-progress.js';
@@ -139,6 +140,7 @@ if (fake || Capacitor.isNativePlatform()) {
   window.ApexNative.scene = installScene({ shell }); // the landscape behind the top of each page, and the app's colours
   window.ApexNative.history = installHistory(shell); // History tab and ride detail (U3)
   window.ApexNative.rideTab = installRideTab({ shell, sync });
+  window.ApexNative.training = installTraining({ shell }); // My Training: the page, and its sessions for the other tabs
   window.ApexNative.trainTab = installTrainTab({ shell, rideTab: window.ApexNative.rideTab });
   window.ApexNative.progressTab = installProgressTab({ shell });
   // Home-screen widget, icon shortcuts and touch feedback (com.apexvelo.lab.home).

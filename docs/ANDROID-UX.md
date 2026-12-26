@@ -535,7 +535,8 @@ night by the clock, or one of them always (You > App settings). It is data, not 
 | Page | The landscape shows |
 |---|---|
 | Today | front ridge: six weeks of load and the planned week, the rider on today; the sun is readiness, higher when readier |
-| Train | one peak over each day of the week, as high as the day is long |
+| Train | one peak over each day of the week, as high as the day is long, with the athlete of today's sport on today |
+| My Training | one summit a week, lower in the lighter weeks, a flag on the last; the athlete stands on this week |
 | Activity | a tree for every activity of the last 30 days: colour = sport, height = time |
 | Progress | fitness over six months, a flag on its highest day |
 | An activity | the sky at the hour it started; a ride's ridge is its power. A lift shows its bar with the plates that were on it |
@@ -545,10 +546,12 @@ night by the clock, or one of them always (You > App settings). It is data, not 
   colours (`skyTokens`). A page marks its text block with `data-av-hero="<ridge height>"` and, for the sun's place,
   `data-av-sun`; it calls `ApexNative.scene.refresh()` after its text and `.update()` after its data changed. Without data
   the ridge is plain hills.
+- A headline that stands low or in the middle of the picture (`headline` in the page's spec) gets part of the shade that
+  small text has: the hills differ per day, so check a change over several days (`scene.seed`), not only today.
 - The picture is drawn once per page, because drawing costs a slow phone several frames. Only the sunrise when the app
   opens on Today is animated on the canvas. With reduced motion nothing moves.
 - Text on the landscape needs 4.5:1 (3:1 from 24 px) under all four skies; `tests/phone-ux.cjs` measures it on the canvas.
-- `web/apex-scene.css` is loaded last: Big Shoulders for verdicts, titles and figures, Figtree for reading. Big Shoulders
+- `web/apex-scene.css` is loaded after the shared styles, `web/apex-training.css` (My Training) last: Big Shoulders for verdicts, titles and figures, Figtree for reading. Big Shoulders
   has no figures of one width, so live numbers go through `digits()` in `native-ride-view.js`.
 - The ride screen measures itself and steps down (`data-fit` 0 to 5) until it fits the phone without scrolling.
 - The page reaches under the system bars (`viewport-fit=cover`, set by `scripts/build-web.cjs`): anything fixed to an
@@ -556,10 +559,25 @@ night by the clock, or one of them always (You > App settings). It is data, not 
 - Android's own colours (launch screen, icon, widget) are in `res/values/colors.xml`. Never name a token `--accent`:
   `css/style.css` has one.
 
-### 6.5 Outside the app
+### 6.5 My Training on the phone
+
+One plan for lifting, riding and running. Its rules, saved state and `data-tr` actions are the desktop's
+(`js/velo-training.js`, `js/app-training.js`); `src/native-training.js` replaces only the functions that draw, so a change
+to the plan needs no phone code and the desktop looks as before.
+
+- `train/my` is the plan, `train/my/settings` its form (also shown on `train/my` before there is a plan).
+- With a plan running, Today and Train show its sessions in place of a loaded workout: a ride starts from there, a lift or
+  a run opens. The coach's top line and the widget show them too. Without a plan, Train offers
+  My Training first and the coach's cycling plan ("Only cycling?") below it.
+- Every sport has its colour everywhere (`src/native-sport.js`): lifting pink, riding blue, running orange.
+- The coach's lifting card draws its exercises with the same functions.
+- A limit in hours is optional and stands behind "Limit the hours".
+
+### 6.6 Outside the app
 
 - **Widget** `home/TodayWidget.kt`: the page sends `glanceData()` after each change; `TodayGlance.kt` picks the day's
-  part, so a widget drawn tomorrow shows tomorrow's session and asks to open the app for readiness. Demo data is never sent.
+  part, so a widget drawn tomorrow shows tomorrow's session and asks to open the app for readiness. Of My Training only
+  rides get the Start button. Demo data is never sent.
 - **Links** `apexvelo://open/{today,start,train,coach,activity,progress}` are explicit intents from the widget and the
   shortcuts. The manifest does not offer them to web pages, and a launch from Recents does not repeat one.
 - **Haptics**: a light tick on tabs, days and switches, a firmer one on start and pause; Android's touch-feedback

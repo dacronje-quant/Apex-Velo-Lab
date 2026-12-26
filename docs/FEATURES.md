@@ -41,7 +41,7 @@ The **Training** page holds one week for all three sports. It is worked out from
 - **Goals** shows estimated strength, FTP, the run step, body weight trend and hard sets per muscle. Weight and protein are typed in on the check-in.
 - **The coach knows it.** The AI Coach gets the plan, what was done and the check-in with every question and workout request.
 
-In the Android app the page is under **Train > Plan > My Training**, and the Today line on Train opens it once a plan is running.
+In the Android app the page is under **Train > My Training**. Once a plan is running, Today, Train, the coach's top line and the home-screen widget show the day's session, and a planned ride starts from any of them. The gear on the page opens the plan's settings.
 
 The studies behind each rule, with how strong they are, are listed at the bottom of the page. It is training guidance, not medical advice. Not built yet: a bike-fit log.
 

@@ -84,7 +84,7 @@ function trees(c, w, y, color, seed, { n = 26, size = 9, avoid = null } = {}) {
   c.fillStyle = color;
   for (let k = 0; k < n; k++) {
     const cx = r() * w;
-    if (avoid && Math.abs(cx - avoid) < 34) { r(); r(); continue; }
+    if (avoid && [].concat(avoid).some((a) => Math.abs(cx - a) < 34)) { r(); r(); continue; }
     for (let j = 0, m = 1 + Math.floor(r() * 3); j < m; j++) {
       const x = cx + j * size * .55, s = size * (.6 + r() * .7), b = y(x) + 1.5;
       c.beginPath(); c.moveTo(x - s * .28, b); c.lineTo(x, b - s); c.lineTo(x + s * .28, b); c.closePath(); c.fill();
@@ -186,13 +186,14 @@ function flag(c, x, y, color, ink) {
  *  tall     height of the front ridge
  *  near     0..1 heights of the front ridge between span [x0, x1] (shares of the width); mid: the ridge behind it
  *  sun      { x, y, r } and rise 0..1; null for none
- *  figure   { kind: 'ride' | 'run' | 'strength', at (share of the width), phase, scale }
+ *  figure   { kind: 'ride' | 'run' | 'strength', at (share of the width), phase, scale }; figures: a list of them
  *  forest   [{ x (share of the width), h (px), color }]: one tree each
  *  flagAt   share of the width: a small flag on the front ridge
- *  shade    [{ x, y, w, h }]: small text stands here, so the landscape is softly darker behind it (4.5:1 for white)
+ *  shade    [{ x, y, w, h, large }]: small text stands here, so the landscape is softly darker behind it (4.5:1 for white)
+ *  headline 0..1: how much of that shade goes behind large text too (3:1), where a page's headline stands low or in the middle
  *  scrim    0..1: how much the sky is darkened behind text on the left
  */
-export function drawScene(c, w, h, { sky = 'night', seed = 1, horizon = h, tall = 60, near, mid, span = [0, 1], sun = null, figure = null, forest = null, flagAt = null, shade = [], scrim = 0 } = {}) {
+export function drawScene(c, w, h, { sky = 'night', seed = 1, horizon = h, tall = 60, near, mid, span = [0, 1], sun = null, figure = null, figures = null, forest = null, flagAt = null, shade = [], headline = 0, scrim = 0 } = {}) {
   const S = SKIES[sky] || SKIES.night;
   const B = horizon - Math.min(30, tall * .45) - tall * .16;
   const g = c.createLinearGradient(0, 0, 0, B - tall * .2);
@@ -237,8 +238,8 @@ export function drawScene(c, w, h, { sky = 'night', seed = 1, horizon = h, tall 
   fillRidge(c, w, h, midY, S.ridges[1], mix(S.ridges[1], S.ridges[0], .4), rgba(light, .16));
   trees(c, w, midY, mix(S.ridges[1], S.ink, .35), seed + 5, { n: Math.round(w / 13), size: Math.min(9, tall * .22) });
   const nearY = ridgeLine(near || hills(16, seed + 23), { w, base: horizon - Math.min(30, tall * .45), height: tall, x0: span[0] * w, x1: span[1] * w });
-  const fx = figure ? figure.at * w : null;
-  if (!forest) trees(c, w, nearY, mix(S.ridges[2], S.ink, .3), seed + 9, { n: Math.round(w / 32), size: Math.min(13, tall * .3), avoid: fx });
+  const cast = figures || (figure ? [figure] : []);
+  if (!forest) trees(c, w, nearY, mix(S.ridges[2], S.ink, .3), seed + 9, { n: Math.round(w / 32), size: Math.min(13, tall * .3), avoid: cast.map((f) => f.at * w) });
   if (forest) for (const t of forest) pine(c, t.x * w, nearY(t.x * w) + 2, t.h, t.color, S.ink, sx > t.x * w ? 1 : -1);
   if (flagAt != null) flag(c, flagAt * w, nearY(flagAt * w), S.sun[1], S.ink);
   fillRidge(c, w, h, nearY, S.ridges[2], S.ink, rgba(light, .55));
@@ -248,14 +249,15 @@ export function drawScene(c, w, h, { sky = 'night', seed = 1, horizon = h, tall 
   c.fillStyle = ground; c.fillRect(0, horizon - tall * .3, w, tall * .3 + 2);
   c.fillStyle = S.ink; c.fillRect(0, horizon, w, h - horizon + 2);
   for (const t of shade) {
-    const rx = t.w * .74 + 14, ry = t.h * 1.1 + 16;
+    const rx = t.w * .74 + 14, ry = t.h * (t.large ? .72 : 1.1) + 16, dim = S.shade * (t.large ? headline : 1);
+    if (!dim) continue;
     c.save(); c.translate(t.x + t.w / 2, t.y + t.h / 2); c.scale(1, ry / rx);
     const k = c.createRadialGradient(0, 0, 0, 0, 0, rx);
-    k.addColorStop(0, rgba(S.ink, S.shade)); k.addColorStop(.62, rgba(S.ink, S.shade * .94)); k.addColorStop(.82, rgba(S.ink, S.shade * .4)); k.addColorStop(1, rgba(S.ink, 0));
+    k.addColorStop(0, rgba(S.ink, dim)); k.addColorStop(.62, rgba(S.ink, dim * .94)); k.addColorStop(.82, rgba(S.ink, dim * .4)); k.addColorStop(1, rgba(S.ink, 0));
     c.fillStyle = k; c.beginPath(); c.arc(0, 0, rx, 0, 6.29); c.fill(); c.restore();
   }
-  if (figure) {
-    const slope = Math.atan2(nearY(fx + 9) - nearY(fx - 9), 18);
+  for (const figure of cast) {
+    const fx = figure.at * w, slope = Math.atan2(nearY(fx + 9) - nearY(fx - 9), 18);
     const o = { x: fx, y: nearY(fx) + .6, angle: clamp(slope, -.42, .42), scale: figure.scale || 1, phase: figure.phase || 0, dark: mix(S.ink, '#000000', .35), kit: S.sun[0] };
     (figure.kind === 'run' ? drawRunner : figure.kind === 'strength' ? drawLifter : drawRider)(c, o);
   }

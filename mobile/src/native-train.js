@@ -22,6 +22,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
 import { workoutName, durationText, bigTime, labelIntervalFields } from './native-ui.js';
 import { SPORTS, sportKey, activityFacts, countSports } from './native-sport.js';
+import { planSport } from './native-training.js';
 
 
 /** Library filters: the desktop's categories, in the phone's words. */
@@ -92,7 +93,7 @@ export class TrainTab {
     this.shell = shell; this.rideTab = rideTab; this.win = win; this.doc = win.document;
     this.cat = 'all'; this.query = ''; this.showAll = false; this.day = null; this.searching = true; this.maxMinutes = 0;
     this.planEl = this.page('av-train-plan');
-    this.planEl.innerHTML = '<div class="av-plan-week"></div><div class="card av-list av-plan-my"></div><div class="av-plan-picks"></div><div class="av-plan-rail"></div>';
+    this.planEl.innerHTML = '<div class="av-plan-week"></div><div class="av-plan-my"></div><div class="av-plan-picks"></div><div class="av-plan-rail"></div>';
     this.pitch = 'Tell the coach your goal, like "8 weeks to raise my FTP, no rides on Friday". It builds the weeks, keeps the hard days apart and suggests changes when you miss one.';
     this.workoutsEl = this.page('av-train-workouts');
     this.builderEl = this.page('av-train-builder');
@@ -110,7 +111,6 @@ export class TrainTab {
       actions: () => shell.button({ icon: 'i-calendar', label: 'Calendar', id: 'avOpenCalendar', onClick: () => shell.go('train/calendar') }),
       mount: () => this.renderPlan(), unmount: () => { if (this._restoreSide) this._restoreSide(); this._restoreSide = null; }
     });
-    shell.registerPage('train/my', { title: 'My Training', view: 'training', parent: 'train/plan' });
     shell.registerPage('train/workouts', { title: 'Workouts', el: this.workoutsEl, parent: 'train/plan', mount: () => this.renderWorkouts() });
     shell.registerPage('train/calendar', { title: 'Calendar', view: 'calendar', parent: 'train/plan' });
     shell.registerPage('train/builder', {
@@ -119,7 +119,6 @@ export class TrainTab {
     });
     // The app's own tab switches (Calendar button on a block, the AI Coach link, "Discuss with the coach") land here.
     shell.mapView('ai-coach', 'train/coach');
-    shell.mapView('training', 'train/my');
     shell.mapView('calendar', 'train/calendar');
     shell.mapView('workouts', 'train/workouts');
     shell.mapView('ask', 'train/coach');
@@ -131,6 +130,8 @@ export class TrainTab {
   }
 
   get app() { return this.shell.getApp(); }
+  /** My Training (native-training.js) while its plan runs, else null. */
+  get mine() { const t = this.win.ApexNative && this.win.ApexNative.training; return t && t.on ? t : null; }
   get App() { return this.win.VeloApp || (typeof VeloApp !== 'undefined' ? VeloApp : null); /* global VeloApp */ }
 
   page(cls) {
@@ -177,6 +178,8 @@ export class TrainTab {
     if (!app) { el.innerHTML = '<p class="av-note">Loading…</p>'; this.shell.whenApp(() => this.renderPlan()); return; }
     const pitch = this.doc.querySelector('#planWelcomeCard .empty-state p');
     if (pitch) pitch.textContent = this.pitch;
+    const only = this.doc.querySelector('#planWelcomeCard .ai-coach-card-title span');
+    if (only) only.textContent = 'Only cycling?'; // My Training above plans all three sports; this one is the coach's cycling plan
     if (!this._restoreSide) this._restoreSide = borrow(this.doc.getElementById('coachSide'), this.planEl.querySelector('.av-plan-rail'));
     if (app.renderTrainingBlock) app.renderTrainingBlock();
     if (app.updateAiCoachTelemetry) app.updateAiCoachTelemetry();
@@ -185,12 +188,17 @@ export class TrainTab {
     this.renderPicks();
   }
 
-  /** The way into My Training: where its plan stands, or what it is. */
+  /** The way into My Training: where its plan stands, or an invitation to make one. */
   renderMine() {
-    const app = this.app, box = this.planEl.querySelector('.av-plan-my'), on = !!app.trainingState().startedAt;
+    const box = this.planEl.querySelector('.av-plan-my'), mine = this.mine, open = () => this.shell.go('train/my');
+    box.className = `card av-plan-my${mine ? ' av-list' : ''}`;
+    this.planEl.classList.toggle('av-has-plan', !!mine);
     box.innerHTML = '';
-    const sub = on ? (() => { const { state, env } = app.trainingNow(); return app.trainingSubtitle(state, env); })() : 'One plan for lifting, riding and running';
-    box.appendChild(this.shell.row({ icon: 'i-target', title: 'My Training', sub, id: 'avMyTraining', onClick: () => this.shell.go('train/my') }));
+    if (mine) { box.appendChild(this.shell.row({ icon: 'i-target', title: 'My Training', sub: mine.status(), id: 'avMyTraining', onClick: open })); return; }
+    box.innerHTML = `<span class="av-plan-trio" aria-hidden="true">${['strength', 'ride', 'run'].map((k) => `<span class="av-sport" style="--sport:${SPORTS[k].color}">${icon(SPORTS[k].icon)}</span>`).join('')}</span>
+      <h3 class="av-plan-title">One plan for all three</h3><p class="av-note">Lifting, riding and running in one week that adjusts to your recovery and to what you really do.</p>
+      <button type="button" class="btn btn-grow" id="avMyTraining">Make my plan</button>`;
+    box.querySelector('#avMyTraining').addEventListener('click', open);
   }
 
   /** A few workouts of different kinds, to start from without opening the library; easy ones first on a day that asks for it. */
@@ -222,22 +230,25 @@ export class TrainTab {
     const today = keys[(new Date().getDay() + 6) % 7];
     if (!this.day || !keys.includes(this.day)) this.day = today;
     const bp = this.plan();
-    const planned = bp ? bp.sessionsByDate() : new Map();
+    const planned = bp ? bp.sessionsByDate() : new Map(), mine = this.mine ? this.mine.byDay() : null;
     const rides = new Map();
     for (const r of app.completedWorkouts || []) { const k = dayKeyOf(r.date); if (keys.includes(k)) { if (!rides.has(k)) rides.set(k, []); rides.get(k).push(r); } }
     const days = keys.map((k) => {
       const s = (planned.get(k) || [])[0];
       const done = rides.get(k);
       const sports = [...new Set((done || []).map(sportKey))].slice(0, 2);
-      const state = sports.length ? `done: ${countSports(done)}` : s ? (s.status === 'planned' ? `planned: ${s.title}` : s.status) : 'nothing planned';
+      // My Training (which holds a cycling plan's rides too): the sport's icon in its colour once done, plain while planned.
+      const todo = mine ? (mine.get(k) || []).filter((x) => x.status === 'planned') : [];
+      const state = [sports.length ? `done: ${countSports(done)}` : '', todo.length ? `planned: ${todo.map((x) => x.title).join(' and ')}` : ''].filter(Boolean).join(', ') || (s && !mine ? (s.status === 'planned' ? `planned: ${s.title}` : s.status) : 'nothing planned');
       const name = dateOf(k).toLocaleDateString(undefined, { weekday: 'short' });
       return `<button type="button" class="av-day${k === this.day ? ' on' : ''}${k === today ? ' today' : ''}" data-av-day="${k}" aria-pressed="${k === this.day}" aria-label="${esc(`${dateOf(k).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}, ${state}`)}">
-        <span>${esc(name)}</span><b>${dateOf(k).getDate()}</b><span class="av-day-marks">${sports.length ? sports.map((x) => `<i style="color:${SPORTS[x].color}">${icon(SPORTS[x].icon)}</i>`).join('') : s && s.status === 'planned' ? '<i class="todo"></i>' : ''}</span></button>`;
+        <span>${esc(name)}</span><b>${dateOf(k).getDate()}</b><span class="av-day-marks">${[...sports.map((x) => `<i style="color:${SPORTS[x].color}">${icon(SPORTS[x].icon)}</i>`), ...todo.map((x) => `<i class="plan">${icon(planSport(x).icon)}</i>`)].slice(0, 2).join('') || (s && !mine && s.status === 'planned' ? '<i class="todo"></i>' : '')}</span></button>`;
     }).join('');
     const week = [...rides.values()].flat(), secs = week.reduce((a, r) => a + (Number(r.duration) || 0), 0);
-    const open = keys.filter((k) => k >= today && (planned.get(k) || []).some((s) => s.status === 'planned') && !(rides.get(k) || []).length).length;
-    el.innerHTML = `<div class="av-hero-text" data-av-hero="78"><b class="num">${week.length ? bigTime(secs) : 'This week'}</b>
-        <small>${esc([week.length ? `this week · ${countSports(week)}` : bp ? 'Your plan is ready.' : 'Nothing trained yet.', open ? `${open} ${open === 1 ? 'session' : 'sessions'} to go` : ''].filter(Boolean).join(' · '))}</small></div>
+    const open = mine ? keys.reduce((a, k) => a + (mine.get(k) || []).filter((x) => x.status === 'planned').length, 0)
+      : keys.filter((k) => k >= today && (planned.get(k) || []).some((s) => s.status === 'planned') && !(rides.get(k) || []).length).length;
+    el.innerHTML = `<div class="av-hero-text" data-av-hero="70"><b class="num">${week.length ? bigTime(secs) : 'This week'}</b>
+        <small>${esc([week.length ? `this week · ${countSports(week)}` : bp || mine ? 'Your plan is ready.' : 'Nothing trained yet.', open ? `${open} ${open === 1 ? 'session' : 'sessions'} to go` : ''].filter(Boolean).join(' · '))}</small><span class="av-tr-sun" data-av-sun aria-hidden="true"></span></div>
       <div class="av-week-strip" role="group" aria-label="This week">${days}</div>
       <div class="card av-day-card" id="avPlanDay"></div>`;
     el.querySelectorAll('[data-av-day]').forEach((b) => b.addEventListener('click', () => { this.day = b.dataset.avDay; this.renderWeek(); }));
@@ -248,29 +259,31 @@ export class TrainTab {
   weekMinutes() {
     const app = this.app;
     if (!app) return [];
-    const bp = this.plan(), planned = bp ? bp.sessionsByDate() : new Map();
+    const bp = this.plan(), mine = this.mine ? this.mine.byDay() : null, planned = mine || (bp ? bp.sessionsByDate() : new Map());
     return weekKeys().map((k) => (app.completedWorkouts || []).reduce((a, r) => a + (dayKeyOf(r.date) === k ? (Number(r.duration) || 0) / 60 : 0), 0)
-      || (planned.get(k) || []).reduce((a, s) => a + (s.status === 'planned' ? Number(s.durationMin) || 45 : 0), 0));
+      || (planned.get(k) || []).reduce((a, s) => a + (s.status === 'planned' ? Number(mine ? s.min : s.durationMin) || 45 : 0), 0));
   }
 
   renderDay(app, sessions, rides, isToday) {
     const el = this.planEl.querySelector('#avPlanDay');
     const when = isToday ? 'Today' : dateOf(this.day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
-    const s = sessions.find((x) => x.status === 'planned') || sessions[0];
+    const mine = this.mine ? (this.mine.byDay().get(this.day) || []) : null;
+    if (mine && mine.length) { this.renderMyDay(el, mine, rides, when, isToday); return; }
+    const s = mine ? null : sessions.find((x) => x.status === 'planned') || sessions[0], plan = this.plan() || mine;
     let body = '';
     if (s) {
       const status = s.status === 'done' ? ' · done' : s.status === 'missed' ? ' · missed' : '';
       body = `<h3 class="av-plan-title">${esc(s.title)}</h3><p class="av-note">${esc(fmtMin(s.durationMin))} · TSS ${esc(s.tss)} · from your plan${status}</p>`;
     } else if (rides.length) {
       body = `<h3 class="av-plan-title">${esc(workoutName(rides[0].title || 'Ride'))}</h3><p class="av-note">Done${rides.length > 1 ? ` (+${rides.length - 1} more)` : ''} · ${esc(activityFacts(rides[0]).join(' · '))}</p>`;
-    } else body = `<h3 class="av-plan-title">${this.plan() ? 'Rest day' : 'Nothing planned'}</h3><p class="av-note">${this.plan() ? 'No session planned for this day.' : isToday ? 'The coach can pick a workout from your recent training and recovery.' : 'Build a plan below, or choose a workout.'}</p>`;
+    } else body = `<h3 class="av-plan-title">${plan ? 'Rest day' : 'Nothing planned'}</h3><p class="av-note">${plan ? 'No session planned for this day.' : isToday ? 'The coach can pick a workout from your recent training and recovery.' : 'Build a plan below, or choose a workout.'}</p>`;
     const canRide = s && s.status === 'planned';
     const riding = this.riding();
     el.innerHTML = `<span class="eyebrow">${esc(when)}</span>${body}
       <div class="btn-row av-plan-more">
         ${canRide ? `<button type="button" class="btn btn-start btn-grow" id="avPlanRide">${icon('i-play')}${riding ? 'Return to ride' : 'Start ride'}</button>`
           : rides.length && !s ? '<button type="button" class="btn btn-grow" id="avPlanSeeRide">See details</button>'
-            : isToday && !this.plan() ? `<button type="button" class="btn btn-primary btn-grow" id="avPlanCoach">${icon('i-sparkles')}Pick one for me</button>` : ''}
+            : isToday && !plan ? `<button type="button" class="btn btn-primary btn-grow" id="avPlanCoach">${icon('i-sparkles')}Pick one for me</button>` : ''}
         <button type="button" class="btn btn-grow" id="${canRide || rides.length ? 'avPlanSwap' : 'avPlanAskCoach'}">${canRide ? 'Change workout' : 'Browse workouts'}</button>
       </div>`;
     const on = (id, fn) => { const b = el.querySelector(id); if (b) b.addEventListener('click', fn); };
@@ -280,6 +293,24 @@ export class TrainTab {
     on('#avPlanCoach', () => this.openCoach('workout', { send: true }));
     on('#avPlanAskCoach', () => this.shell.go('train/workouts'));
     on('#avPlanSwap', () => this.shell.go('train/workouts'));
+  }
+
+  /** A day with sessions of My Training: the first one large, a ride with Start, the others open on its page. */
+  renderMyDay(el, sessions, done, when, isToday) {
+    const T = this.mine, now = T.now(), today = isToday ? T.today(now).open : [];
+    const list = sessions.map((s) => { const t = today.find((o) => o.s.id === s.id); return { s, x: t ? t.x : s, rest: !!(t && t.rest), title: t && t.rest ? t.d.title : t ? t.x.title : s.title }; })
+      .sort((a, b) => ['lift', 'ride', 'run'].indexOf(a.s.sport) - ['lift', 'ride', 'run'].indexOf(b.s.sport));
+    const [first, ...more] = list, missed = first.s.status === 'missed', ride = list.find((o) => o.s.sport === 'ride' && o.s.status !== 'missed' && !o.rest), lead = ride === first;
+    const facts = [missed ? 'Missed' : '', first.rest ? '' : fmtMin(first.x.min), T.short(first.x, now)].filter(Boolean).join(' · ');
+    el.innerHTML = `<div class="av-day-top"><span class="av-sport" style="--sport:${planSport(first.s).color}">${icon(planSport(first.s).icon)}</span><span class="eyebrow">${esc(when)}</span></div>
+      <h3 class="av-plan-title${first.title.length > 17 ? ' long' : ''}">${esc(workoutName(first.title))}</h3><p class="av-note">${esc(facts)}</p>
+      ${more.map((o) => `<p class="av-day-also">${icon(planSport(o.s).icon)}<span>${esc(workoutName(o.title))}, ${esc(fmtMin(o.x.min))}</span></p>`).join('')}${done.map((r) => `<p class="av-day-also">${icon('i-check')}<span>${esc(workoutName(r.title || 'Ride'))}, done</span></p>`).join('')}
+      <div class="btn-row av-plan-more">${ride ? `<button type="button" class="btn ${lead ? 'btn-start ' : ''}btn-grow" id="avPlanRide">${icon('i-play')}${this.riding() ? 'Return to ride' : 'Start ride'}</button>` : ''}
+        <button type="button" class="btn ${lead ? '' : 'btn-primary '}btn-grow" id="avPlanOpen"${ride && !lead ? ' style="order:-1"' : ''}>Open session</button></div>`;
+    const start = el.querySelector('#avPlanRide');
+    if (start) start.addEventListener('click', () => (this.riding() ? this.shell.go('ride/live') : this.ride((a) => { a.loadTrainingRide(ride.s.id); })));
+    // Today's sessions stand at the top of My Training; another day's opens in its week.
+    el.querySelector('#avPlanOpen').addEventListener('click', () => T.open(isToday && !missed ? null : first.s.id));
   }
 
   // ----------------------------------------------------------------------------------------------- Coach --
@@ -352,7 +383,7 @@ export class TrainTab {
     const mine = app.trainingToday ? app.trainingToday() : null;
     let t;
     if (this.riding()) t = { label: 'Riding now', title: workoutName((app.currentWorkout && app.currentWorkout.title) || 'Your ride'), cls: 'btn-start', ic: 'i-play', go: 'Back to ride', act: () => this.shell.go('ride/live') };
-    else if (mine && mine.length) t = { label: 'My Training today', title: mine.map((x) => x.title).join(' + '), meta: fmtMin(mine.reduce((a, x) => a + x.min, 0)), cls: 'btn-start', ic: 'i-target', go: 'Open', act: () => this.shell.go('train/my') };
+    else if (mine && mine.length) t = { label: 'My Training today', title: mine.map((x) => x.title).join(' + '), meta: fmtMin(mine.reduce((a, x) => a + x.min, 0)), cls: 'btn-primary', ic: planSport(mine[0]).icon, go: 'Open', act: () => this.shell.go('train/my') };
     else if (s) t = { label: 'Today in your plan', title: s.title, meta: `${fmtMin(s.durationMin)} · TSS ${s.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Ride', act: () => this.ride((a) => { a.loadBlockSession(s.id); }) };
     else if (w) t = { label: "Today's coach workout", title: workoutName(w.title), meta: `${fmtMin(w.durationMin)} · TSS ${w.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Ride', act: () => this.ride((a) => { a.loadWorkoutObjectIntoCockpit(w); }) };
     else if (ridden.length) t = { label: 'Done today', title: ridden[0].title || 'Ride', meta: fmtMin((ridden[0].duration || 0) / 60), cls: 'btn-ghost', ic: 'i-history', go: 'Details', act: () => this.shell.go('history/' + encodeURIComponent(ridden[0].id)) };

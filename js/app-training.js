@@ -105,7 +105,7 @@
       if (!state.startedAt) return null;
       return T().viewWeek(state, T().mondayOf(env.today), env).sessions.filter((s) => s.date === env.today && s.status === 'planned').map((s) => {
         const d = T().today(s, state, env);
-        return { id: s.id, title: d.action === 'rest' ? d.title : d.session.title, min: d.session.min };
+        return { id: s.id, sport: s.sport, title: d.action === 'rest' ? d.title : d.session.title, min: d.session.min };
       });
     },
 

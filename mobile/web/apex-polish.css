@@ -347,7 +347,8 @@ body[data-av-prog] .ftp-metrics-controls label { padding: 0 14px; border-radius:
 
 /* Train: the plan and what the coach sees, without boxes inside boxes. */
 .apex-native .av-plan-rail .ai-coach-card { padding: 16px; }
-.apex-native .av-plan-rail .ai-coach-card-title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.apex-native .av-plan-rail .ai-coach-card-title { font: 800 25px/1.1 var(--font-display); letter-spacing: 0; }
+#planWelcomeCard .ai-coach-card-title .chip { display: none; }
 .apex-native .av-plan-rail .ai-coach-card-title .chip { border: 0; background: var(--surface-2); }
 .apex-native .av-plan-rail #planWelcomeCard .empty-state { padding: 0; border: 0; background: none; text-align: left; align-items: stretch; }
 .apex-native .av-plan-rail #planWelcomeCard .empty-state .ic-lg { display: none; }

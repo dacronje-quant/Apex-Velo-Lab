@@ -46,7 +46,7 @@ html.apex-native body.av-fullscreen { padding-bottom: 0; }
 html.apex-native body:not(.av-fullscreen)::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; height: calc(96px + env(safe-area-inset-bottom, 0px)); pointer-events: none; background: linear-gradient(180deg, transparent, var(--bg-1) 58%); }
 
 /* --- Cards and rows --- */
-.apex-native :is(.av-page, #view-analytics, #view-calendar, #view-ai-coach) .card:not(.av-flat) {
+.apex-native :is(.av-page, #view-analytics, #view-calendar, #view-ai-coach, #view-training) .card:not(.av-flat) {
   border: 0; background: linear-gradient(180deg, var(--av-card-top), var(--bg-3) min(130px, 60%)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 18px 34px -26px rgba(0, 0, 0, .9); }
 .apex-native .av-list { padding: 6px 16px !important; }
 .apex-native .av-recent { padding: 2px 16px !important; }
@@ -135,7 +135,7 @@ html.apex-native body:not(.av-fullscreen)::after { content: ''; position: fixed;
 
 /* --- Train: a peak over every day of the week --- */
 .av-train-plan .av-hero-text, .av-hist-hero, .av-progress .av-hero-text { padding-top: 10px; }
-.av-train-plan .av-hero-text { padding-bottom: 112px; }
+.av-train-plan .av-hero-text { padding-bottom: 132px; }
 .apex-native .av-week-strip { gap: 4px; margin-top: -30px; }
 .apex-native .av-day { min-height: 78px; border-radius: 18px; border: 0; background: color-mix(in srgb, var(--bg-1) 40%, transparent); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
 .apex-native .av-day b { font: 800 25px/1 var(--font-display); }

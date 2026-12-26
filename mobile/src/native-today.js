@@ -8,6 +8,7 @@
 import { RideView } from './native-ride-view.js';
 import { workoutName, durationText, stageProfile } from './native-ui.js';
 import { SPORTS, sportKey, sportTile, activityFacts, mainFigure, figureHtml, countSports, weekDays, agoText, dayText } from './native-sport.js';
+import { planSport } from './native-training.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -151,6 +152,12 @@ export class TodayScreen {
     return out;
   }
 
+  /** My Training (native-training.js) while its plan runs, else null. */
+  get mine() { const t = this.win.ApexNative && this.win.ApexNative.training; return t && t.on ? t : null; }
+
+  /** Today's ride of My Training as it stands after the check-in, or null. */
+  myRide() { const day = this.mine ? this.mine.today() : null; return (day && day.open.find((o) => o.s.sport === 'ride' && !o.rest)) || null; }
+
   /** Today's session from the plan when there is one, else the loaded workout. */
   plannedToday(app) {
     const bp = app.blockPlanner;
@@ -161,6 +168,8 @@ export class TodayScreen {
 
   renderPlan(app) {
     const el = this.el.querySelector('.av-plan');
+    const busy = app.isPlaying || app.totalElapsedSeconds > 0;
+    if (this.mine && !busy) { this.renderMyDay(el); return; }
     const planned = this.plannedToday(app);
     const w = app.currentWorkout || { title: '', intervals: [] };
     const loadedIsPlanned = planned && (w.blockSessionId === planned.id || w.title === planned.title);
@@ -186,6 +195,37 @@ export class TodayScreen {
     el.querySelector('#avFreeRide').disabled = el.querySelector('#avChangeWorkout').disabled = riding;
   }
 
+  /** The card while My Training runs: today's first session (a ride starts here, the others open), or the rest day. */
+  renderMyDay(el) {
+    const T = this.mine, now = T.now(), day = T.today(now), first = day.open.find((o) => !o.rest) || day.open[0], ride = first && first.s.sport === 'ride' && !first.rest;
+    const others = day.open.filter((o) => o !== first), later = !ride && others.some((o) => o.s.sport === 'ride' && !o.rest); // a planned ride after the lift
+    let title, note, body = '', flag = '';
+    if (first) {
+      const eased = first.d.action !== 'keep' && !first.rest;
+      title = first.rest ? first.d.title : first.x.title;
+      note = first.rest ? first.d.reasons.join(' ') : `about ${first.x.min} min · ${T.short(first.x, now)}`;
+      flag = eased ? '<span class="av-tr-flag">Eased</span>' : '';
+      if (ride) body = stageProfile(T.rideSteps(first.s, first.x), this.win.VeloMetrics);
+      else if (!first.rest && first.s.sport === 'lift') body = T.liftBrief(first, now, eased);
+      else if (!first.rest && !first.x.walk) body = T.stairs(T.T.runProgress(now.state, now.env.activities, now.env.today));
+    } else {
+      title = day.done.length ? 'Done for today' : 'Rest day';
+      note = day.next ? `Next: ${workoutName(day.next.title)} on ${new Date(day.next.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long' })}.` : 'Recovery is part of the plan.';
+    }
+    el.innerHTML = `<div class="av-plan-devices"><span class="eyebrow">Today in My Training</span>${flag}</div>
+      <h3 class="av-plan-title${title.length > 17 ? ' long' : ''}">${esc(workoutName(title))}</h3><p class="av-note">${esc(note)}</p>${body}
+      ${others.map((o) => `<p class="av-day-also">${icon(planSport(o.s).icon)}<span>Also today: ${esc(workoutName(o.rest ? o.d.title : o.x.title))}</span></p>`).join('')}
+      ${ride ? `<button type="button" class="btn btn-start av-big" id="avStartRide">${icon('i-play')}Start ride</button>` : `<button type="button" class="btn ${first && !first.rest ? 'btn-primary ' : ''}av-big" id="avOpenSession">${first && !first.rest ? 'Open session' : 'Open My Training'}</button>`}
+      <div class="btn-row av-plan-more"><button type="button" class="btn btn-ghost btn-grow" id="${ride ? 'avOpenSession' : later ? 'avStartRide' : 'avChangeWorkout'}">${ride ? 'Open session' : later ? `${icon('i-play')}Start ride` : 'Ride instead'}</button>
+        <button type="button" class="btn btn-ghost btn-grow" id="avFreeRide">Free ride</button></div>`;
+    if (ride) el.querySelector('.av-plan-devices').appendChild(this.chip);
+    const on = (id, fn) => { const b = el.querySelector(id); if (b) b.addEventListener('click', fn); };
+    on('#avStartRide', () => this.start());
+    on('#avOpenSession', () => T.open());
+    on('#avChangeWorkout', () => this.shell.go('train/workouts'));
+    on('#avFreeRide', () => this.freeRide());
+  }
+
   text(id) { const n = this.doc.getElementById(id); return n ? n.textContent.trim() : ''; }
 
   /** Start ride, from here, the widget or the icon's shortcut: today's planned session, or the loaded workout. */
@@ -193,8 +233,9 @@ export class TodayScreen {
     const app = this.app;
     if (!app) return;
     const riding = app.isPlaying || app.totalElapsedSeconds > 0;
-    const planned = this.plannedToday(app), w = app.currentWorkout || {};
-    if (!riding && planned && w.blockSessionId !== planned.id && w.title !== planned.title && app.loadBlockSession) app.loadBlockSession(planned.id);
+    const mine = this.myRide(), planned = this.mine ? null : this.plannedToday(app), w = app.currentWorkout || {};
+    if (!riding && mine) app.loadTrainingRide(mine.s.id);
+    else if (!riding && planned && w.blockSessionId !== planned.id && w.title !== planned.title && app.loadBlockSession) app.loadBlockSession(planned.id);
     this.startRide();
   }
 
@@ -225,13 +266,14 @@ export class TodayScreen {
     const el = this.el.querySelector('.av-week');
     el.setAttribute('aria-label', `This week: ${summary}. Open the plan`);
     const minutes = (r) => (Number(r.duration) || 0) / 60;
-    const most = Math.max(60, ...days.map((d) => d.activities.reduce((a, r) => a + minutes(r), 0)), ...planned.values());
+    const most = Math.max(60, ...days.map((d) => d.activities.reduce((a, r) => a + minutes(r), 0)), ...[...planned.values()].map((list) => list.reduce((a, s) => a + s.min, 0)));
     const tall = (min) => `${Math.max(30, Math.round(min / most * 84))}px`;
     el.innerHTML = `<span class="av-week-head"><b>This week</b><small class="num">${esc(week.length ? durationText(secs) : 'Nothing yet')}</small>${icon('i-right')}</span>
       <span class="av-week-days" aria-hidden="true">${days.map((d) => {
         const todo = planned.get(d.date.toDateString());
         const blocks = d.activities.slice().reverse().map((r) => { const s = SPORTS[sportKey(r)]; return `<i style="--sport:${s.color};height:${tall(minutes(r))}">${icon(s.icon)}</i>`; }).join('');
-        return `<span class="av-week-day${d.today ? ' today' : ''}"><span class="av-week-bars">${blocks || (todo ? `<i class="planned" style="height:${tall(todo)}"></i>` : '<i class="none"></i>')}</span>
+        const ahead = (todo || []).map((s) => `<i class="planned" style="${s.sport ? `--av-accent:${s.sport.color};` : ''}height:${tall(s.min)}">${s.sport ? icon(s.sport.icon) : ''}</i>`).join('');
+        return `<span class="av-week-day${d.today ? ' today' : ''}"><span class="av-week-bars">${this.mine ? ahead + blocks || '<i class="none"></i>' : blocks || ahead || '<i class="none"></i>'}</span>
           <small>${d.date.toLocaleDateString('en-GB', { weekday: 'narrow' })}</small></span>`;
       }).join('')}</span>`;
     el.onclick = () => this.shell.go('train/plan');
@@ -249,12 +291,13 @@ export class TodayScreen {
     });
   }
 
-  /** Minutes planned on each day with an open session of the training plan: Map(Date.toDateString() -> minutes). */
+  /** The open sessions of the plan by day, Map(Date.toDateString() -> [{ min, sport }]); a cycling plan has no sport to name. */
   plannedDays(app) {
+    if (this.mine) return new Map([...this.mine.byDay()].map(([day, list]) => [new Date(day + 'T12:00:00').toDateString(), list.filter((s) => s.status === 'planned').map((s) => ({ min: s.min, sport: planSport(s) }))]));
     const bp = app.blockPlanner;
     if (!bp || !bp.block || !bp.sessionsByDate) return new Map();
     return new Map([...bp.sessionsByDate()].filter(([, list]) => list.some((s) => s.status === 'planned'))
-      .map(([day, list]) => [new Date(day + 'T12:00:00').toDateString(), list.reduce((a, s) => a + (s.status === 'planned' ? Number(s.durationMin) || 45 : 0), 0)]));
+      .map(([day, list]) => [new Date(day + 'T12:00:00').toDateString(), [{ min: list.reduce((a, s) => a + (s.status === 'planned' ? Number(s.durationMin) || 45 : 0), 0), sport: null }]]));
   }
 
   /** The home server in one line: when it last synced, or that it could not be reached. A tap syncs now. */

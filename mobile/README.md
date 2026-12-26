@@ -304,6 +304,7 @@ The browser test pairs the trainer through the in-app chooser and rides an ERG w
 | `src/native-home.js` | The home-screen widget's content, the app's own links (`apexvelo://open/...`) behind the widget and the icon shortcuts, and touch feedback (plugin `ApexHome`) |
 | `src/native-scene.js`, `src/native-scene-draw.js` | The landscape behind each page, what it shows of the rider's data, and the app's colours for the time of day (`docs/ANDROID-UX.md` 6.4) |
 | `src/native-barbell.js` | A lift's heaviest barbell set, drawn with its plates |
+| `src/native-training.js` | My Training drawn for the phone, and its sessions for Today, Train, the coach and the widget (`docs/ANDROID-UX.md` 6.5) |
 | `src/native-sport.js` | One reading of every activity for all screens: its sport, the figures that matter for it, week days, and the newest data of each source |
 | `src/native-icons.js` | Icons added to the desktop app's set |
 | `src/native-you.js` | The You pages: Profile, Devices, Connections (Strava, Health Connect, intervals.icu, AI coach), Your data, App settings, Help & about. Moves the Settings sections, the profile form and History's training-load card into these pages; `app.openSettings(section)` opens the page that holds the section |

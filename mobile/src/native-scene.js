@@ -6,6 +6,7 @@
  *              with the rider on today; the sun is readiness: its number, and higher when readier
  *  Train       one peak for each day of this week, as high as the day is long
  *  Activity    one tree for every activity of the last 30 days, in its sport's colour
+ *  My Training the plan as a climb: a summit for every week, a flag on the last, today's athlete on this week's
  *  Progress    front ridge = fitness (CTL) over six months, with a flag on the highest day
  *  an activity the sky at the hour it started; for a ride the ridge is its own power
  *  other pages a low strip of the same landscape under the title
@@ -199,6 +200,8 @@ export class Scene {
       horizon = Math.round(box.bottom + y);
       tall = Number(hero.dataset.avHero) || 62;
       shade = [...hero.querySelectorAll('small, p, .modal-sub')].filter((n) => !n.closest('b')).map(spot).filter((t) => t.w > 0);
+      const title = hero.querySelector('b, h2, h3');
+      if (title) shade.push({ ...spot(title), large: true });
       const mark = hero.querySelector('[data-av-sun]');
       if (mark) { const m = mark.getBoundingClientRect(); sun = { x: m.left + m.width / 2, y: m.top + y + m.height / 2, r: Math.min(m.width, m.height) / 2 }; }
     } else {
@@ -235,7 +238,7 @@ export class Scene {
     const app = this.shell.getApp(), base = { seed: this.seed() % 9973, scrim: .3 };
     if (!app) return base;
     try {
-      const make = { ride: 'today', 'train/plan': 'week', 'train/coach': 'coach', history: 'activity', 'history/:rideId': 'one', 'ride/summary/:rideId': 'one', progress: 'progress', 'onboarding/:step': 'start' }[cur.page.pattern];
+      const make = { ride: 'today', 'train/plan': 'week', 'train/my': 'plan', 'train/my/settings': 'plan', 'train/coach': 'coach', history: 'activity', 'history/:rideId': 'one', 'ride/summary/:rideId': 'one', progress: 'progress', 'onboarding/:step': 'start' }[cur.page.pattern];
       return make ? { ...base, ...this[make](app, cur.params) } : { ...base, seed: base.seed + cur.route.length * 7, scrim: .5 };
     } catch (e) { console.error(e); return base; } // the landscape is never a reason for a page to fail
   }
@@ -253,19 +256,33 @@ export class Scene {
       for (const [day, list] of bp.sessionsByDate()) { const k = Math.round((new Date(`${day}T00:00:00`) - now) / DAY) - 1; if (k >= 0 && k < 7) ahead[k] = list.reduce((a, s) => a + (s.status === 'planned' ? Number(s.tss) || 0 : 0), 0); }
     }
     const ridge = pmc ? loadRidge(pmc.tssData, ahead) : null;
-    const last = (app.completedWorkouts || []).filter((r) => new Date(r.date).toDateString() === new Date().toDateString()).sort((a, b) => new Date(b.date) - new Date(a.date))[0];
-    const kind = last && ['run', 'strength'].includes(sportKey(last)) ? sportKey(last) : 'ride';
+    for (const [day, list] of this.plans()) { const k = Math.round((new Date(`${day}T00:00:00`) - new Date().setHours(0, 0, 0, 0)) / DAY) - 1; if (k >= 0 && k < 7) ahead[k] += list.reduce((a, s) => a + (s.block ? 0 : s.min * .7), 0); } // about what an hour of each sport adds
+    const kind = this.athlete(app);
     return { near: ridge ? ridge.values : null, figure: { kind, at: ridge ? ridge.today : at, phase: .9, scale: 1.12 }, scrim: .42 };
   }
+
+  /** My Training's sessions by day (native-training.js), empty without a plan. */
+  plans() { const t = this.win.ApexNative && this.win.ApexNative.training; return t && t.on ? t.byDay() : new Map(); }
+
+  /** Who stands on the ridge: the sport done today, else the one My Training has for today, else a rider. */
+  athlete(app) {
+    const last = (app.completedWorkouts || []).filter((r) => new Date(r.date).toDateString() === new Date().toDateString()).sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+    if (last) return ['run', 'strength'].includes(sportKey(last)) ? sportKey(last) : 'ride';
+    const t = this.win.ApexNative && this.win.ApexNative.training, today = t && t.on ? t.today() : null, open = today && today.open[0];
+    return open ? { lift: 'strength', run: 'run' }[open.s.sport] || 'ride' : 'ride';
+  }
+
+  plan() { const t = this.win.ApexNative && this.win.ApexNative.training; return t ? t.scene() : {}; }
 
   week(app) {
     const tab = this.win.ApexNative && this.win.ApexNative.trainTab, minutes = tab && tab.weekMinutes ? tab.weekMinutes() : [];
     const pad = 16 / Math.max(320, this.doc.documentElement.clientWidth), col = (1 - 2 * pad) / 7, x0 = pad + col / 2;
     const near = minutes.length === 7 ? weekRidge(minutes, { x0, x1: 1 - x0 }) : null;
-    return { near, figure: { kind: 'ride', at: x0 + col * ((new Date().getDay() + 6) % 7), phase: 2.2, scale: .92 } };
+    const kind = this.athlete(app);
+    return { near, figure: { kind, at: x0 + col * ((new Date().getDay() + 6) % 7), phase: 2.2, scale: kind === 'strength' ? .84 : .92 } }; // the bar overhead stays below the text
   }
 
-  coach() { return { scrim: .1 }; }
+  coach() { return { scrim: .1, headline: .3 }; }
 
   start(app, { step }) { return { figure: { kind: 'ride', at: { profile: .62, devices: .75 }[step] || .88, phase: 1, scale: 1.12 } }; }
 

@@ -33,7 +33,10 @@ export function topBarbellLift(exercises) {
     .reduce((a, l) => (!a || l.kg > a.kg ? l : a), null);
 }
 
+let steels = 0;
 export function barbellSvg(kg) {
+  // Each drawing has its own gradient: one inside a closed page would paint nothing here.
+  const steel = `avSteel${++steels}`;
   const plates = platesPerSide(kg), W = 360, H = 124, mid = H / 2, sleeve = 92;
   const side = (dir) => {
     let x = W / 2 + dir * 84, out = `<rect x="${dir > 0 ? x - 7 : x}" y="${mid - 9}" width="7" height="18" rx="2" fill="#aeb6c2"/>`;
@@ -46,8 +49,8 @@ export function barbellSvg(kg) {
     return out + `<rect x="${dir > 0 ? x + 2 : x - 10}" y="${mid - 8}" width="8" height="16" rx="3" fill="#d9dee6"/>`;
   };
   return `<svg class="av-barbell" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${kg} kg: ${plates.length ? plates.join(', ') + ' kg on each side of a 20 kg bar' : 'the empty bar'}`)}">
-    <defs><linearGradient id="avSteel" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f4f6fa"/><stop offset=".5" stop-color="#aab2bf"/><stop offset="1" stop-color="#6b7380"/></linearGradient></defs>
-    <rect x="${W / 2 - 84 - sleeve}" y="${mid - 5}" width="${2 * (84 + sleeve)}" height="10" rx="4" fill="url(#avSteel)"/><rect x="${W / 2 - 84}" y="${mid - 3}" width="168" height="6" fill="url(#avSteel)"/>${side(-1)}${side(1)}</svg>`;
+    <defs><linearGradient id="${steel}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f4f6fa"/><stop offset=".5" stop-color="#aab2bf"/><stop offset="1" stop-color="#6b7380"/></linearGradient></defs>
+    <rect x="${W / 2 - 84 - sleeve}" y="${mid - 5}" width="${2 * (84 + sleeve)}" height="10" rx="4" fill="url(#${steel})"/><rect x="${W / 2 - 84}" y="${mid - 3}" width="168" height="6" fill="url(#${steel})"/>${side(-1)}${side(1)}</svg>`;
 }
 
 /** The card for a session's page, or '' when it has no barbell lift. */

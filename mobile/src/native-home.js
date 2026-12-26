@@ -29,8 +29,18 @@ export function glanceData({ app, win, today, now = new Date() }) {
     const figures = r.day === day ? today.recoveryFigures(app, r) : [];
     out.figures = figures.filter((f) => f.label !== 'Resting HR').map((f) => `${f.label} ${f.value}`).join(' · ');
   }
-  const bp = app.blockPlanner;
-  if (bp && bp.block && bp.sessionsByDate) {
+  const bp = app.blockPlanner, mine = win.ApexNative && win.ApexNative.training;
+  if (mine && mine.on) {
+    // This week and the next of My Training. Only a ride can be started from the widget, so the others count as `rest` there: no button.
+    const plan = mine.byDay(), now_ = mine.now(), list = mine.today(now_);
+    for (let i = 0; i <= 13 - (now.getDay() + 6) % 7; i++) {
+      const k = key(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i));
+      const open = i ? (plan.get(k) || []).filter((s) => s.status === 'planned').map((s) => ({ s, x: s, title: s.title })) : list.open.map((o) => ({ s: o.s, x: o.x, rest: o.rest, title: o.rest ? o.d.title : o.x.title }));
+      const next = open.find((o) => o.s.sport === 'ride' && !o.rest) || open[0];
+      if (!next) out.sessions[k] = !i && list.done.length ? { title: 'Done for today', meta: 'Session completed', rest: true } : { title: 'Rest day', meta: 'Recovery is part of the plan', rest: true };
+      else out.sessions[k] = { title: workoutName(next.title), meta: next.rest ? 'My Training' : `${next.x.min} min${open.length > 1 ? ` · ${open.length} sessions today` : ' · My Training'}`, ...(next.s.sport === 'ride' && !next.rest ? {} : { rest: true }) };
+    }
+  } else if (bp && bp.block && bp.sessionsByDate) {
     const plan = bp.sessionsByDate();
     const last = [...plan.keys()].sort().pop() || '';
     for (let i = 0; i < DAYS_AHEAD; i++) {

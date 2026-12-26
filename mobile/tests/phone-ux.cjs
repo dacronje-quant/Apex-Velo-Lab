@@ -1299,7 +1299,7 @@ FLOWS.push(['landscape: every page has it and its text stays readable under ever
     await page.evaluate(() => ApexNative.shell.go('you/app'));
     await tap(page, `[data-sky="${sky}"]`);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.avSky), sky);
-    for (const r of ['ride', 'train/plan', 'train/coach', 'history', 'progress', 'you', 'you/connections', 'history/' + id, 'ride/summary/' + id]) {
+    for (const r of ['ride', 'train/plan', 'train/my', 'train/coach', 'history', 'progress', 'you', 'you/connections', 'history/' + id, 'ride/summary/' + id]) {
       await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await wait(); await page.waitForTimeout(120);
       const texts = await page.evaluate(SKY_TEXTS);
       assert.ok(texts.length, `${r} has text on the landscape`);
@@ -1406,6 +1406,116 @@ FLOWS.push(['train: a Hevy workout from the coach chat fits the phone, and its c
   await tap(page, '#coachTray .coach-pane:not([hidden]) .coach-own > summary');
   assert.ok(await page.locator('#inputCoachOwnPlan').isVisible());
   await screenshot(page, 'train-coach-lift-options');
+  await page.context().close();
+}]);
+
+/** My Training under way since last week, with a session of `sport` today (null: a rest day). Its rules are js/velo-training.js's own. */
+const seedPlan = (page, sport) => page.evaluate((sport) => {
+  document.getElementById('firstRunHelp').hidden = true;
+  const at = (d) => { const x = new Date(); x.setDate(x.getDate() - d); x.setHours(18, 10, 0, 0); return x.toISOString(); };
+  app.completedWorkouts.unshift(...[7, 14, 21].flatMap((d) => [
+    { id: `h_${d}`, source: 'Hevy', activityType: 'strength', sportType: 'WeightTraining', title: 'Full body', date: at(d), duration: 3900, tss: 0, strengthTss: 52, hevy: { setCount: 9, workingSetCount: 9, volumeKg: 7800 },
+      exercises: ['Squat (Barbell): 3x6 @ 100 kg', 'Bench Press (Barbell): 3x8 @ 72.5 kg', 'Romanian Deadlift (Barbell): 3x8 @ 90 kg'] },
+    { id: `r_${d}`, source: 'Strava', activityType: 'run', sportType: 'Run', title: 'Easy run', date: at(d + 1), duration: 1560, distanceKm: 3.4, tss: 0, avgHr: 146 }]));
+  const T = VeloTraining, t = app.trainingState(), env = app.trainingEnv(t), mon = T.mondayOf(env.today);
+  const s = T.changeOptions({ ...t, startedAt: T.addDays(mon, -7) }, { focus: 'muscle', weeks: 10, lifts: 3, rides: 2, runs: 2, days: [0, 1, 2, 3, 4, 5, 6] }, env), w = s.weeks[mon];
+  const kinds = { lift: { kind: 'legsA', title: 'Full body, squat focus', min: 65, heavyLegs: true, hard: true }, ride: { kind: 'key', focus: 'sweetspot', title: 'Sweet spot ride', min: 60, hard: true }, run: { kind: 'run', title: 'Easy run', min: 24 } };
+  const sessions = [...w.sessions.filter((x) => x.date !== env.today), ...(sport ? [{ id: `${mon}-t-${sport}`, date: env.today, sport, ...kinds[sport] }] : [])];
+  app.saveTraining({ ...s, weeks: { ...s.weeks, [mon]: { ...w, at: Date.now(), sessions } }, log: { [env.today]: { feel: 4, legs: 1, at: 1 } } });
+  ApexNative.shell.go('you'); ApexNative.shell.go('ride');
+}, sport);
+
+FLOWS.push(['my training: made in one page; Today, Train and the coach show its session; a planned ride starts from each; the check-in can turn the day into rest', async (browser) => {
+  let page = await openPhone(browser, { route: 'train/plan' });
+  await page.evaluate(() => { document.getElementById('firstRunHelp').hidden = true; });
+  await tap(page, '#avMyTraining');
+  assert.equal(await route(page), 'train/my');
+  const chosen = () => page.evaluate(() => ['trLifts', 'trRides', 'trRuns'].map((id) => { const on = document.querySelector(`[data-av-count="${id}"].active`); return [document.getElementById(id).value, on && on.dataset.v].join(); }));
+  assert.deepEqual(await chosen(), ['3,3', '2,2', '2,2'], 'the count that is chosen is the one that is lit');
+  await tap(page, '[data-av-count="trLifts"][data-v="4"]'); await tap(page, '#trForm [data-tr="focus"][data-v="ftp"]');
+  assert.deepEqual((await chosen())[0], '4,4', 'kept when the page is drawn again');
+  assert.ok(!(await page.locator('#trHours').isVisible()), 'a limit in hours is asked for by nobody');
+  let s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
+  await screenshot(page, 'my-training-setup');
+  await tap(page, '#view-training #trForm [type="submit"]');
+  assert.deepEqual(await page.evaluate(() => { const o = app.trainingState().options; return [o.lifts, o.focus, o.hours]; }), [4, 'ftp', null]);
+  assert.equal(await page.evaluate(() => scrollY), 0, 'the new plan is seen from its top');
+  // Its settings are a page of their own: Back leaves them as they were, Save returns to the plan.
+  await tap(page, '#avTrSettings'); assert.equal(await route(page), 'train/my/settings');
+  await back(page); assert.equal(await route(page), 'train/my'); assert.equal(await page.locator('#trForm').count(), 0);
+  await tap(page, '#avTrSettings'); await tap(page, '[data-av-count="trRuns"][data-v="1"]'); await tap(page, '#trForm [type="submit"]');
+  assert.equal(await route(page), 'train/my'); assert.equal(await page.evaluate(() => app.trainingState().options.runs), 1);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+
+  // A lifting day: every tab says the same, and no page grows long.
+  page = await openPhone(browser);
+  await seedPlan(page, 'lift');
+  assert.match(await page.locator('.av-plan').first().innerText(), /My Training[\s\S]*squat focus[\s\S]*kg[\s\S]*Open session/);
+  assert.ok((await page.evaluate(() => document.documentElement.scrollHeight)) <= 852 * 1.5 + 80, 'Today fits 1.5 screens on a lifting day');
+  s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
+  await screenshot(page, 'my-training-today');
+  await tap(page, '#avOpenSession'); assert.equal(await route(page), 'train/my');
+  assert.match(await page.locator('.av-tr-session').first().innerText(), /squat focus[\s\S]*Squat[\s\S]*Send to Hevy/);
+  assert.ok(await page.locator('.av-tr-session .av-barbell').first().isVisible());
+  s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
+  await screenshot(page, 'my-training');
+  // Its text on the landscape, under every sky.
+  for (const sky of ['dawn', 'day', 'dusk', 'night']) {
+    await page.evaluate((k) => { ApexNative.scene.choice = k; }, sky);
+    for (const r of ['train/my', 'train/my/settings', 'train/plan', 'ride']) {
+      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      const texts = await page.evaluate(SKY_TEXTS);
+      assert.ok(texts.length, `${r} has text on the landscape`);
+      assert.deepEqual(texts.filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sky}, ${r}: readable`);
+    }
+  }
+  await page.evaluate(() => ApexNative.shell.go('train/plan'));
+  assert.match(await page.locator('#avPlanDay').innerText(), /squat focus/);
+  await tap(page, '#avPlanOpen'); assert.equal(await route(page), 'train/my');
+  // Another day's session opens under its day.
+  const other = page.locator('.av-tr-item[data-tr="open"]').last();
+  await other.scrollIntoViewIfNeeded(); await other.tap();
+  assert.ok(await page.locator('.tr-detail').isVisible());
+  s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
+  // Ill: the day turns into rest here and on Today, and what was planned can still be done.
+  await tap(page, '[data-tr="issue"][data-v="ill"]');
+  assert.match(await page.locator('.av-tr-session').first().innerText(), /Rest today[\s\S]*You are ill/);
+  await page.evaluate(() => ApexNative.shell.go('ride'));
+  assert.match(await page.locator('.av-plan').first().innerText(), /Rest today/);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+
+  // A riding day: Start ride on Today, on Train and on the page itself loads the planned ride.
+  for (const [r, button] of [['ride', '#avStartRide'], ['train/plan', '#avPlanRide'], ['train/my', '.av-tr-session [data-tr="load"]']]) {
+    page = await openPhone(browser);
+    await seedPlan(page, 'ride');
+    await page.evaluate((to) => ApexNative.shell.go(to), r);
+    await tap(page, button);
+    await page.waitForFunction(() => ApexNative.shell.current.route === 'ride/live');
+    assert.match(await page.evaluate(() => app.currentWorkout.title), /sweet spot/i, `${r}: the planned ride is loaded`);
+    assert.deepEqual(page.errors, []);
+    await page.context().close();
+  }
+  // Two sessions on one day: the lift comes first, the planned ride can still be started from here.
+  page = await openPhone(browser);
+  await seedPlan(page, 'ride');
+  await page.evaluate(() => { const t = app.trainingState(), T = VeloTraining, d = app.localDayKey(new Date()), m = T.mondayOf(d), w = t.weeks[m];
+    app.saveTraining({ ...t, weeks: { ...t.weeks, [m]: { ...w, sessions: [...w.sessions, { id: 'two', date: d, sport: 'lift', kind: 'upperB', title: 'Upper body, second day', min: 50 }] } } }); ApexNative.shell.go('train/plan'); });
+  assert.match(await page.locator('#avPlanDay').innerText(), /^Today\s+Upper body[\s\S]*Sweet spot ride/);
+  assert.ok(await page.locator('#avPlanRide').isVisible());
+  await page.evaluate(() => ApexNative.shell.go('ride'));
+  assert.match(await page.locator('.av-plan').first().innerText(), /Upper body[\s\S]*Also today: Sweet spot ride[\s\S]*Open session/);
+  await tap(page, '#avStartRide');
+  await page.waitForFunction(() => ApexNative.shell.current.route === 'ride/live');
+  assert.match(await page.evaluate(() => app.currentWorkout.title), /sweet spot/i);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+  // A day without a session.
+  page = await openPhone(browser);
+  await seedPlan(page, null);
+  assert.match(await page.locator('.av-plan').first().innerText(), /Rest day|Done for today/);
+  assert.deepEqual(page.errors, []);
   await page.context().close();
 }]);
 
