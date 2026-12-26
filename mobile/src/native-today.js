@@ -203,14 +203,15 @@ export class TodayScreen {
     if (first) {
       const eased = first.d.action !== 'keep' && !first.rest;
       title = first.rest ? first.d.title : first.x.title;
-      note = first.rest ? first.d.reasons.join(' ') : `about ${first.x.min} min · ${T.short(first.x, now)}`;
+      note = first.rest ? first.d.reasons.join(' ') : `about ${T.Year.hm(first.x.min)} · ${T.short(first.x, now)}`;
       flag = eased ? '<span class="av-tr-flag">Eased</span>' : '';
       if (ride) body = stageProfile(T.rideSteps(first.s, first.x), this.win.VeloMetrics);
       else if (!first.rest && first.s.sport === 'lift') body = T.liftBrief(first, now, eased);
+      else if (!first.rest && first.x.year) body = `<div class="av-tr-run"><b class="num">${T.Year.n1(first.x.km)}<small>km</small></b><span>slow enough to talk</span></div>`;
       else if (!first.rest && !first.x.walk) body = T.stairs(T.T.runProgress(now.state, now.env.activities, now.env.today));
     } else {
-      title = day.done.length ? 'Done for today' : 'Rest day';
-      note = day.next ? `Next: ${workoutName(day.next.title)} on ${new Date(day.next.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long' })}.` : 'Recovery is part of the plan.';
+      title = day.done.length ? 'Done for today' : T.waits(now) ? 'Today is yours' : 'Rest day';
+      note = T.waits(now) ? `${T.T.year(now.state).title} starts on ${T.day(T.T.year(now.state).start)}.` : day.next ? `Next: ${workoutName(day.next.title)} on ${new Date(day.next.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long' })}.` : 'Recovery is part of the plan.';
     }
     el.innerHTML = `<div class="av-plan-devices"><span class="eyebrow">Today in My Training</span>${flag}</div>
       <h3 class="av-plan-title${title.length > 17 ? ' long' : ''}">${esc(workoutName(title))}</h3><p class="av-note">${esc(note)}</p>${body}

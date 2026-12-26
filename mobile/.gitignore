@@ -1,3 +1,6 @@
 node_modules/
 www/
 test-output/
+
+# A personal training plan put into your own build (docs/YEAR-PLAN.md) - never committed
+my-plan.json

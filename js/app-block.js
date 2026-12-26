@@ -187,7 +187,9 @@
       if (!card || !this.blockPlanner) return;
       const b = this.blockPlanner.block;
       card.hidden = !b;
-      if (welcome) welcome.hidden = !!b;
+      const own = document.getElementById('ownPlanCard'), ownPlan = this.ownPlanCardHtml ? this.ownPlanCardHtml() : '';
+      if (own) { own.hidden = !ownPlan; own.innerHTML = ownPlan; if (ownPlan) own.querySelector('button').addEventListener('click', () => { this._trWeek = null; this.switchTab('training'); }); }
+      if (welcome) welcome.hidden = !!b || !!ownPlan;
       if (this.updateCoachGoButton) this.updateCoachGoButton();
       if (this.renderCoachPlanToday) this.renderCoachPlanToday();
       this.setText('blockHeaderChip', b ? `${b.weeks.length} weeks` : 'Periodised plan');
@@ -287,7 +289,8 @@
         if (!m.has(s.date)) m.set(s.date, []);
         m.get(s.date).push(s);
       };
-      if (this.blockPlanner && this.blockPlanner.block) this.blockPlanner.allSessions().forEach(add);
+      const year = this.trainingState ? VeloTraining.year(this.trainingState()) : null; // a dated plan of the rider's own stands in for the block on its days
+      if (this.blockPlanner && this.blockPlanner.block) this.blockPlanner.allSessions().filter((s) => !year || !VeloYearPlan.covers(year, s.date)).forEach(add);
       if (this.trainingPlanned) this.trainingPlanned().forEach(add);
       return m;
     }

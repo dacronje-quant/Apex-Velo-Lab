@@ -23,6 +23,7 @@
     'apex_velo_saved_workouts',
     'apex_training_block',
     'apex_training_v1',
+    'apex_year_plan_v1',
     'apex_block_options',
     'apex_ask_v1',
     'apex_health_v1',
@@ -414,9 +415,11 @@
     };
     const both = (key) => { const m = { ...obj(older[key]), ...obj(newer[key]) }; return Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]])); };
     const plan = (Number(older.optAt) || 0) > (Number(newer.optAt) || 0) ? older : newer;
+    const review = at(older.review) > at(newer.review) ? older.review : newer.review || older.review || null;
     const value = JSON.stringify({
       v: 1, startedAt: plan.startedAt || null, optAt: Number(plan.optAt) || 0, options: plan.options,
-      weeks: byAt('weeks'), log: byAt('log'), rpe: both('rpe'), keep: both('keep'), dismissed: both('dismissed'), custom: byAt('custom')
+      weeks: byAt('weeks'), log: byAt('log'), rpe: both('rpe'), keep: both('keep'), dismissed: both('dismissed'), custom: byAt('custom'),
+      ...(plan.follow || older.follow || newer.follow ? { follow: plan.follow || null } : {}), ...(older.adj || newer.adj ? { adj: byAt('adj') } : {}), ...(review ? { review } : {})
     });
     return { value, updatedAt };
   }

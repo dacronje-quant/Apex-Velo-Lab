@@ -39,6 +39,10 @@ for (const css of ['apex-native.css', 'apex-shell.css', 'apex-ride.css', 'apex-t
 
 fs.cpSync(path.join(mobile, 'web', 'fonts'), path.join(www, 'mobile', 'fonts'), { recursive: true });
 
+// A training plan of your own (docs/YEAR-PLAN.md), offered by this build. Personal, so git ignores the file.
+const ownPlan = path.join(mobile, 'my-plan.json');
+if (fs.existsSync(ownPlan)) { JSON.parse(fs.readFileSync(ownPlan, 'utf8')); fs.copyFileSync(ownPlan, path.join(www, 'mobile', 'my-plan.json')); console.log('build-web: this build offers the plan in mobile/my-plan.json'); }
+
 const indexPath = path.join(www, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
 const inject = (anchor, tag) => {

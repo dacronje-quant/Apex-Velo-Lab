@@ -572,6 +572,11 @@ to the plan needs no phone code and the desktop looks as before.
 - Every sport has its colour everywhere (`src/native-sport.js`): lifting pink, riding blue, running orange.
 - The coach's lifting card draws its exercises with the same functions.
 - A limit in hours is optional and stands behind "Limit the hours".
+- With a dated plan of the rider's own ([YEAR-PLAN.md](YEAR-PLAN.md)) the page is: headline (the block, or the event on
+  its day), today, a tip, the check-in, the coach, the year as a range, the week, the plan next to the rider, tiredness
+  and goals. The landscape shows the weeks of the current block, each summit as high as its training time, and rises to
+  the right so the athlete never stands behind the headline. A long headline gets a darker sky behind it.
+- `mobile/my-plan.json` (ignored by Git) is built into a home-made APK and offered on the setup page.
 
 ### 6.6 Outside the app
 

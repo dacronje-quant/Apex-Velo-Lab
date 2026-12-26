@@ -26,6 +26,7 @@ jobs:
       - run: node tests/phone-pairing-browser.cjs
       - run: node tests/ride-safety-browser.cjs
       - run: node tests/training-browser.cjs
+      - run: node tests/year-plan-browser.cjs
       - run: node tests/lift-coach-browser.cjs
       - run: npm run test:browser
       - run: npm run test:suite

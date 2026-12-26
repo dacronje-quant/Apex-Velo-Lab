@@ -186,6 +186,13 @@
       + (weeks ? ` Weeks: ${clip(weeks, 300)}.` : '') + (p.summary ? ` ${clip(p.summary, 400)}` : '');
   }
 
+  /** A review of the rider's own plan as text the AI can read back. */
+  function reviewText(m) {
+    const f = typeof VeloPlanCoach !== 'undefined' ? VeloPlanCoach : require('./velo-plan-coach.js'), done = m.done || {};
+    const yes = ((m.review || {}).changes || []).filter((c) => done[c.key] === 'yes').length;
+    return `Plan review: ${clip(f.text(m.review || {}), 900)}${yes ? ` The rider accepted ${yes}.` : ''}`;
+  }
+
   /**
    * The recent conversation as plain lines for a workout or plan request. `focus` is the index of a message
    * that must be kept at length (a "turn this into a workout" on an answer). Oldest lines go first when it is long.
@@ -201,6 +208,7 @@
       else if (m.role === 'workout') lines.push(`Coach built: ${workoutText(m, { advice: long })}`);
       else if (m.role === 'lift') lines.push(`Coach built: ${liftText(m)}`);
       else if (m.role === 'plan') lines.push(`Coach built: ${planText(m)}`);
+      else if (m.role === 'review') lines.push(`Coach: ${reviewText(m)}`);
     });
     const kept = lines.filter(l => !/^Rider: $/.test(l)).slice(-8);
     while (kept.length > 1 && kept.join('\n').length > maxChars) kept.shift();
@@ -228,6 +236,7 @@
       else if (m.role === 'workout') { role = 'assistant'; content = `[Built in this chat] ${workoutText(m)}`; }
       else if (m.role === 'lift') { role = 'assistant'; content = `[Built in this chat] ${liftText(m)}`; }
       else if (m.role === 'plan') { role = 'assistant'; content = `[Built in this chat] ${planText(m)}`; }
+      else if (m.role === 'review') { role = 'assistant'; content = reviewText(m); }
       if (!role || !content) continue;
       const last = out[out.length - 1];
       if (last && last.role === role) last.content = `${last.content}\n\n${content}`;
