@@ -62,7 +62,7 @@ No account, no cloud service, no subscription. Your rides stay in your browser a
 | **Power meter** | Bluetooth power pedals/crank/hub (Cycling Power Service, e.g. Favero Assioma, Garmin Rally, Stages, 4iiii). Used as the true power source, with left/right balance where reported; PowerMatch trims the trainer to it |
 | **Fan control** | Wahoo KICKR HEADWIND (Bluetooth) |
 | **Phone remote** | A phone or tablet on the **same home Wi-Fi** as the PC (any modern browser; iPhone Safari works). Shows the ride and controls the workout from another room. On Windows, run `Enable-Phone-View.bat` once |
-| **AI coach** | Internet plus your own API key from Anthropic (Claude), OpenAI (ChatGPT) or Google (Gemini). Usage is billed by the provider. Without a key the offline coach is used |
+| **AI coach** | Internet plus your own API key from Anthropic (Claude), OpenAI (ChatGPT) or Google (Gemini), billed by the provider; or your own **local model** on an OpenAI-compatible server (Open WebUI, llama.cpp, LM Studio, Ollama). Without either the offline coach is used |
 | **Strava API sync** | Internet, a Strava subscription and your own API application (see [setup](docs/LOCAL-SETUP.md#optional-connections)). File imports can be used without API credentials |
 | **Recovery (HRV, resting HR, sleep)** | iPhone with Apple Health and the third-party **Health Auto Export** app (automatic exports need its paid tier), on the same Wi-Fi as the PC |
 
@@ -86,6 +86,7 @@ The launcher creates a `.env` file in the app folder the first time it runs (fro
 
 ```
 ANTHROPIC_API_KEY=      # and/or OPENAI_API_KEY= / GEMINI_API_KEY=
+LOCAL_AI_BASE_URL=      # or a local model: base URL, LOCAL_AI_MODEL= (and LOCAL_AI_API_KEY= if needed)
 STRAVA_CLIENT_ID=
 STRAVA_CLIENT_SECRET=
 ```
@@ -94,7 +95,7 @@ Keys stay on your PC; the browser never sees them. Step-by-step instructions for
 
 ### Optional: the AI coach chat (questions, workouts and training plans)
 
-Everything here is optional. Without an API key the app builds workouts and training blocks with its built-in offline engine, and riding, analytics and Strava work the same. Add a Claude, ChatGPT or Gemini key (above) to let an AI answer your questions and do the planning instead.
+Everything here is optional. Without an API key the app builds workouts and training blocks with its built-in offline engine, and riding, analytics and Strava work the same. Add a Claude, ChatGPT or Gemini key (above), or point it at a local model on your own server ([setup](docs/LOCAL-SETUP.md#local-model-open-webui-llamacpp)), to let an AI answer your questions and do the planning instead.
 
 - **One place for everything AI.** The **Coach** tab (on the phone, the **Train** tab opens on it) is a single chat. Above the message box, pick what you want - **Ask about my training**, **Create a ride**, **Create a Hevy workout** or **Plan my training** (the picked one shows a tick) - and type in your own words. Answers, workout cards and plan cards all land in the same thread, and each turn sees the conversation so far: press **Make it a workout** under an answer that describes a session, or say "make it shorter" after a workout. The Workouts tab's **Create with the coach**, a ride's **Discuss with the coach** and the phone's Train > Plan card all open this chat.
 - **Hevy workouts from the chat.** Ask for a gym session or a change to one ("push day, 45 minutes", "easier on the legs today"). The coach builds it from your plan, your real lifts and your recovery, and **Send to Hevy** saves it as a routine there. You can paste a plan of your own for it to work from.
@@ -103,7 +104,7 @@ Everything here is optional. Without an API key the app builds workouts and trai
 - **AI training programs.** The AI designs the phases, weekly load and key sessions (and can choose your weekly hours if you leave them blank); the app places them on your Calendar, keeps the load ramp safe, and re-checks the plan after every ride. The full plan sits beside the chat (on the phone, Train's **Plan** page); suggested changes only apply when you press **Apply**.
 - **Evidence-based.** The coach works as a sport scientist from a curated, graded evidence base (e.g. Rønnestad's 30/15s, Seiler's intensity distribution, tapering and strength-training meta-analyses). The AI may cite only those studies, and the offline engine follows the same findings. Each session and block shows **The science behind this**.
 - **Personalised from your own history.** The coach sees your fitness/fatigue/form, recent hours and intensity mix, power profile, recent interval diagnosis, power-to-heart-rate drift, new power bests, recovery data and strength sessions when imported. **History look-back** (7-90 days) controls how much is sent.
-- **Privacy and cost.** Only compact summaries are sent to the provider you choose, via your local server; keys stay in `.env`. The provider bills API usage, so pick the model and effort that suit your budget.
+- **Privacy and cost.** Only compact summaries are sent to the provider you choose, via your local server; keys stay in `.env`. The provider bills API usage, so pick the model and effort that suit your budget. With a local model nothing goes to a cloud provider.
 
 ## Your data
 

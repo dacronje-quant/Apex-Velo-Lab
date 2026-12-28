@@ -23,6 +23,27 @@ Use desktop Chrome or Edge for Web Bluetooth. Browser/platform support varies; t
 
 **AI:** edit your own `.env`, add an Anthropic, OpenAI or Gemini key and restart the server. Keys stay server-side. Without a key, the local workout and plan engines remain available. Leaving weekly hours blank specifically delegates hours to AI and needs a successful AI response; enter hours to generate a local plan. AI requests send the selected training and recovery context to the chosen provider; Ask also sends your question and conversation context. Provider usage may incur charges.
 
+### Local model (Open WebUI, llama.cpp)
+
+Instead of a cloud key, the coach can use a model on your own OpenAI-compatible server: Open WebUI, llama.cpp's `llama-server`, LM Studio, Ollama or similar. Requests then go only to that server. Add to `.env` and restart:
+
+```
+LOCAL_AI_BASE_URL=https://webui.example.com/api   # the part before /chat/completions
+LOCAL_AI_MODEL=qwen3:30b                          # the model id the server uses
+LOCAL_AI_API_KEY=                                 # only if the server asks for one
+LOCAL_AI_TIMEOUT_SEC=600                          # optional, 30-3600 seconds
+```
+
+- **Base URL:** for Open WebUI it ends in `/api` (`https://host/api`); for llama.cpp, LM Studio and Ollama it usually ends in `/v1` (`http://127.0.0.1:8080/v1`). The app calls `<base>/chat/completions` and reads the model list from `<base>/models`.
+- **API key:** Open WebUI needs one: create it under **Settings > Account > API keys** (an admin may first have to allow API keys under **Admin Panel > Settings > General**). llama.cpp needs one only if it was started with `--api-key`.
+- **Choose it:** pick **Local model** in **Settings > AI engine**. Its other models appear there too (named `local:<id>` inside the app), without the effort setting. `APEX_COACH_PROVIDER=local` makes it the default.
+- **Context size:** the coach chat sends up to about 40,000 tokens of training data, and a plan prompt up to about 25,000, and asks for up to 16,000 tokens back. Give the model a context of at least 32k, and 64k for longer periods or the database tools (for llama.cpp, `-c 65536`).
+- **Workouts and plans** ask for JSON. The app requests JSON mode (`response_format`) for those prompts and asks again without it if the server refuses. Larger instruction-tuned models give the most reliable workouts.
+- **Database tools in the coach chat** use function calling. With llama.cpp, start it with `--jinja`. If the server or model cannot use tools, the app asks the same question again without them and answers from the period summary.
+- **Thinking models:** reasoning returned as `reasoning_content` or a leading `<think>...</think>` block is kept out of the answer.
+- **Timeout:** local answers are slower than cloud ones, so the server waits `LOCAL_AI_TIMEOUT_SEC` (600 s by default) and the app waits as long. Raise it for large models on modest hardware.
+- **Android:** the Android app can use the same server directly (**You > Connections > AI coach > Local model on this phone**, `https://` only, with its own timeout), or go through a paired Home Server that has a local model set up.
+
 **Strava:** a Strava subscription is required to create your own personal API application under the [current developer requirements](https://developers.strava.com/docs/getting-started/). Set `localhost` as its callback domain. Put your client ID and secret in `.env`, restart, and use **Connect Strava**. Everyone uses their own application and tokens; no maintainer credentials are supplied. Public integrations have different approval requirements; this repo does not operate one.
 
 **Strava without API sync:** free accounts can [request a bulk account export](https://support.strava.com/en-us/articles/15401919-how-do-i-export-my-strava-data). On Strava's website, open **Settings > My Account > Download your account > Get Started > Request download**. In **History**, click **Import history** and select the downloaded Strava `.zip` directly (or a Garmin data export, `.fit.gz`, `.gpx`, `.fit` or `.tcx` files) — it reads Strava's `activities.csv` for ride titles, filters by sport and skips duplicates automatically. (The single-file drop zone accepts individual `.fit`, `.tcx`, per-sample `.csv` or Apex backup files.) This is a manual import, not ongoing sync.
@@ -58,6 +79,7 @@ For a Git checkout, run `git pull` from the folder, then restart the server and 
 - **Health inbox full:** collect existing exports on the PC, then resend. The server rejects additional exports instead of silently deleting unread ones.
 - **Bluetooth unavailable:** use desktop Chrome/Edge at localhost, enable OS Bluetooth, wake sensors and disconnect competing apps. Hardware/firmware support still needs checking on your equipment.
 - **No AI response:** verify your own key, provider/model access and network. Local riding is still available.
+- **Local model not answering:** open `<LOCAL_AI_BASE_URL>/models` with the same key (e.g. `curl -H "Authorization: Bearer <key>" https://host/api/models`); a 404 means the base URL is wrong, a 401 the key. "No answer after N minutes" means the model needs a longer `LOCAL_AI_TIMEOUT_SEC` or a shorter period. A context-size error means the server's context is too small for the data sent.
 
 ## Development checks
 

@@ -15,7 +15,7 @@ With your permission (You > Connections > Health Connect, one permission per dat
 
 - Health Connect data, rides and settings are stored only on your phone, in the app's private storage, and in Android's backup of the app if your phone backs up apps.
 - Apex Velo does not send health data to the developer or anyone else, does not use it for advertising, and never sells it.
-- Data leaves the phone only when you ask for it: rides you upload to Strava, files you export or share, and the training summary sent to an AI provider when you use the AI coach with your own API key.
+- Data leaves the phone only when you ask for it: rides you upload to Strava, files you export or share, and the training summary sent to an AI provider when you use the AI coach with your own API key, or to your own server when you set up a local model.
 
 ## Removing your data
 

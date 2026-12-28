@@ -14,7 +14,7 @@ On macOS/Linux or with Node.js, run `node server.js --open` (Node 24+, no runtim
 
 Keep the port at 8080 for Web Bluetooth and migration of existing browser recovery copies. Confirmed rides and settings live in SQLite and load in other PC browsers too.
 
-**No internet needed to ride.** Chart.js and the Inter / JetBrains Mono fonts are served from the app folder (`vendor/`, `css/fonts.css`), so the cockpit, charts and phone view work with no connection. Only the AI coach (Claude / Gemini / ChatGPT) and Strava need the internet; without it the coach uses its offline engine.
+**No internet needed to ride.** Chart.js and the Inter / JetBrains Mono fonts are served from the app folder (`vendor/`, `css/fonts.css`), so the cockpit, charts and phone view work with no connection. Only the AI coach (Claude / Gemini / ChatGPT) and Strava need the internet - a local model on your own network does not; without it the coach uses its offline engine.
 
 ### Updating
 
@@ -49,6 +49,7 @@ The studies behind each rule, with how strong they are, are listed at the bottom
 ## AI Coach engine and your API key
 
 - The local server serves the app and forwards coach requests from `/api/coach` and Ask questions from `/api/ask` to the Claude, Gemini or OpenAI (ChatGPT) API. It reads the keys from `.env`, or from `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` environment variables, which take priority. Keys never reach the browser, are never written to `localStorage`, and `.env` is never served.
+- **Local model.** The same requests can go to your own OpenAI-compatible server (Open WebUI, llama.cpp, LM Studio, Ollama) through Chat Completions: `LOCAL_AI_BASE_URL`, `LOCAL_AI_MODEL`, optional `LOCAL_AI_API_KEY` and `LOCAL_AI_TIMEOUT_SEC` (600 s by default). Its models are listed live as `local:<id>`, JSON-only prompts use JSON mode, the coach chat's database tools use function calling with a fallback to no tools, and the page waits as long as the server does. See [local model setup](LOCAL-SETUP.md#local-model-open-webui-llamacpp).
 - `.env` is listed in `.gitignore`. If you prefer not to keep the key in a file, set it as a Windows user environment variable (`setx ANTHROPIC_API_KEY "sk-ant-..."`, then open a new window) and leave the `.env` line empty.
 - **Choose Claude, Gemini or ChatGPT** in **Settings > AI engine** (provider, model, effort; saved per browser), or set the default for every browser in `.env` (`APEX_COACH_PROVIDER`, `APEX_COACH_MODEL`, `APEX_GEMINI_MODEL`, `APEX_OPENAI_MODEL`, `APEX_COACH_EFFORT`). The Claude default is **Opus 5.5 at low effort** with adaptive thinking; Sonnet 5.5 costs about half as much and Haiku 4.5 is the fastest. The Gemini default is **Gemini 3.8 Flash**; 3.1 Pro (preview) and 3.1 Flash-Lite are also offered, and effort sets Gemini's thinking level. ChatGPT defaults to **GPT-6.1 Sol** (the full list is read live from each provider). Reasoning summaries are shown where supported.
 - **Time available: Auto** lets the coach choose the most effective session length (30-150 min) from the session type, your goal, form and usual ride length; the offline engine and AI coach both explain the choice.
