@@ -258,7 +258,7 @@ export class Scene {
     const ridge = pmc ? loadRidge(pmc.tssData, ahead) : null;
     for (const [day, list] of this.plans()) { const k = Math.round((new Date(`${day}T00:00:00`) - new Date().setHours(0, 0, 0, 0)) / DAY) - 1; if (k >= 0 && k < 7) ahead[k] += list.reduce((a, s) => a + (s.block ? 0 : s.min * .7), 0); } // about what an hour of each sport adds
     const kind = this.athlete(app);
-    return { near: ridge ? ridge.values : null, figure: { kind, at: ridge ? ridge.today : at, phase: .9, scale: 1.12 }, scrim: .42 };
+    return { near: ridge ? ridge.values : null, figure: { kind, at: ridge ? ridge.today : at, phase: .9, scale: 1.12 }, scrim: .42, headline: .3 }; // "Good afternoon" reaches the brighter sky by the sun
   }
 
   /** My Training's sessions by day (native-training.js), empty without a plan. */

@@ -44,7 +44,7 @@ function validateDbSettings(settings) {
 }
 /** A day of the health setting as the row the sync keeps for Apple Health. */
 function appleRow(day, rec) {
-  const summary = rec.summary ? { ...rec.summary } : (() => { const s = VeloHealth.summarizeDay(day, rec); delete s.day; return s; })();
+  const summary = rec.summary ? { ...VeloHealth.fitSummary(rec.summary, rec.src) } : (() => { const s = VeloHealth.summarizeDay(day, rec); delete s.day; return s; })();
   if (!summary.hrvKind && summary.hrv !== null && summary.hrv !== undefined) summary.hrvKind = 'sdnn';
   return { summary, src: 'apple' };
 }

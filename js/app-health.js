@@ -117,7 +117,7 @@
         if (!rec || (!hasRaw && rec.src && rec.src !== 'apple')) continue;
         const summary = hasRaw
           ? (() => { const s = VeloHealth.summarizeDay(day, { hr: rec.hr, hrv: rec.hrv, rhr: rec.rhr, sleep: rec.sleep }); delete s.day; return s; })()
-          : (rec.summary ? { ...rec.summary } : (() => { const s = VeloHealth.summarizeDay(day, rec); delete s.day; return s; })());
+          : (rec.summary ? { ...VeloHealth.fitSummary(rec.summary, rec.src) } : (() => { const s = VeloHealth.summarizeDay(day, rec); delete s.day; return s; })());
         if (summary.rhr === null && summary.hrv === null && summary.sleepH === null) continue;
         if (summary.rhr !== null && summary.rhr !== undefined && !summary.rhrSrc) summary.rhrSrc = 'apple';
         if (summary.hrv !== null && summary.hrv !== undefined) {

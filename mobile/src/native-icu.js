@@ -14,8 +14,8 @@
 
 export const ICU_BASE = 'https://intervals.icu';
 const KEYS = { key: 'icu_api_key', athlete: 'icu_athlete', hrvField: 'icu_hrv_field', hrvMode: 'icu_hrv_mode', lastSync: 'icu_last_sync', schema: 'icu_schema' };
-/** Bumped when toHealthDays keeps more fields: the next sync reads all history again. */
-export const SCHEMA = '3';
+/** Bumped when toHealthDays keeps more fields or works them out in another way: the next sync reads all history again. */
+export const SCHEMA = '4';
 /** HRV choice in Settings: 'auto' (the column most days have), or one column for every day. */
 export const HRV_MODES = ['auto', 'hrv', 'hrvSDNN'];
 const TIMEOUT_MS = 30000;
@@ -77,9 +77,12 @@ export function toHealthDays(rows, hrvField = 'hrv') {
     const rhr = rhrV !== null && rhrV >= 25 && rhrV <= 130 ? Math.round(rhrV) : null;
     const hrv = hrvV !== null && hrvV > 0 && hrvV <= 300 ? Math.round(hrvV) : null;
     const hours = (v, max) => { const n = num(v); return n !== null && n > 0 && n <= max * 3600 ? round1(n / 3600) : null; };
-    const sleepH = hours(r.sleepSecs, 20);
+    let sleepH = hours(r.sleepSecs, 20);
     if (rhr === null && hrv === null && sleepH === null) continue;
     const stages = sleepH !== null ? { deepH: hours(r.DeepSleep, 16), remH: hours(r.REMSleep, 16), coreH: hours(r.LightSleep, 16) } : { deepH: null, remH: null, coreH: null };
+    // Some sync apps add the time in bed to the time asleep: over 12 h that the night's own stages contradict is that.
+    const staged = round1((stages.deepH || 0) + (stages.remH || 0) + (stages.coreH || 0));
+    if (sleepH > 12 && staged >= 3 && staged <= sleepH * 0.65) sleepH = staged;
     const summary = { rhr, hrv, sleepH, ...stages, awakeH: null, rhrSrc: 'icu', hrvSrc: 'icu', hrvKind: hrvField === 'hrvSDNN' ? 'sdnn' : 'rmssd' };
     for (const [key, field, lo, hi, dec] of EXTRA) {
       const v = num(r[field]);

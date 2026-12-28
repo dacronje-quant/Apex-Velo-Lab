@@ -63,6 +63,25 @@ test('merge: each field from the preferred source, the other fills gaps, HRV kin
   assert.equal(mergeDay(null, null), null);
 });
 
+test('sleep: a night one app wrote more than once counts once; its naps still count', () => {
+  const t0 = Date.UTC(2026, 9, 14, 21), min = (m) => t0 + m * 60000; // 23:00 local (UTC+2)
+  const st = (stage, a, b) => ({ stage, start: min(a), end: min(b) });
+  const stages = (o = 0) => [st(4, o, o + 180), st(1, o + 180, o + 210), st(5, o + 210, o + 300), st(6, o + 300, o + 480)]; // light, awake, deep, REM
+  const session = (id, origin, a, b, list = []) => ({ type: 'SleepSession', id, origin, start: min(a), end: min(b), startOffset: 7200, endOffset: 7200, stages: list });
+  const read = (...list) => { const s = toHealthDays({ SleepSession: list })['2026-10-15'].summary; return [s.sleepH, s.coreH, s.deepH, s.remH, s.awakeH]; };
+  const real = [7.5, 3, 1.5, 3, 0.5];
+  const full = session('1', 'app.a', 0, 480, stages());
+  assert.deepEqual(read(full), real);
+  assert.deepEqual(read(full, session('2', 'app.a', 0, 480, stages())), real, 'the same night twice');
+  assert.deepEqual(read(session('2', 'app.a', 0, 480), full), real, 'first without stages, then with them');
+  assert.deepEqual(read(session('0', 'app.a', 0, 200, [st(4, 0, 180), st(1, 180, 200)]), full), real, 'a first part, then the whole night');
+  assert.deepEqual(read(full, session('2', 'app.b', 2, 482, stages(2))), real, 'two apps');
+  assert.deepEqual(read(full, session('2', 'app.a', 0, 480, stages()), session('3', 'app.b', 0, 500)), [8.3, null, null, null, null], 'the longer app is chosen by its real hours');
+  assert.equal(read(full, session('3', 'app.a', 900, 960))[0], 8.5, 'a nap of an hour');
+  assert.equal(read(full, session('3', 'app.a', 900, 960), session('4', 'app.a', 900, 960))[0], 8.5, 'a nap written twice');
+  assert.equal(read(session('1', 'app.a', 0, 120), session('2', 'app.a', 240, 480))[0], 6, 'a night in two parts');
+});
+
 test('wellness_days: both sources stored, merged into the health store, preferences re-merge every day', async (t) => {
   const store = await openStore(t);
   const prefs = memPrefs();
@@ -246,6 +265,32 @@ test('sync: a resumable two-year backfill in chunks, then only what the changes 
   plugin.pendingChanges = async () => { const r = { changes: [], hasToken: true, tokenExpired: plugin.tokenExpired }; plugin.tokenExpired = false; return r; };
   await hc.sync(handlers, { today: '2026-10-17' });
   assert.equal(plugin.log.started, 2);
+});
+
+test('sync: days stored before sleep was counted once are read again, one time, without the rides', async () => {
+  const plugin = fakePlugin();
+  const prefs = memPrefs();
+  const hc = new NativeHealthConnect({ plugin, prefs });
+  const seen = {};
+  let calls = 0, fail = false;
+  const handlers = { days: async (d) => { calls++; if (fail) throw new Error('app killed'); Object.assign(seen, d); }, sessions: async () => { calls += 100; }, removed: async () => 0, daysWithIds: async () => [] };
+  await hc.sync(handlers, { today: '2026-10-17' });
+  const { rules, ...before } = await hc.state();
+  assert.equal(rules, 2);
+  await hc._save(before); // as the version before left it
+  for (const d of Object.keys(seen)) delete seen[d];
+  calls = 0; fail = true;
+  await assert.rejects(hc.sync(handlers, { today: '2026-10-17' }), /app killed/);
+  assert.equal((await hc.state()).rules, undefined, 'tried again at the next sync');
+  fail = false; calls = 0;
+  const res = await hc.sync(handlers, { today: '2026-10-17' });
+  assert.deepEqual([Object.keys(seen), calls, res.days], [['2026-10-15'], 1, 1], 'only days Health Connect still has are written; no rides');
+  assert.equal(plugin.log.started, 1, 'the changes token stays');
+  const st = await hc.state();
+  assert.deepEqual([st.rules, st.done, st.again], [2, true, undefined]);
+  calls = 0;
+  await hc.sync(handlers, { today: '2026-10-17' });
+  assert.equal(calls, 0, 'once');
 });
 
 test('sync: an interrupted backfill goes on from its last chunk; nothing is read without permission', async () => {

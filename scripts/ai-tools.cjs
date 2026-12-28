@@ -662,6 +662,9 @@ function handleGetHealthReadings(db, args = {}) {
       ORDER BY night_day DESC, kind ASC, start_ms ASC
       LIMIT 200
     `).all(...sParams);
+    if (new Set(out.sleepSessions.map((r) => r.source)).size > 1 || new Set(out.sleepSessions.map((r) => r.kind)).size > 1) {
+      out.sleepNote = 'Rows of different sources, and night and stage rows, describe the same sleep: never add them up. The hours slept are sleep_h in get_wellness.';
+    }
   }
   return out;
 }
