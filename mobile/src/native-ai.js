@@ -7,6 +7,10 @@
  * (no CORS, no key in the page). The prompts, request bodies and reply shapes match server.js exactly
  * (tests/native-ai.test.mjs compares them with server.js's own builders), so js/velo-ai-coach.js,
  * js/app-coach.js, js/app-ask.js, js/app-insight.js and js/velo-block-planner.js run unchanged.
+ *
+ * A local model (any OpenAI-compatible Chat Completions server, such as Open WebUI or llama.cpp) is set up on the
+ * phone with a URL, a model, an optional API key and a timeout, kept in its own pref next to the keys. It is
+ * used directly from the phone, or through the paired Home Server when that has a local model of its own.
  */
 
 export const API_BASES = {
@@ -15,7 +19,11 @@ export const API_BASES = {
   openai: 'https://api.openai.com'
 };
 const KEYS_PREF = 'ai_keys';
+const LOCAL_PREF = 'ai_local';
 const UPSTREAM_TIMEOUT_MS = 180000;
+export const LOCAL_PREFIX = 'local:';
+const LOCAL_DEFAULT_TIMEOUT_SEC = 600;
+const HOST_WAIT_MARGIN_MS = 10000;
 const LIST_TIMEOUT_MS = 10000;
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -67,8 +75,11 @@ export const BUILTIN_MODELS = {
 export const PROVIDERS = {
   claude: { label: 'Claude', keyName: 'Anthropic API key', fallbackModel: 'claude-opus-5-5' },
   gemini: { label: 'Gemini', keyName: 'Gemini API key', fallbackModel: 'gemini-3.8-flash' },
-  openai: { label: 'ChatGPT', keyName: 'OpenAI API key', fallbackModel: 'gpt-6.1-sol' }
+  openai: { label: 'ChatGPT', keyName: 'OpenAI API key', fallbackModel: 'gpt-6.1-sol' },
+  local: { label: 'Local model', keyName: 'local model URL and model', fallbackModel: '' }
 };
+// Providers whose API key lives in the ai_keys pref; the local model has its own settings (ai_local).
+const KEY_PROVIDERS = ['claude', 'gemini', 'openai'];
 const EFFORTS = ['low', 'medium', 'high'];
 const DEFAULT_EFFORT = 'low';
 
@@ -86,6 +97,15 @@ const geminiChat = (id, methods) => /^gemini-/.test(id) && !/^gemini-(1\.|2\.0)/
 export const openAiChat = (id) => /^(gpt-[4-9]|o[1-9]|chatgpt-)/.test(id) && !/^gpt-4(-|$)/.test(id) &&
   !/(audio|realtime|tts|transcribe|search|image|embed|moderation|instruct|codex|computer-use|deep-research|oss|-\d{4}-\d{2}-\d{2}$|-\d{4}$)/.test(id);
 const openAiReasoning = (id) => /^(o[1-9]|gpt-[5-9])/.test(id) && !/chat/.test(id);
+const localChat = (id) => !!id && !/(embed|rerank|whisper|tts|transcribe)/i.test(id);
+const localWireModel = (id) => String(id || '').startsWith(LOCAL_PREFIX) ? id.slice(LOCAL_PREFIX.length) : id;
+const LOCAL_JSON_PROMPT = /\b(return|answer with) only (this )?json\b/i;
+
+/** Seconds to wait for a local answer: 600 by default, 30-3600 (as LOCAL_AI_TIMEOUT_SEC in server.js). */
+export function localTimeoutSec(raw) {
+  const n = parseInt(String(raw ?? '').trim(), 10);
+  return Number.isFinite(n) ? Math.max(30, Math.min(3600, n)) : LOCAL_DEFAULT_TIMEOUT_SEC;
+}
 
 const GEMINI_BUDGETS = { low: 1024, medium: 8192, high: 24576 };
 const geminiThinking = (model, effort) => /^gemini-2\./.test(model || '')
@@ -109,7 +129,15 @@ export function builders(MODELS) {
     return body;
   };
   const data = (context) => `TRAINING DATA\n${context || '(no data for this period)'}`;
+  const buildLocalRequest = (system, messages, model, json = false) => {
+    const body = { model: localWireModel(model), messages: [{ role: 'system', content: system }, ...messages], max_tokens: 16000, stream: false };
+    if (json) body.response_format = { type: 'json_object' };
+    return body;
+  };
   return {
+    buildLocalCoachRequest: (prompt, model) => buildLocalRequest(SYSTEM_PROMPT, [{ role: 'user', content: prompt }], model, LOCAL_JSON_PROMPT.test(prompt)),
+    buildLocalAskRequest: (messages, context, model) => buildLocalRequest(`${ASK_SYSTEM_PROMPT}\n\n${data(context)}`,
+      messages.map(m => ({ role: m.role, content: m.content })), model),
     buildClaudeRequest: (prompt, model, effort) => claudeThinking({ model, max_tokens: 16000, system: SYSTEM_PROMPT, messages: [{ role: 'user', content: prompt }] }, model, effort),
     buildGeminiRequest: (prompt, model, effort) => ({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
@@ -213,6 +241,39 @@ export function parseOpenAi(status, data, model) {
   };
 }
 
+/** Error text from an OpenAI-style, plain or Open WebUI ({ detail }) error body. */
+function apiErrorMessage(data, status) {
+  const e = data && data.error;
+  return (e && typeof e === 'object' && e.message) || (typeof e === 'string' && e) || (data && typeof data.detail === 'string' && data.detail) || `HTTP ${status}`;
+}
+
+/** Same as server.js parseLocal, with the phone's settings named in the hints. */
+export function parseLocal(status, data, model) {
+  if (status < 200 || status >= 300) {
+    const msg = apiErrorMessage(data, status);
+    const hint = status === 401 || status === 403 ? ' Check the local model API key in You > Connections > AI coach.'
+      : status === 404 ? ' Check the local model URL (the part before /chat/completions) and model in You > Connections > AI coach.' : '';
+    return { error: `Local model error ${status}: ${msg}.${hint}`, upstreamStatus: status, log: `${status} ${msg}` };
+  }
+  const choice = Array.isArray(data && data.choices) && data.choices[0];
+  if (!choice) return { error: 'The local model returned no answer.', upstreamStatus: 502, log: 'no choices' };
+  const msg = choice.message || {};
+  let text = typeof msg.content === 'string' ? msg.content
+    : Array.isArray(msg.content) ? msg.content.map(c => (c && typeof c.text === 'string' ? c.text : '')).join('') : '';
+  const thinking = [msg.reasoning_content, msg.reasoning].filter(t => typeof t === 'string' && t.trim());
+  const think = text.match(/^\s*<think>([\s\S]*?)<\/think>\s*/i);
+  if (think) { if (think[1].trim()) thinking.push(think[1].trim()); text = text.slice(think[0].length); }
+  const u = (data && data.usage) || {};
+  const fr = choice.finish_reason;
+  return {
+    text,
+    thinking: thinking.join('\n\n'),
+    model,
+    stopReason: fr === 'length' ? 'max_tokens' : fr === 'tool_calls' ? 'tool_use' : fr === 'content_filter' ? 'refusal' : 'end_turn',
+    usage: { input_tokens: u.prompt_tokens || 0, output_tokens: u.completion_tokens || 0, cache_read_input_tokens: (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0 }
+  };
+}
+
 const reply = (status, body) => ({ status, body });
 const abortError = (signal) => (signal && signal.reason instanceof Error) ? signal.reason : Object.assign(new Error('The request was cancelled.'), { name: 'AbortError' });
 
@@ -236,10 +297,13 @@ export class NativeAi {
   constructor({ http, prefs, bases = API_BASES, host = null, now = () => Date.now() }) {
     Object.assign(this, { http, prefs, bases, host, now });
     this.MODELS = Object.fromEntries(Object.entries(BUILTIN_MODELS).map(([id, m]) => [id, { ...m }]));
-    this.catalog = { claude: { source: 'built-in' }, gemini: { source: 'built-in' }, openai: { source: 'built-in' } };
+    this.catalog = { claude: { source: 'built-in' }, gemini: { source: 'built-in' }, openai: { source: 'built-in' }, local: { source: 'built-in' } };
     this.catalogAt = 0;
     this._refresh = null;
     this.build = builders(this.MODELS);
+    // From the Home Server's last status: which providers it has set up, and how long it waits for each.
+    this.hostConfigured = {};
+    this._hostTimeouts = {};
   }
 
   async _hostConfig() {
@@ -271,13 +335,13 @@ export class NativeAi {
     let k = null;
     try { k = JSON.parse((await this.prefs.get(KEYS_PREF)) || 'null'); } catch (e) { /* unreadable: no keys */ }
     const out = {};
-    for (const p of Object.keys(PROVIDERS)) out[p] = k && typeof k[p] === 'string' ? k[p] : '';
+    for (const p of KEY_PROVIDERS) out[p] = k && typeof k[p] === 'string' ? k[p] : '';
     return out;
   }
 
   /** Saves (or with an empty value removes) one provider's key. Throws a readable message when it cannot be a key. */
   async setKey(provider, value) {
-    if (!PROVIDERS[provider]) throw new Error('Unknown AI provider.');
+    if (!KEY_PROVIDERS.includes(provider)) throw new Error('Unknown AI provider.');
     const key = String(value || '').trim();
     if (key && (key.length < 20 || /\s/.test(key))) throw new Error(`That does not look like a valid ${PROVIDERS[provider].keyName}: paste the whole key, without spaces.`);
     if (key && provider === 'claude' && !/^sk-ant-/.test(key)) throw new Error('An Anthropic API key starts with sk-ant-. Create one at platform.claude.com/settings/keys.');
@@ -295,7 +359,54 @@ export class NativeAi {
     this.catalog[provider] = { source: 'built-in' };
   }
 
-  defaultProvider(keys) { return keys.claude ? 'claude' : keys.gemini ? 'gemini' : keys.openai ? 'openai' : 'claude'; }
+  // ---------------------------------------------------------------------- local model --
+  /** The phone's local model settings: { baseUrl, model, apiKey, timeoutSec, configured }. */
+  async localSettings() {
+    let s = null;
+    try { s = JSON.parse((await this.prefs.get(LOCAL_PREF)) || 'null'); } catch (e) { /* unreadable: not set up */ }
+    s = s && typeof s === 'object' ? s : {};
+    const str = (v) => (typeof v === 'string' ? v : '');
+    const baseUrl = str(s.baseUrl), model = str(s.model);
+    return { baseUrl, model, apiKey: str(s.apiKey), timeoutSec: localTimeoutSec(s.timeoutSec), configured: !!(baseUrl && model) };
+  }
+
+  /**
+   * Saves the local model settings. The URL must be https:// (the part before /chat/completions); a blank API key
+   * or timeout keeps the saved one. Throws a readable message when a value cannot be used.
+   */
+  async setLocal({ baseUrl, model, apiKey, timeoutSec } = {}) {
+    const cur = await this.localSettings();
+    const blank = (v) => v === undefined || v === null || String(v).trim() === '';
+    const url = String(blank(baseUrl) ? cur.baseUrl : baseUrl).trim().replace(/\/+$/, '');
+    let parsed = null;
+    try { parsed = new URL(url); } catch (e) { /* checked below */ }
+    if (!parsed || parsed.protocol !== 'https:' || !parsed.hostname) throw new Error('The local model URL must start with https://, for example https://webui.example.com/api.');
+    const id = String(blank(model) ? cur.model : model).trim().replace(/^local:/, '');
+    if (!id) throw new Error('Enter the model name your server uses, for example qwen3:30b.');
+    const key = blank(apiKey) ? cur.apiKey : String(apiKey).trim();
+    if (/\s/.test(key)) throw new Error('That does not look like a valid API key: paste the whole key, without spaces.');
+    const secs = blank(timeoutSec) ? cur.timeoutSec : Number(timeoutSec);
+    if (!Number.isFinite(secs) || secs < 30 || secs > 3600) throw new Error('The timeout must be between 30 and 3600 seconds.');
+    await this.prefs.set(LOCAL_PREF, JSON.stringify({ baseUrl: url, model: id, apiKey: key, timeoutSec: Math.round(secs) }));
+    this.catalogAt = 0;
+    this._resetProvider('local');
+  }
+
+  /** Removes the local model settings from this phone. */
+  async removeLocal() {
+    await this.prefs.remove(LOCAL_PREF);
+    this.catalogAt = 0;
+    this._resetProvider('local');
+  }
+
+  /** Makes the phone's own local model selectable before its server's list has been read. */
+  _seedLocal(local) {
+    const id = local.configured ? LOCAL_PREFIX + local.model : '';
+    if (id && !this.MODELS[id]) this.MODELS[id] = { label: local.model, provider: 'local', adaptive: false };
+    return id;
+  }
+
+  defaultProvider(keys, local = null) { return keys.claude ? 'claude' : keys.gemini ? 'gemini' : keys.openai ? 'openai' : local && local.configured ? 'local' : 'claude'; }
 
   // ---------------------------------------------------------------------- transport --
   async _request(opts, signal) {
@@ -332,6 +443,18 @@ export class NativeAi {
     return parseOpenAi(r.status, r.data, body.model);
   }
 
+  /** Calls the phone's local model, waiting its own timeout; retries once without JSON mode if the server refuses it. */
+  async callLocal(body, local, signal) {
+    const headers = { 'Content-Type': 'application/json', ...(local.apiKey ? { Authorization: `Bearer ${local.apiKey}` } : {}) };
+    const post = (b) => this._request({ url: `${local.baseUrl}/chat/completions`, method: 'POST', headers, data: b, readTimeout: local.timeoutSec * 1000 }, signal);
+    let r = await post(body);
+    if (r.status >= 400 && r.status < 500 && body.response_format && /response_format|json/i.test(apiErrorMessage(r.data, r.status))) {
+      const { response_format, ...rest } = body;
+      r = await post(rest);
+    }
+    return parseLocal(r.status, r.data, LOCAL_PREFIX + body.model);
+  }
+
   // ------------------------------------------------------------------------ catalog --
   async _listModels(provider, key) {
     const get = (url, headers) => this._request({ url, method: 'GET', headers, readTimeout: LIST_TIMEOUT_MS, connectTimeout: LIST_TIMEOUT_MS });
@@ -347,6 +470,12 @@ export class NativeAi {
         .map(m => ({ id: m.id, label: m.displayName || m.id, adaptive: true }))
         .sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }));
     }
+    if (provider === 'local') {
+      // `key` is the local settings here. Kept in the server's own order; a name (Open WebUI) is shown when there is one.
+      const d = check(await get(`${key.baseUrl}/models`, key.apiKey ? { Authorization: `Bearer ${key.apiKey}` } : {}));
+      return (d.data || []).filter(m => m && localChat(m.id))
+        .map(m => ({ id: LOCAL_PREFIX + m.id, label: (typeof m.name === 'string' && m.name.trim()) || m.id, adaptive: false }));
+    }
     const d = check(await get(`${this.bases.openai}/v1/models`, { Authorization: `Bearer ${key}` }));
     return (d.data || []).filter(m => openAiChat(m.id)).sort((a, b) => (b.created || 0) - (a.created || 0))
       .map(m => ({ id: m.id, label: (BUILTIN_MODELS[m.id] && BUILTIN_MODELS[m.id].label) || prettyOpenAiName(m.id), adaptive: openAiReasoning(m.id) }));
@@ -358,11 +487,13 @@ export class NativeAi {
     if (this._refresh) return this._refresh;
     this._refresh = (async () => {
       const keys = await this.keys();
-      await Promise.all(Object.keys(PROVIDERS).filter(p => keys[p]).map(async (provider) => {
+      const local = await this.localSettings();
+      const creds = { ...keys, local: local.configured ? local : null };
+      await Promise.all(Object.keys(PROVIDERS).filter(p => creds[p]).map(async (provider) => {
         try {
-          const list = await this._listModels(provider, keys[provider]);
+          const list = await this._listModels(provider, creds[provider]);
           if (!list.length) throw new Error('no chat models returned');
-          const fallback = PROVIDERS[provider].fallbackModel;
+          const fallback = provider === 'local' ? this._seedLocal(local) : PROVIDERS[provider].fallbackModel;
           const keep = !list.some(x => x.id === fallback) && this.MODELS[fallback] ? { [fallback]: this.MODELS[fallback] } : {};
           for (const id of Object.keys(this.MODELS)) if (this.MODELS[id].provider === provider) delete this.MODELS[id];
           for (const m of list) this.MODELS[m.id] = { label: m.label, provider, adaptive: m.adaptive };
@@ -384,21 +515,30 @@ export class NativeAi {
     if (refresh) await this.refreshCatalog(true);
     else this.refreshCatalog(false).catch(() => {});
     const keys = await this.keys();
-    const hasLocal = Object.values(keys).some(Boolean);
-    const provider = this.defaultProvider(keys);
+    const local = await this.localSettings();
+    const localModel = this._seedLocal(local);
+    const hasOwn = Object.values(keys).some(Boolean) || local.configured;
+    const provider = this.defaultProvider(keys, local);
     const providers = {};
-    for (const [id, p] of Object.entries(PROVIDERS)) providers[id] = { label: p.label, configured: !!keys[id], model: p.fallbackModel };
+    // timeoutSec: how long a request may take, so the page waits as long (the phone's own setting for a local model).
+    for (const [id, p] of Object.entries(PROVIDERS)) {
+      providers[id] = id === 'local'
+        ? { label: p.label, configured: local.configured, model: localModel, timeoutSec: local.timeoutSec }
+        : { label: p.label, configured: !!keys[id], model: p.fallbackModel, timeoutSec: UPSTREAM_TIMEOUT_MS / 1000 };
+    }
     const out = {
       provider,
       providers,
-      configured: !!keys[provider],
-      model: PROVIDERS[provider].fallbackModel,
+      configured: providers[provider].configured,
+      model: providers[provider].model,
       effort: DEFAULT_EFFORT,
       models: Object.entries(this.MODELS).map(([id, m]) => ({ id, label: m.label, provider: m.provider, effort: m.adaptive })),
       efforts: EFFORTS,
       catalog: this.catalog,
       onDevice: true
     };
+    this.hostConfigured = {};
+    this._hostTimeouts = {};
     const hostCfg = await this._hostConfig();
     if (hostCfg) {
       try {
@@ -407,7 +547,13 @@ export class NativeAi {
           out.viaHost = true;
           out.hostReachable = true;
           for (const [id, hp] of Object.entries(hr.data.providers)) {
-            if (out.providers[id]) out.providers[id].configured = !!(out.providers[id].configured || hp.configured);
+            if (!out.providers[id] || !hp) continue;
+            out.providers[id].configured = !!(out.providers[id].configured || hp.configured);
+            if (!hp.configured) continue;
+            // Requests go to the Home Server first: its timeout and default model are the ones that count.
+            this.hostConfigured[id] = true;
+            if (Number(hp.timeoutSec) > 0) { this._hostTimeouts[id] = Number(hp.timeoutSec); out.providers[id].timeoutSec = Number(hp.timeoutSec); }
+            if (id === 'local' && hp.model) out.providers[id].model = hp.model;
           }
           const byId = new Map(out.models.map((m) => [m.id, m]));
           for (const hm of hr.data.models || []) {
@@ -416,7 +562,7 @@ export class NativeAi {
             this.MODELS[hm.id] = { label: hm.label || hm.id, provider: hm.provider, adaptive: !!hm.effort };
           }
           out.models = [...byId.values()];
-          if (!hasLocal && hr.data.configured) {
+          if (!hasOwn && hr.data.configured) {
             out.provider = hr.data.provider || out.provider;
             out.model = hr.data.model || out.model;
             out.effort = hr.data.effort || out.effort;
@@ -434,30 +580,42 @@ export class NativeAi {
   }
 
   /** Same rule as server.js resolveEngine: the model decides the provider. */
-  _engine(input, keys) {
+  /** Same rule as server.js resolveEngine: the model decides the provider. For a local model, `key` is its settings. */
+  _engine(input, keys, local) {
     const MODELS = this.MODELS;
-    const provider = MODELS[input.model] ? MODELS[input.model].provider : (PROVIDERS[input.provider] ? input.provider : this.defaultProvider(keys));
-    const model = MODELS[input.model] ? input.model : PROVIDERS[provider].fallbackModel;
-    if (!MODELS[model]) MODELS[model] = { ...BUILTIN_MODELS[model] };
+    const provider = MODELS[input.model] ? MODELS[input.model].provider : (PROVIDERS[input.provider] ? input.provider : this.defaultProvider(keys, local));
+    const model = MODELS[input.model] ? input.model : provider === 'local' ? this._seedLocal(local) : PROVIDERS[provider].fallbackModel;
+    if (model && !MODELS[model]) MODELS[model] = provider === 'local' ? { label: localWireModel(model), provider: 'local', adaptive: false } : { ...BUILTIN_MODELS[model] };
     const effort = EFFORTS.includes(input.effort) ? input.effort : DEFAULT_EFFORT;
-    return { provider, model, effort, p: PROVIDERS[provider], key: keys[provider] };
+    const key = provider === 'local' ? (local.configured ? local : null) : keys[provider];
+    return { provider, model, effort, p: PROVIDERS[provider], key };
   }
 
-  _noKey(p) { return reply(503, { error: `No ${p.label} API key. Add your ${p.keyName} in You > Connections > AI coach.` }); }
+  _noKey(p, provider) {
+    if (provider === 'local') return reply(503, { error: 'No local model set up. Add its URL and model in You > Connections > AI coach.' });
+    return reply(503, { error: `No ${p.label} API key. Add your ${p.keyName} in You > Connections > AI coach.` });
+  }
 
-  _failed(err, p) {
+  _failed(err, p, provider) {
     const aborted = err && err.name === 'AbortError';
     if (aborted) throw err; // the app cancelled (Stop / timeout): let its fetch reject like a real one
     const msg = (err && err.message) || String(err);
     if (/timed? ?out|timeout/i.test(msg)) return reply(504, { error: `${p.label} did not answer in time.` });
+    if (provider === 'local') return reply(502, { error: `Could not reach your local model server (${msg}). Check its URL and that it is running.` });
     return reply(502, { error: `Could not reach the ${p.label} API (${msg}). Check your internet connection.` });
   }
 
-  async _tryHostCall(path, input, localKey, p, signal) {
+  /** How long to wait for the Home Server: as long as it said it waits for this provider, plus a margin. */
+  _hostWaitMs(provider) {
+    const secs = this._hostTimeouts[provider];
+    return secs > 0 ? Math.max(UPSTREAM_TIMEOUT_MS, secs * 1000 + HOST_WAIT_MARGIN_MS) : UPSTREAM_TIMEOUT_MS;
+  }
+
+  async _tryHostCall(path, input, localKey, p, signal, provider) {
     const hostCfg = await this._hostConfig();
     if (!hostCfg) return null;
     try {
-      const r = await this._hostRequest(hostCfg, path, 'POST', input, signal, UPSTREAM_TIMEOUT_MS);
+      const r = await this._hostRequest(hostCfg, path, 'POST', input, signal, this._hostWaitMs(provider));
       if (r.status === 200) return reply(200, r.data);
       if (r.status === 401 || r.status === 403) {
         if (localKey) return null;
@@ -494,16 +652,17 @@ export class NativeAi {
   async coach(input, signal) {
     const prompt = typeof input.prompt === 'string' ? input.prompt : '';
     if (!prompt.trim() || prompt.length > 100000) return reply(400, { error: 'A prompt of 1-100000 characters is required.' });
-    const { provider, model, effort, p, key } = this._engine(input, await this.keys());
-    const proxied = await this._tryHostCall('/api/coach', input, key, p, signal);
+    const { provider, model, effort, p, key } = this._engine(input, await this.keys(), await this.localSettings());
+    const proxied = await this._tryHostCall('/api/coach', input, key, p, signal, provider);
     if (proxied) return proxied;
-    if (!key) return this._noKey(p);
+    if (!key) return this._noKey(p, provider);
     let out;
     try {
       out = provider === 'gemini' ? await this.callGemini(this.build.buildGeminiRequest(prompt, model, effort), model, key, signal)
         : provider === 'openai' ? await this.callOpenAi(this.build.buildOpenAiCoachRequest(prompt, model, effort), key, signal)
-          : await this.callClaude(this.build.buildClaudeRequest(prompt, model, effort), key, signal);
-    } catch (e) { return this._failed(e, p); }
+          : provider === 'local' ? await this.callLocal(this.build.buildLocalCoachRequest(prompt, model), key, signal)
+            : await this.callClaude(this.build.buildClaudeRequest(prompt, model, effort), key, signal);
+    } catch (e) { return this._failed(e, p, provider); }
     if (out.error) return reply(502, { error: out.error, upstreamStatus: out.upstreamStatus });
     const shownEffort = this.MODELS[model].adaptive ? effort : null;
     return reply(200, { text: out.text, thinking: out.thinking, provider, model: out.model, effort: shownEffort, stopReason: out.stopReason, usage: out.usage });
@@ -512,20 +671,21 @@ export class NativeAi {
   async ask(input, signal) {
     const v = validateAsk(input);
     if (v.error) return reply(400, { error: v.error });
-    const { provider, model, effort, p, key } = this._engine(input, await this.keys());
-    const proxied = await this._tryHostCall('/api/ask', input, key, p, signal);
+    const { provider, model, effort, p, key } = this._engine(input, await this.keys(), await this.localSettings());
+    const proxied = await this._tryHostCall('/api/ask', input, key, p, signal, provider);
     if (proxied) return proxied;
-    if (!key) return this._noKey(p);
+    if (!key) return this._noKey(p, provider);
     let out;
     try {
       if (provider === 'gemini') out = await this.callGemini(this.build.buildGeminiAskRequest(v.messages, v.context, effort, model), model, key, signal);
       else if (provider === 'openai') out = await this.callOpenAi(this.build.buildOpenAiAskRequest(v.messages, v.context, model, effort), key, signal);
+      else if (provider === 'local') out = await this.callLocal(this.build.buildLocalAskRequest(v.messages, v.context, model), key, signal);
       else {
         out = await this.callClaude(this.build.buildClaudeAskRequest(v.messages, v.context, model, effort), key, signal);
         // An account that does not accept the fallback option gets the same question without it.
         if (out.error && out.upstreamStatus === 400 && /fallback/i.test(out.log || '')) out = await this.callClaude(this.build.buildClaudeAskRequest(v.messages, v.context, model, effort, false), key, signal);
       }
-    } catch (e) { return this._failed(e, p); }
+    } catch (e) { return this._failed(e, p, provider); }
     if (out.error) return reply(502, { error: out.error, upstreamStatus: out.upstreamStatus });
     const refused = out.stopReason === 'refusal' && !out.text.trim();
     const text = refused ? 'I can\'t answer that one. Try asking it another way, or about a specific part of your training.' : out.text;

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { NativeAi, builders, BUILTIN_MODELS, validateAsk, prettyOpenAiName, openAiChat, ASK_SYSTEM_PROMPT } from '../src/native-ai.js';
+import { NativeAi, builders, BUILTIN_MODELS, validateAsk, prettyOpenAiName, openAiChat, ASK_SYSTEM_PROMPT, parseLocal, localTimeoutSec } from '../src/native-ai.js';
 
 const require = createRequire(import.meta.url);
 const server = require('../../server.js');
@@ -34,11 +34,38 @@ test('request bodies are identical to server.js for every provider and model', (
     }
   }
   assert.equal(ASK_SYSTEM_PROMPT, server.ASK_SYSTEM_PROMPT);
+  for (const model of ['local:qwen3:30b', 'local:org/model-Q4_K_M']) {
+    for (const prompt of ['PROMPT', 'Build it.\nReturn ONLY JSON matching: {}', 'ANSWER with only this JSON: {}']) {
+      assert.deepEqual(b.buildLocalCoachRequest(prompt, model), server.buildLocalCoachRequest(prompt, model), `coach local ${model} ${prompt}`);
+    }
+    for (const ctx of ['DATA', '']) assert.deepEqual(b.buildLocalAskRequest(messages, ctx, model), server.buildLocalAskRequest(messages, ctx, model), `ask local ${model}`);
+  }
+});
+
+test('local model replies are read the same way as server.js', () => {
+  const cases = [
+    [200, { choices: [{ finish_reason: 'stop', message: { content: '<think>Hm.</think>\nHi', reasoning_content: 'R' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }],
+    [200, { choices: [{ finish_reason: 'length', message: { content: [{ type: 'text', text: 'A' }], reasoning: 'R2' } }] }],
+    [200, { choices: [] }],
+    [500, { error: 'boom' }],
+    [429, { detail: 'Too many requests' }]
+  ];
+  for (const [status, data] of cases) {
+    const phone = parseLocal(status, data, 'local:m'), pc = server.parseLocal(status, data, 'local:m');
+    // Same reply; error hints name the phone's settings instead of .env.
+    if (pc.error) assert.equal(phone.error.split('.')[0], pc.error.split('.')[0]);
+    else { delete pc.message; assert.deepEqual(phone, pc); }
+  }
+  assert.match(parseLocal(401, {}, 'local:m').error, /API key in You > Connections > AI coach/);
+  assert.match(parseLocal(404, {}, 'local:m').error, /URL .* in You > Connections > AI coach/);
+  for (const v of ['', 'x', '5', '900', '99999']) assert.equal(localTimeoutSec(v), server.localTimeoutSec(v), v);
 });
 
 test('model list, validation and name helpers match server.js', () => {
-  for (const [id, m] of Object.entries(server.MODELS)) assert.deepEqual(BUILTIN_MODELS[id], m, id);
-  assert.deepEqual(Object.keys(BUILTIN_MODELS).sort(), Object.keys(server.MODELS).sort());
+  // server.js reads the repo's .env, which may set up a local model: compare the built-in cloud models.
+  const cloud = Object.fromEntries(Object.entries(server.MODELS).filter(([, m]) => m.provider !== 'local'));
+  for (const [id, m] of Object.entries(cloud)) assert.deepEqual(BUILTIN_MODELS[id], m, id);
+  assert.deepEqual(Object.keys(BUILTIN_MODELS).sort(), Object.keys(cloud).sort());
   for (const id of ['gpt-6.1-sol', 'o4-mini', 'chatgpt-4o-latest', 'gpt-4', 'gpt-5-2025-08-07', 'gpt-6-audio']) {
     assert.equal(openAiChat(id), server.openAiChat(id), id);
     assert.equal(prettyOpenAiName(id), server.prettyOpenAiName(id), id);
@@ -250,6 +277,144 @@ test('host AI proxy uses Home Server .env keys when reachable and falls back to 
   const bad = await ai.route('/api/ask', 'POST', new URLSearchParams(), JSON.stringify({ messages: [{ role: 'user', content: 'How is my CTL?' }] }));
   assert.equal(bad.status, 401);
   assert.match(bad.body.error, /Re-pair/i);
+});
+
+const LOCAL_URL = 'https://webui.tailnet.ts.net/api';
+const localOk = (content, extra = {}) => ({ status: 200, data: { model: 'qwen3:30b', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content, ...extra } }], usage: { prompt_tokens: 40, completion_tokens: 8 } } });
+
+test('local model settings: https only, a model is needed, blank key and timeout keep the saved ones', async () => {
+  const prefs = memPrefs();
+  const ai = new NativeAi({ http: fakeHttp(() => ({ status: 500, data: {} })), prefs });
+  let st = await ai.status();
+  assert.equal(st.providers.local.configured, false);
+  assert.equal(st.providers.local.model, '');
+  assert.equal(st.providers.local.timeoutSec, 600);
+  await assert.rejects(ai.setLocal({ baseUrl: 'http://192.168.1.10:3000/api', model: 'm' }), /must start with https:\/\//);
+  await assert.rejects(ai.setLocal({ baseUrl: 'webui/api', model: 'm' }), /must start with https:\/\//);
+  await assert.rejects(ai.setLocal({ baseUrl: LOCAL_URL }), /model name/);
+  await assert.rejects(ai.setLocal({ baseUrl: LOCAL_URL, model: 'm', timeoutSec: 10 }), /30 and 3600/);
+  await assert.rejects(ai.setLocal({ baseUrl: LOCAL_URL, model: 'm', timeoutSec: 'soon' }), /30 and 3600/);
+  await ai.setLocal({ baseUrl: `${LOCAL_URL}/`, model: ' local:qwen3:30b ', apiKey: ' sk-owui-1 ', timeoutSec: '900' });
+  assert.deepEqual(JSON.parse(prefs.m.get('ai_local')), { baseUrl: LOCAL_URL, model: 'qwen3:30b', apiKey: 'sk-owui-1', timeoutSec: 900 });
+  assert.equal(prefs.m.get('ai_keys'), undefined, 'not mixed into the cloud keys');
+  await ai.setLocal({ baseUrl: LOCAL_URL, model: 'qwen3:8b', apiKey: '', timeoutSec: '' });
+  assert.deepEqual(JSON.parse(prefs.m.get('ai_local')), { baseUrl: LOCAL_URL, model: 'qwen3:8b', apiKey: 'sk-owui-1', timeoutSec: 900 });
+  st = await ai.status();
+  assert.equal(st.provider, 'local', 'the only provider set up becomes the default');
+  assert.equal(st.configured, true);
+  assert.equal(st.model, 'local:qwen3:8b');
+  assert.deepEqual(st.providers.local, { label: 'Local model', configured: true, model: 'local:qwen3:8b', timeoutSec: 900 });
+  assert.equal(st.providers.claude.timeoutSec, 180);
+  assert.ok(st.models.some((m) => m.id === 'local:qwen3:8b' && m.provider === 'local' && m.effort === false));
+  await ai.removeLocal();
+  assert.equal(prefs.m.has('ai_local'), false);
+  assert.equal((await ai.status()).providers.local.configured, false);
+  assert.ok(!(await ai.status()).models.some((m) => m.provider === 'local'));
+});
+
+test('local model: calls the server from the phone with its key and its own timeout', async () => {
+  const http = fakeHttp((o) => {
+    if (o.url === `${LOCAL_URL}/models`) return { status: 200, data: { data: [{ id: 'qwen3:8b', name: 'Qwen3 8B' }, { id: 'nomic-embed-text' }, { id: 'gpt-oss-20b' }] } };
+    if (o.data.response_format) return localOk('{"workout":{}}', { reasoning_content: 'Planning.' });
+    return localOk('<think>Looking.</think>Local answer.');
+  });
+  const ai = new NativeAi({ http, prefs: memPrefs() });
+  const none = await ai.route('/api/coach', 'POST', new URLSearchParams(), JSON.stringify({ prompt: 'p', provider: 'local' }));
+  assert.equal(none.status, 503);
+  assert.match(none.body.error, /No local model set up/);
+  await ai.setLocal({ baseUrl: LOCAL_URL, model: 'qwen3:8b', apiKey: 'sk-owui-1', timeoutSec: 900 });
+
+  let r = await ai.route('/api/coach', 'POST', new URLSearchParams(), JSON.stringify({ prompt: 'Build it.\nReturn ONLY JSON matching: {}', provider: 'local', effort: 'high' }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { text: '{"workout":{}}', thinking: 'Planning.', provider: 'local', model: 'local:qwen3:8b', effort: null, stopReason: 'end_turn', usage: { input_tokens: 40, output_tokens: 8, cache_read_input_tokens: 0 } });
+  let call = http.log.at(-1);
+  assert.equal(call.url, `${LOCAL_URL}/chat/completions`);
+  assert.equal(call.headers.Authorization, 'Bearer sk-owui-1');
+  assert.equal(call.readTimeout, 900000);
+  assert.deepEqual(call.data, server.buildLocalCoachRequest('Build it.\nReturn ONLY JSON matching: {}', 'local:qwen3:8b'));
+
+  const msgs = [{ role: 'user', content: 'How was my week?' }];
+  r = await ai.route('/api/ask', 'POST', new URLSearchParams(), JSON.stringify({ messages: msgs, context: 'DATA', model: 'local:qwen3:8b' }));
+  assert.equal(r.body.text, 'Local answer.');
+  assert.equal(r.body.refused, false);
+  assert.deepEqual(http.log.at(-1).data, server.buildLocalAskRequest(msgs, 'DATA', 'local:qwen3:8b'));
+
+  // The model list: prefixed, without embedding models, sent with the key.
+  const st = await ai.route('/api/coach/status', 'GET', new URLSearchParams('refresh=1'), '');
+  assert.deepEqual(st.body.models.filter((m) => m.provider === 'local').map((m) => `${m.id}=${m.label}`), ['local:qwen3:8b=Qwen3 8B', 'local:gpt-oss-20b=gpt-oss-20b']);
+  assert.equal(st.body.catalog.local.source, 'live');
+  assert.equal(http.log.find((o) => o.url === `${LOCAL_URL}/models`).headers.Authorization, 'Bearer sk-owui-1');
+  // A local model named like a cloud one still goes to the local server.
+  r = await ai.route('/api/coach', 'POST', new URLSearchParams(), JSON.stringify({ prompt: 'p', model: 'local:gpt-oss-20b' }));
+  assert.equal(r.body.provider, 'local');
+  assert.equal(http.log.at(-1).data.model, 'gpt-oss-20b');
+});
+
+test('local model: retries without JSON mode, explains errors and an unreachable server', async () => {
+  let mode = 'rejectJson';
+  const http = fakeHttp((o) => {
+    if (mode === 'down') throw new Error('Unable to resolve host');
+    if (mode === 'missing') return { status: 404, data: { detail: 'Model not found' } };
+    if (o.data.response_format) return { status: 400, data: { error: { message: 'response_format is not supported' } } };
+    return localOk('{}');
+  });
+  const ai = new NativeAi({ http, prefs: memPrefs() });
+  await ai.setLocal({ baseUrl: LOCAL_URL, model: 'm' });
+  const coach = () => ai.route('/api/coach', 'POST', new URLSearchParams(), JSON.stringify({ prompt: 'Return ONLY JSON: {}', provider: 'local' }));
+  let r = await coach();
+  assert.equal(r.status, 200);
+  assert.equal(http.log.length, 2);
+  assert.ok(http.log[0].data.response_format && !('response_format' in http.log[1].data));
+  assert.equal(http.log[0].headers.Authorization, undefined, 'no key, no Authorization header');
+  mode = 'missing';
+  r = await coach();
+  assert.equal(r.status, 502);
+  assert.match(r.body.error, /^Local model error 404: Model not found\. Check the local model URL/);
+  mode = 'down';
+  r = await coach();
+  assert.equal(r.status, 502);
+  assert.match(r.body.error, /Could not reach your local model server \(Unable to resolve host\)/);
+});
+
+test('local model through the Home Server: its timeout counts there, and the phone falls back to its own settings', async () => {
+  let hostLocal = true;
+  const http = fakeHttp((o) => {
+    if (o.url.startsWith('https://mac-mini.tailnet.ts.net/')) {
+      if (o.url.includes('/api/coach/status')) {
+        return { status: 200, data: {
+          configured: true, provider: 'local', model: 'local:big-model', effort: 'low',
+          providers: { claude: { label: 'Claude', configured: false, timeoutSec: 180 }, local: { label: 'Local model', configured: hostLocal, model: hostLocal ? 'local:big-model' : '', timeoutSec: 1200 } },
+          models: hostLocal ? [{ id: 'local:big-model', label: 'Big Model', provider: 'local', effort: false }] : []
+        } };
+      }
+      if (!hostLocal) return { status: 503, data: { error: 'No local model set up.' } };
+      return { status: 200, data: { text: 'Answer via Home Server', provider: 'local', model: 'local:big-model', effort: null } };
+    }
+    if (o.url.startsWith(LOCAL_URL)) return localOk('Answer from the phone');
+    return { status: 500, data: {} };
+  });
+  const ai = new NativeAi({ http, prefs: memPrefs(), host: { getConfig: async () => ({ url: 'https://mac-mini.tailnet.ts.net', token: 'tok123', useHostAi: true }) } });
+  await ai.setLocal({ baseUrl: LOCAL_URL, model: 'small', timeoutSec: 120 });
+
+  let st = await ai.status();
+  assert.equal(ai.hostConfigured.local, true);
+  assert.equal(st.providers.local.timeoutSec, 1200, 'the page waits as long as the Home Server does');
+  assert.equal(st.providers.local.model, 'local:big-model');
+  let r = await ai.route('/api/ask', 'POST', new URLSearchParams(), JSON.stringify({ messages: [{ role: 'user', content: 'q' }], provider: 'local' }));
+  assert.equal(r.body.text, 'Answer via Home Server');
+  const proxied = http.log.at(-1);
+  assert.equal(proxied.url, 'https://mac-mini.tailnet.ts.net/api/ask');
+  assert.equal(proxied.readTimeout, 1210000, 'Home Server timeout plus a margin, not the phone setting');
+
+  // The Home Server has no local model: the phone uses its own, with its own timeout.
+  hostLocal = false;
+  st = await ai.status();
+  assert.equal(ai.hostConfigured.local, undefined);
+  assert.equal(st.providers.local.timeoutSec, 120);
+  r = await ai.route('/api/ask', 'POST', new URLSearchParams(), JSON.stringify({ messages: [{ role: 'user', content: 'q' }], provider: 'local' }));
+  assert.equal(r.body.text, 'Answer from the phone');
+  assert.equal(http.log.at(-1).url, `${LOCAL_URL}/chat/completions`);
+  assert.equal(http.log.at(-1).readTimeout, 120000);
 });
 
 test('Send to Hevy goes through the paired computer, also with its AI switched off', async () => {
