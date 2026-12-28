@@ -280,18 +280,19 @@ test('host AI proxy uses Home Server .env keys when reachable and falls back to 
 });
 
 const LOCAL_URL = 'https://webui.tailnet.ts.net/api';
+/** The local server's model list at LOCAL_URL/models, in front of another handler. */
+const withModels = (ids, handler) => (o) => (o.url === `${LOCAL_URL}/models` ? { status: 200, data: { data: ids.map((id) => ({ id })) } } : handler(o));
 const localOk = (content, extra = {}) => ({ status: 200, data: { model: 'qwen3:30b', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content, ...extra } }], usage: { prompt_tokens: 40, completion_tokens: 8 } } });
 
-test('local model settings: https only, a model is needed, blank key and timeout keep the saved ones', async () => {
+test('local model settings: https only, the model is from the server list, blank key and timeout keep the saved ones', async () => {
   const prefs = memPrefs();
-  const ai = new NativeAi({ http: fakeHttp(() => ({ status: 500, data: {} })), prefs });
+  const ai = new NativeAi({ http: fakeHttp(withModels(['qwen3:30b', 'qwen3:8b'], () => ({ status: 500, data: {} }))), prefs });
   let st = await ai.status();
   assert.equal(st.providers.local.configured, false);
   assert.equal(st.providers.local.model, '');
   assert.equal(st.providers.local.timeoutSec, 600);
   await assert.rejects(ai.setLocal({ baseUrl: 'http://192.168.1.10:3000/api', model: 'm' }), /must start with https:\/\//);
   await assert.rejects(ai.setLocal({ baseUrl: 'webui/api', model: 'm' }), /must start with https:\/\//);
-  await assert.rejects(ai.setLocal({ baseUrl: LOCAL_URL }), /model name/);
   await assert.rejects(ai.setLocal({ baseUrl: LOCAL_URL, model: 'm', timeoutSec: 10 }), /30 and 3600/);
   await assert.rejects(ai.setLocal({ baseUrl: LOCAL_URL, model: 'm', timeoutSec: 'soon' }), /30 and 3600/);
   await ai.setLocal({ baseUrl: `${LOCAL_URL}/`, model: ' local:qwen3:30b ', apiKey: ' sk-owui-1 ', timeoutSec: '900' });
@@ -310,6 +311,46 @@ test('local model settings: https only, a model is needed, blank key and timeout
   assert.equal(prefs.m.has('ai_local'), false);
   assert.equal((await ai.status()).providers.local.configured, false);
   assert.ok(!(await ai.status()).models.some((m) => m.provider === 'local'));
+});
+
+test('local model settings: Save reads the server list; a refused key or URL saves nothing; the model is picked from the list', async () => {
+  const MODELS = [{ id: 'Qwen3.8-27B-UD-Q4_K_XL', name: 'Qwen3.8 27B (Q4, 224K)' }, { id: 'Qwen3.8-27B-UD-Q5_K_XL', name: 'Qwen3.8 27B (Q5 168K)' }, { id: 'Qwen3-Embedding-0.6B' }];
+  let up = true;
+  const http = fakeHttp((o) => {
+    if (!up) throw new Error('Unable to resolve host');
+    if (o.headers.Authorization !== 'Bearer sk-owui-1') return { status: 401, data: { detail: 'Not authenticated' } };
+    if (o.url === `${LOCAL_URL}/models`) return { status: 200, data: { data: MODELS } };
+    return { status: 404, data: { detail: 'Not Found' } };
+  });
+  const prefs = memPrefs();
+  const ai = new NativeAi({ http, prefs });
+  const saved = () => JSON.parse(prefs.m.get('ai_local'));
+  // A wrong key is refused by the server: nothing is saved, and the message says to check the key.
+  await assert.rejects(ai.setLocal({ baseUrl: LOCAL_URL, apiKey: 'sk-owui-old' }), /refused the model list \(Not authenticated, HTTP 401\)\. Nothing was saved\. Check the API key/);
+  assert.equal(prefs.m.has('ai_local'), false);
+  // The right key: the server's first chat model, and the whole list is ready to pick from at once.
+  assert.deepEqual(await ai.setLocal({ baseUrl: LOCAL_URL, apiKey: 'sk-owui-1' }), { model: 'Qwen3.8-27B-UD-Q4_K_XL', label: 'Qwen3.8 27B (Q4, 224K)', count: 2, warning: '' });
+  assert.equal(http.log.at(-1).url, `${LOCAL_URL}/models`);
+  const st = await ai.status();
+  assert.equal(st.catalog.local.source, 'live');
+  assert.deepEqual(st.models.filter((m) => m.provider === 'local').map((m) => m.id), ['local:Qwen3.8-27B-UD-Q4_K_XL', 'local:Qwen3.8-27B-UD-Q5_K_XL']);
+  // Picking another from the list needs no network; Save then keeps it while the server still has it.
+  const calls = http.log.length;
+  await ai.setLocalModel('local:Qwen3.8-27B-UD-Q5_K_XL');
+  assert.equal(http.log.length, calls);
+  assert.equal(saved().model, 'Qwen3.8-27B-UD-Q5_K_XL');
+  assert.equal((await ai.setLocal({ baseUrl: LOCAL_URL, timeoutSec: 900 })).model, 'Qwen3.8-27B-UD-Q5_K_XL');
+  // A model the server no longer has falls back to its first.
+  assert.equal((await ai.setLocal({ baseUrl: LOCAL_URL, model: 'gone-model' })).model, 'Qwen3.8-27B-UD-Q4_K_XL');
+  // A wrong URL is refused too.
+  await assert.rejects(ai.setLocal({ baseUrl: 'https://webui.tailnet.ts.net/wrong' }), /Not Found, HTTP 404\)\. Nothing was saved\. Check the URL/);
+  assert.equal(saved().baseUrl, LOCAL_URL);
+  // Unreachable: the same server keeps its model and saves the rest with a warning; a new one cannot be saved.
+  up = false;
+  const r = await ai.setLocal({ baseUrl: LOCAL_URL, timeoutSec: 1200 });
+  assert.deepEqual([r.model, saved().timeoutSec], ['Qwen3.8-27B-UD-Q4_K_XL', 1200]);
+  assert.match(r.warning, /could not be reached \(Unable to resolve host\)/);
+  await assert.rejects(ai.setLocal({ baseUrl: 'https://new.example.com/api' }), /Could not reach https:\/\/new\.example\.com\/api\/models .* Nothing was saved\./);
 });
 
 test('local model: calls the server from the phone with its key and its own timeout', async () => {
@@ -352,14 +393,15 @@ test('local model: calls the server from the phone with its key and its own time
 
 test('local model: retries without JSON mode, explains errors and an unreachable server', async () => {
   let mode = 'rejectJson';
-  const http = fakeHttp((o) => {
+  const http = fakeHttp(withModels(['m'], (o) => {
     if (mode === 'down') throw new Error('Unable to resolve host');
     if (mode === 'missing') return { status: 404, data: { detail: 'Model not found' } };
     if (o.data.response_format) return { status: 400, data: { error: { message: 'response_format is not supported' } } };
     return localOk('{}');
-  });
+  }));
   const ai = new NativeAi({ http, prefs: memPrefs() });
   await ai.setLocal({ baseUrl: LOCAL_URL, model: 'm' });
+  http.log.length = 0; // Save read the model list
   const coach = () => ai.route('/api/coach', 'POST', new URLSearchParams(), JSON.stringify({ prompt: 'Return ONLY JSON: {}', provider: 'local' }));
   let r = await coach();
   assert.equal(r.status, 200);
@@ -390,6 +432,7 @@ test('local model through the Home Server: its timeout counts there, and the pho
       if (!hostLocal) return { status: 503, data: { error: 'No local model set up.' } };
       return { status: 200, data: { text: 'Answer via Home Server', provider: 'local', model: 'local:big-model', effort: null } };
     }
+    if (o.url === `${LOCAL_URL}/models`) return { status: 200, data: { data: [{ id: 'small' }] } };
     if (o.url.startsWith(LOCAL_URL)) return localOk('Answer from the phone');
     return { status: 500, data: {} };
   });

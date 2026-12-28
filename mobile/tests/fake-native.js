@@ -104,8 +104,8 @@
       }
       // ------------------------------------------------------------ AI (local model) --
       if (u.host === 'webui.test') {
-        if (opts.headers.Authorization !== 'Bearer owui-key') return { status: 401, headers: {}, data: { detail: 'Not authenticated' } };
-        if (u.pathname === '/api/models') return ok({ data: [{ id: 'qwen3:8b', name: 'Qwen3 8B' }, { id: 'nomic-embed-text' }] });
+        if (opts.headers.Authorization !== 'Bearer sk-owui-test-key-1234') return { status: 401, headers: {}, data: { detail: 'Not authenticated' } };
+        if (u.pathname === '/api/models') return ok({ data: [{ id: 'qwen3:8b', name: 'Qwen3 8B' }, { id: 'gemma3:4b', name: 'Gemma 3 4B' }, { id: 'nomic-embed-text' }] });
         if (u.pathname === '/api/chat/completions') {
           return ok({ model: opts.data.model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '<think>Counting.</think>Local: you rode **1 ride** this week.' } }], usage: { prompt_tokens: 800, completion_tokens: 20 } });
         }

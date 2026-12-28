@@ -792,21 +792,36 @@ async function brokerFlow(browser, errors) {
     // The phone's own local model: https only, saved apart from the keys, used when picked, with its own timeout.
     assert.equal(await page.locator('#nativeAiLocal').evaluate((d) => d.open), true, 'open while no Home Server handles AI');
     assert.equal(await page.locator('#nativeAiLocalHostNote').isVisible(), false);
+    assert.equal(await page.locator('#nativeAiLocalModelGroup').isVisible(), false, 'no model list before the server is read');
+    assert.equal(await page.locator('#nativeAiLocalKey').getAttribute('type'), 'text', 'the key can be read while it is entered');
     await page.locator('#nativeAiLocalUrl').fill('http://192.168.1.20:3000/api');
-    await page.locator('#nativeAiLocalModel').fill('qwen3:8b');
     await page.locator('#btnNativeAiSaveLocal').click();
     await page.locator('.toast-msg', { hasText: 'must start with https://' }).first().waitFor();
     await page.locator('#nativeAiLocalUrl').fill('https://webui.test/api/');
-    await page.locator('#nativeAiLocalKey').fill('owui-key');
     await page.locator('#nativeAiLocalTimeout').fill('900');
+    // A key the server refuses saves nothing.
+    await page.locator('#nativeAiLocalKey').fill('sk-owui-old-key-9999');
     await page.locator('#btnNativeAiSaveLocal').click();
-    await page.locator('.toast-msg', { hasText: 'Local model saved on this phone' }).first().waitFor();
+    await page.locator('.toast-msg', { hasText: 'Not authenticated, HTTP 401). Nothing was saved. Check the API key' }).first().waitFor();
+    assert.equal(await page.locator('#btnNativeAiRemoveLocal').isVisible(), false);
+    // The right key: Save reads the list, starts with its first model, and the model list appears.
+    await page.locator('#nativeAiLocalKey').fill('sk-owui-test-key-1234');
+    await page.locator('#btnNativeAiSaveLocal').click();
+    await page.locator('.toast-msg', { hasText: 'Local model saved on this phone: Qwen3 8B. Your server has 2 models; pick one under Model.' }).first().waitFor();
+    await page.locator('#nativeAiLocalModelGroup').waitFor();
+    assert.deepEqual(await page.locator('#nativeAiLocalModel option').evaluateAll((os) => os.map((o) => [o.value, o.textContent])), [['qwen3:8b', 'Qwen3 8B'], ['gemma3:4b', 'Gemma 3 4B']]);
+    assert.equal(await page.locator('#nativeAiLocalModel').inputValue(), 'qwen3:8b');
+    assert.equal(await page.locator('#nativeAiLocalKeySaved').innerText(), 'Saved key: sk-owu...1234');
+    // Picking a model uses it at once, everywhere.
+    await page.locator('#nativeAiLocalModel').selectOption('gemma3:4b');
+    await page.waitForFunction(() => app.aiCoach.model === 'local:gemma3:4b' && app.aiCoach.provider === 'local');
+    await page.locator('#nativeAiLocalModel').selectOption('qwen3:8b');
+    await page.waitForFunction(() => app.aiCoach.model === 'local:qwen3:8b');
     await page.waitForFunction(() => VeloAiCoach.SERVER_MODELS['local:qwen3:8b']);
     assert.equal(await page.locator('#nativeAiLocalUrl').inputValue(), 'https://webui.test/api');
     assert.equal(await page.locator('#nativeAiLocalKey').inputValue(), '');
-    assert.match(await page.locator('#nativeAiLocalKey').getAttribute('placeholder'), /Saved \(\.\.\.-key\)/);
     assert.equal(await page.locator('#btnNativeAiRemoveLocal').isVisible(), true);
-    assert.equal(await page.evaluate(() => Object.keys(localStorage).some((x) => (localStorage.getItem(x) || '').includes('owui-key'))), false, 'the local key stays out of WebView storage');
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).some((x) => (localStorage.getItem(x) || '').includes('sk-owui-test-key-1234'))), false, 'the local key stays out of WebView storage');
     await page.locator('#selectCoachProvider').selectOption('local');
     await page.waitForFunction(() => app.aiCoach.provider === 'local' && app.aiCoach.isLive);
     assert.match(await page.locator('#aiCoachEngineDetail').innerText(), /Ready\. Requests go from this phone to your local model \(Qwen3 8B\)/);
@@ -817,7 +832,7 @@ async function brokerFlow(browser, errors) {
     await page.locator('#askForm').evaluate((f) => f.requestSubmit());
     await page.locator('#askThread', { hasText: 'Local: you rode 1 ride this week' }).waitFor({ timeout: 15000 });
     const localCall = await page.evaluate(() => __nativeLog.http.filter((r) => r.url === 'https://webui.test/api/chat/completions').at(-1));
-    assert.equal(localCall.headers.Authorization, 'Bearer owui-key');
+    assert.equal(localCall.headers.Authorization, 'Bearer sk-owui-test-key-1234');
     assert.equal(localCall.readTimeout, 900000);
     assert.equal(localCall.data.model, 'qwen3:8b');
     assert.match(localCall.data.messages[0].content, /TRAINING DATA\n/);
@@ -827,7 +842,7 @@ async function brokerFlow(browser, errors) {
     await page.locator('.toast-msg', { hasText: 'Local model removed' }).first().waitFor();
     await page.locator('#selectCoachProvider').selectOption('claude');
     await page.waitForFunction(() => app.aiCoach.provider === 'claude' && app.aiCoach.isLive);
-    step('Local model: http is refused, https is saved on the phone, its list and timeout are used, the chat goes to it, and it can be removed');
+    step('Local model: http is refused, a refused key saves nothing, Save reads the server list into a model dropdown that switches the model at once, the saved key shows its ends; its list and timeout are used, the chat goes to it, and it can be removed');
 
     await page.evaluate(() => app.closeModal('settingsModal'));
     await page.evaluate(() => ApexNative.shell.go('train/ask'));

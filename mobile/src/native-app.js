@@ -83,7 +83,7 @@ const TOAST_TEXT = [
   [/Allow Bluetooth for localhost in Chrome site settings\./, 'Allow "Nearby devices" for Apex Velo in Android settings.'],
   [/Web Bluetooth needs Chrome, Edge or Brave on https:\/\/ or localhost\./, 'Bluetooth is not available on this phone.'],
   [/Server found, but no \w+ yet\. Add it to \.env and restart the app server \([^)]*\)\./, 'No API key for this AI engine yet. Add it in You > Connections > AI coach.'],
-  [/Server found, but no local model is set up\. Add LOCAL_AI_BASE_URL and LOCAL_AI_MODEL to \.env and restart the app server \([^)]*\)\./, 'No local model set up yet. Add its URL and model in You > Connections > AI coach.'],
+  [/Server found, but no local model is set up\. Add LOCAL_AI_BASE_URL (and LOCAL_AI_MODEL )?to \.env and restart the app server \([^)]*\)\./, 'No local model set up yet. Add its URL in You > Connections > AI coach.'],
   [/Check LOCAL_AI_BASE_URL, LOCAL_AI_API_KEY and that the server is running\./, 'Check the local model URL and key in You > Connections > AI coach, and that the server is running.'],
   [/Local server not running - open the app with (?:Launch-Apex-Velo\.bat|npm start) to use ([^.]+)\./, 'Add an API key in You > Connections > AI coach to use $1.'],
   [/The AI coach is offline - open the app with (?:Launch-Apex-Velo\.bat|npm start) and add an API key\./, 'The AI coach needs an API key: add one in You > Connections > AI coach.']
@@ -126,12 +126,9 @@ function aiLocalSection() {
               <input type="url" id="nativeAiLocalUrl" class="input-field" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://webui.example.com/api">
             </div>
             <div class="form-group">
-              <label for="nativeAiLocalModel">Model</label>
-              <input type="text" id="nativeAiLocalModel" class="input-field" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="qwen3:30b">
-            </div>
-            <div class="form-group">
               <label for="nativeAiLocalKey">API key (optional)</label>
-              <input type="password" id="nativeAiLocalKey" class="input-field" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Only if your server asks for one">
+              <input type="text" id="nativeAiLocalKey" class="input-field" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Only if your server asks for one">
+              <p class="field-help" id="nativeAiLocalKeySaved" hidden></p>
             </div>
             <div class="form-group">
               <label for="nativeAiLocalTimeout">Timeout (seconds)</label>
@@ -142,7 +139,12 @@ function aiLocalSection() {
               <button type="button" class="btn btn-primary" id="btnNativeAiSaveLocal">Save local model</button>
               <button type="button" class="btn btn-ghost" id="btnNativeAiRemoveLocal" hidden>Remove</button>
             </div>
-            <p class="field-help">The URL, model and key stay in this app's private storage, go only to your server, and are not part of exports.</p>
+            <div class="form-group" id="nativeAiLocalModelGroup" hidden>
+              <label for="nativeAiLocalModel">Model</label>
+              <select id="nativeAiLocalModel" class="input-field"></select>
+              <p class="field-help">The models on your server, read when you save. Picking one uses it at once.</p>
+            </div>
+            <p class="field-help">Save reads your server's model list, which also checks the URL and key. The URL, model and key stay in this app's private storage, go only to your server, and are not part of exports.</p>
           </details>`;
 }
 
@@ -1223,7 +1225,7 @@ export function bootNativeApp({ home = null, bluetooth, storage, strava, ai, icu
               ? `<strong class="backup-warn">Model list failed (${esc(catErr)}).</strong> Check the local model URL and key below and that your server is running, then press Re-check keys. <span style="opacity:.7">(${keys})</span>`
               : c.isLive
                 ? `<strong>Ready.</strong> Requests go from this phone to your local model (${esc(modelText)}). <span style="opacity:.7">(${keys})</span>`
-                : `<strong>No local model set up.</strong> Enter its URL and model below and press Save local model, or set one up on your Home Server. <span style="opacity:.7">(${keys})</span>`;
+                : `<strong>No local model set up.</strong> Enter its URL below and press Save local model, or set one up on your Home Server. <span style="opacity:.7">(${keys})</span>`;
           return;
         }
         detail.innerHTML = c.engine.viaHost && c.engine.hostReachable
@@ -1292,15 +1294,45 @@ export function bootNativeApp({ home = null, bluetooth, storage, strava, ai, icu
         const renderLocal = async () => {
           const s = await ai.localSettings();
           if ($l('nativeAiLocalUrl')) $l('nativeAiLocalUrl').value = s.baseUrl;
-          if ($l('nativeAiLocalModel')) $l('nativeAiLocalModel').value = s.model;
           if ($l('nativeAiLocalTimeout')) $l('nativeAiLocalTimeout').value = s.configured ? String(s.timeoutSec) : '';
           const key = $l('nativeAiLocalKey');
-          if (key) { key.value = ''; key.placeholder = s.apiKey ? `Saved (...${s.apiKey.slice(-4)}) - leave blank to keep it` : 'Only if your server asks for one'; }
+          if (key) { key.value = ''; key.placeholder = s.apiKey ? 'Leave blank to keep the saved key' : 'Only if your server asks for one'; }
+          // The saved key, shortened so it can be checked against the server's without showing it whole.
+          const keySaved = $l('nativeAiLocalKeySaved');
+          if (keySaved) {
+            keySaved.hidden = !s.apiKey;
+            keySaved.textContent = s.apiKey ? `Saved key: ${s.apiKey.length > 12 ? `${s.apiKey.slice(0, 6)}...${s.apiKey.slice(-4)}` : '...' + s.apiKey.slice(-2)}` : '';
+          }
           if ($l('btnNativeAiRemoveLocal')) $l('btnNativeAiRemoveLocal').hidden = !s.configured && !s.baseUrl;
+          await fillLocalModels();
         };
+        // The model list: the server's models (from Save, or the phone's later re-reads), with the saved one selected.
+        const fillLocalModels = async () => {
+          const sel = $l('nativeAiLocalModel'), group = $l('nativeAiLocalModelGroup');
+          if (!sel || !group) return;
+          const s = await ai.localSettings();
+          const ids = Object.keys(ai.MODELS).filter((id) => ai.MODELS[id].provider === 'local');
+          group.hidden = !s.configured;
+          if (sel === doc.activeElement) return; // not while the rider is choosing
+          sel.textContent = '';
+          for (const id of ids) {
+            const o = doc.createElement('option');
+            o.value = id.slice('local:'.length);
+            o.textContent = ai.MODELS[id].label;
+            sel.appendChild(o);
+          }
+          sel.value = s.model;
+        };
+        this.on($l('nativeAiLocalModel'), 'change', async () => {
+          const id = $l('nativeAiLocalModel').value;
+          await ai.setLocalModel(id);
+          if (app.pickAiEngine) app.pickAiEngine(`local:${id}`); // the app uses it from now on, like the engine switcher
+          app.showToast(`Local model: ${$l('nativeAiLocalModel').selectedOptions[0]?.textContent || id}.`, 'success');
+        });
         // When the paired Home Server has a local model it answers first: fold these fields away, with a note, but keep them editable.
         let hostLocalShown = null;
         this._renderNativeAiLocalHost = () => {
+          fillLocalModels().catch(() => {}); // the phone's model list may have been read again since
           const viaHost = !!ai.hostConfigured.local, box = $l('nativeAiLocal');
           if (!box || viaHost === hostLocalShown) return;
           hostLocalShown = viaHost;
@@ -1308,16 +1340,20 @@ export function bootNativeApp({ home = null, bluetooth, storage, strava, ai, icu
           if ($l('nativeAiLocalHostNote')) $l('nativeAiLocalHostNote').hidden = !viaHost;
         };
         this.on($l('btnNativeAiSaveLocal'), 'click', async () => {
+          const btn = $l('btnNativeAiSaveLocal');
+          let saved;
+          if (btn) { btn.disabled = true; btn.textContent = 'Checking your server...'; }
           try {
-            await ai.setLocal({
+            saved = await ai.setLocal({
               baseUrl: $l('nativeAiLocalUrl') ? $l('nativeAiLocalUrl').value : '',
-              model: $l('nativeAiLocalModel') ? $l('nativeAiLocalModel').value : '',
+              model: $l('nativeAiLocalModel') && !$l('nativeAiLocalModelGroup').hidden ? $l('nativeAiLocalModel').value : '',
               apiKey: $l('nativeAiLocalKey') ? $l('nativeAiLocalKey').value : '',
               timeoutSec: $l('nativeAiLocalTimeout') ? $l('nativeAiLocalTimeout').value : ''
             });
-          } catch (e) { app.showToast(e.message, 'warning'); return; }
+          } catch (e) { app.showToast(e.message, 'warning'); return; } finally { if (btn) { btn.disabled = false; btn.textContent = 'Save local model'; } }
           await renderLocal();
-          app.showToast('Local model saved on this phone.', 'success');
+          app.showToast(saved.warning ? `Local model saved on this phone. ${saved.warning}`
+            : `Local model saved on this phone: ${saved.label}.${saved.count > 1 ? ` Your server has ${saved.count} models; pick one under Model.` : ''}`, saved.warning ? 'warning' : 'success');
           if (app.refreshCoachEngine) await app.refreshCoachEngine(true); // reads its model list and says whether the server answers
         });
         this.on($l('btnNativeAiRemoveLocal'), 'click', async () => {

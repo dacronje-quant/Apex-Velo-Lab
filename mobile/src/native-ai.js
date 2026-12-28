@@ -76,7 +76,7 @@ export const PROVIDERS = {
   claude: { label: 'Claude', keyName: 'Anthropic API key', fallbackModel: 'claude-opus-5-5' },
   gemini: { label: 'Gemini', keyName: 'Gemini API key', fallbackModel: 'gemini-3.8-flash' },
   openai: { label: 'ChatGPT', keyName: 'OpenAI API key', fallbackModel: 'gpt-6.1-sol' },
-  local: { label: 'Local model', keyName: 'local model URL and model', fallbackModel: '' }
+  local: { label: 'Local model', keyName: 'local model URL', fallbackModel: '' }
 };
 // Providers whose API key lives in the ai_keys pref; the local model has its own settings (ai_local).
 const KEY_PROVIDERS = ['claude', 'gemini', 'openai'];
@@ -372,7 +372,11 @@ export class NativeAi {
 
   /**
    * Saves the local model settings. The URL must be https:// (the part before /chat/completions); a blank API key
-   * or timeout keeps the saved one. Throws a readable message when a value cannot be used.
+   * or timeout keeps the saved one. The server's model list is read first, which also checks the URL and key: the model
+   * (an id from that list; blank keeps the saved one) must be on it, else the server's first is used. Nothing is saved
+   * when the server answers with an error (a wrong key or URL); when it cannot be reached at all, the other settings are
+   * saved with the model already known, and a warning. Throws a readable message when a value cannot be used.
+   * Returns { model, label, count, warning }: the model saved, how many the server lists, and why it could not be checked.
    */
   async setLocal({ baseUrl, model, apiKey, timeoutSec } = {}) {
     const cur = await this.localSettings();
@@ -381,20 +385,58 @@ export class NativeAi {
     let parsed = null;
     try { parsed = new URL(url); } catch (e) { /* checked below */ }
     if (!parsed || parsed.protocol !== 'https:' || !parsed.hostname) throw new Error('The local model URL must start with https://, for example https://webui.example.com/api.');
-    const id = String(blank(model) ? cur.model : model).trim().replace(/^local:/, '');
-    if (!id) throw new Error('Enter the model name your server uses, for example qwen3:30b.');
+    const wanted = blank(model) ? cur.model : String(model).trim().replace(/^local:/, '');
     const key = blank(apiKey) ? cur.apiKey : String(apiKey).trim();
     if (/\s/.test(key)) throw new Error('That does not look like a valid API key: paste the whole key, without spaces.');
     const secs = blank(timeoutSec) ? cur.timeoutSec : Number(timeoutSec);
     if (!Number.isFinite(secs) || secs < 30 || secs > 3600) throw new Error('The timeout must be between 30 and 3600 seconds.');
+    // Ask the server which models it has: that also checks the URL and key.
+    let list = null, listError = '';
+    try {
+      list = await this._listModels('local', { baseUrl: url, apiKey: key });
+    } catch (e) {
+      const why = (e && e.message) || String(e);
+      if (e && e.status) {
+        const hint = e.status === 401 || e.status === 403 ? ' Check the API key: paste it again from Open WebUI (Settings > Account > API keys).'
+          : e.status === 404 ? ' Check the URL: for Open WebUI it ends in /api, for llama.cpp in /v1.' : '';
+        throw new Error(`Your server refused the model list (${why === `HTTP ${e.status}` ? why : `${why}, HTTP ${e.status}`}). Nothing was saved.${hint}`);
+      }
+      listError = why;
+    }
+    if (list && !list.length) throw new Error('Your server lists no chat models. Nothing was saved.');
+    let id, warning = '';
+    if (list) {
+      id = wanted && list.some((x) => x.id === LOCAL_PREFIX + wanted) ? wanted : localWireModel(list[0].id);
+    } else {
+      id = url === cur.baseUrl ? wanted : '';
+      if (!id) throw new Error(`Could not reach ${url}/models (${listError}). Check the URL and that the server is running. Nothing was saved.`);
+      warning = `Your server could not be reached (${listError}), so its model list was not checked.`;
+    }
     await this.prefs.set(LOCAL_PREF, JSON.stringify({ baseUrl: url, model: id, apiKey: key, timeoutSec: Math.round(secs) }));
+    this._localGen = (this._localGen || 0) + 1; // a list read for the old settings is dropped
     this.catalogAt = 0;
     this._resetProvider('local');
+    if (list) {
+      // The list just read is the new catalog: the model picker has it at once.
+      for (const m of list) this.MODELS[m.id] = { label: m.label, provider: 'local', adaptive: false };
+      this.catalog.local = { source: 'live', count: list.length, at: new Date(this.now()).toISOString() };
+    }
+    const entry = list && list.find((x) => x.id === LOCAL_PREFIX + id);
+    return { model: id, label: entry ? entry.label : id, count: list ? list.length : 0, warning };
+  }
+
+  /** Makes another model from the server's list the phone's local default (no network: the list was read on Save). */
+  async setLocalModel(model) {
+    const cur = await this.localSettings();
+    const id = String(model || '').trim().replace(/^local:/, '');
+    if (!cur.configured || !id) return;
+    await this.prefs.set(LOCAL_PREF, JSON.stringify({ baseUrl: cur.baseUrl, model: id, apiKey: cur.apiKey, timeoutSec: cur.timeoutSec }));
   }
 
   /** Removes the local model settings from this phone. */
   async removeLocal() {
     await this.prefs.remove(LOCAL_PREF);
+    this._localGen = (this._localGen || 0) + 1;
     this.catalogAt = 0;
     this._resetProvider('local');
   }
@@ -458,7 +500,9 @@ export class NativeAi {
   // ------------------------------------------------------------------------ catalog --
   async _listModels(provider, key) {
     const get = (url, headers) => this._request({ url, method: 'GET', headers, readTimeout: LIST_TIMEOUT_MS, connectTimeout: LIST_TIMEOUT_MS });
-    const check = (r) => { if (r.status < 200 || r.status >= 300) throw new Error(errMsg(r.data, r.status)); return r.data; };
+    // Like server.js apiErrorMessage: also reads a plain-string error or a FastAPI `detail` (Open WebUI).
+    const why = (d, status) => (d && typeof d.error === 'string' && d.error) || (d && typeof d.detail === 'string' && d.detail) || errMsg(d, status);
+    const check = (r) => { if (r.status < 200 || r.status >= 300) throw Object.assign(new Error(why(r.data, r.status)), { status: r.status }); return r.data; };
     if (provider === 'claude') {
       const d = check(await get(`${this.bases.claude}/v1/models?limit=1000`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }));
       return (d.data || []).filter(m => claudeChat(m.id)).map(m => ({ id: m.id, label: m.display_name || m.id, adaptive: claudeAdaptive(m.id) }));
@@ -489,10 +533,12 @@ export class NativeAi {
       const keys = await this.keys();
       const local = await this.localSettings();
       const creds = { ...keys, local: local.configured ? local : null };
+      const localGen = this._localGen;
       await Promise.all(Object.keys(PROVIDERS).filter(p => creds[p]).map(async (provider) => {
         try {
           const list = await this._listModels(provider, creds[provider]);
           if (!list.length) throw new Error('no chat models returned');
+          if (provider === 'local' && this._localGen !== localGen) return; // saved or removed meanwhile
           const fallback = provider === 'local' ? this._seedLocal(local) : PROVIDERS[provider].fallbackModel;
           const keep = !list.some(x => x.id === fallback) && this.MODELS[fallback] ? { [fallback]: this.MODELS[fallback] } : {};
           for (const id of Object.keys(this.MODELS)) if (this.MODELS[id].provider === provider) delete this.MODELS[id];
@@ -592,7 +638,7 @@ export class NativeAi {
   }
 
   _noKey(p, provider) {
-    if (provider === 'local') return reply(503, { error: 'No local model set up. Add its URL and model in You > Connections > AI coach.' });
+    if (provider === 'local') return reply(503, { error: 'No local model set up. Add its URL in You > Connections > AI coach.' });
     return reply(503, { error: `No ${p.label} API key. Add your ${p.keyName} in You > Connections > AI coach.` });
   }
 
