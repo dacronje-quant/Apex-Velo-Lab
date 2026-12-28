@@ -19,11 +19,15 @@
  * Times from the plugin are epoch ms with zone offsets in seconds (null: the phone's own zone).
  */
 
+import VeloHealth from '../../js/velo-health.js';
+
 export const HC_SOURCE = 'healthconnect';
 export const BACKFILL_DAYS = 730;
 export const CHUNK_DAYS = 30;
 /** App start always syncs; coming back to the app syncs again after this long. */
 export const RESUME_SYNC_MS = 15 * 60 * 1000;
+/** Goes up when days are worked out in another way: the days already stored are then read again once. 2: sleep counted once. */
+export const DAY_RULES = 2;
 
 export const WELLNESS_TYPES = ['HeartRateVariabilityRmssd', 'RestingHeartRate', 'SleepSession', 'Weight', 'OxygenSaturation', 'RespiratoryRate'];
 export const RIDE_TYPES = ['ExerciseSession', 'HeartRate', 'Power', 'Speed', 'Cadence', 'Distance'];
@@ -77,24 +81,44 @@ export function wall(ms, offsetSec) {
 const nightOf = (w) => (w.hour >= 18 ? addDays(w.day, 1) : w.day);
 
 const ASLEEP = new Set([2, 4, 5, 6]); // SleepSessionRecord stages: sleeping, light, deep, REM
-function sleepParts(s) {
+/** Hours of [start, end] outside the times already `taken` ([[start, end], ...]). */
+function freeHours(start, end, taken) {
+  let parts = end > start ? [[start, end]] : [];
+  for (const [a, b] of taken) parts = parts.flatMap(([x, y]) => [[x, Math.min(y, a)], [Math.max(x, b), y]].filter(([p, q]) => q > p));
+  return parts.reduce((t, [x, y]) => t + y - x, 0) / 3600e3;
+}
+function sleepParts(s, taken = []) {
   const p = { total: 0, deep: 0, rem: 0, light: 0, awake: 0, staged: false };
   for (const st of s.stages || []) {
-    const h = Math.max(0, st.end - st.start) / 3600e3;
-    if (!h) continue;
+    if (!(st.end > st.start)) continue;
     p.staged = true;
+    const h = freeHours(st.start, st.end, taken);
     if (ASLEEP.has(st.stage)) p.total += h;
     if (st.stage === 5) p.deep += h; else if (st.stage === 6) p.rem += h; else if (st.stage === 4) p.light += h;
     else if (st.stage === 1 || st.stage === 7) p.awake += h;
   }
-  if (!p.staged) p.total = Math.max(0, s.end - s.start) / 3600e3;
+  if (!p.staged) p.total = freeHours(s.start, s.end, taken);
   return p;
+}
+/**
+ * One app's sleep sessions of a night, every hour counted once: apps write a night again after a sync (first
+ * without stages, then with them, or once more with a later end). The session with stages and the most sleep
+ * counts whole, the others only for time it does not cover, such as a nap.
+ */
+function sessionsOnce(list) {
+  const taken = [];
+  return list.map((s) => ({ s, p: sleepParts(s) })).sort((x, y) => y.p.staged - x.p.staged || y.p.total - x.p.total).map(({ s }) => {
+    const p = sleepParts(s, taken);
+    taken.push([s.start, s.end]);
+    return p;
+  });
 }
 
 /**
  * Health Connect records ({ HeartRateVariabilityRmssd: [...], SleepSession: [...], ... }, as the plugin reads
  * them) -> { 'YYYY-MM-DD': { summary, src: 'healthconnect', ids } } in velo-health's day format. A night with
- * sleep from two apps keeps the app with the longer night (never adds them up); naps from that app count.
+ * sleep from two apps keeps the app with the longer night (never adds them up); naps from that app count, and
+ * a night that app wrote more than once counts once.
  * HRV is the average of the readings taken asleep (all of that night's when none were); resting HR the lowest.
  */
 export function toHealthDays(recs = {}) {
@@ -128,7 +152,7 @@ export function toHealthDays(recs = {}) {
     if (d.sleep.length) {
       const byApp = {};
       for (const x of d.sleep) (byApp[x.origin] = byApp[x.origin] || []).push(x);
-      const nights = Object.values(byApp).map((list) => ({ list, parts: list.map(sleepParts) }))
+      const nights = Object.values(byApp).map((list) => ({ list, parts: sessionsOnce(list) }))
         .map((n) => ({ ...n, total: n.parts.reduce((a, p) => a + p.total, 0) }));
       const n = nights.reduce((a, b) => (b.total > a.total ? b : a));
       const sum = (k) => n.parts.reduce((a, p) => a + p[k], 0);
@@ -272,7 +296,7 @@ export class WellnessSources {
     const icuHrv = rows.find((r) => r.source === 'icu' && has(r.data && r.data.summary, 'hrv')) || icuDays.map((d) => ({ data: target[d] })).find((r) => has(r.data.summary, 'hrv'));
     if (icuHrv) prefs.icuHrvKind = icuHrv.data.summary.hrvKind || 'rmssd';
     if (!hrvIn(prefs.hrv)) prefs.hrv = prefs.hrv === 'icu' ? HC_SOURCE : 'icu';
-    const effective = JSON.stringify({ ...prefs, hasApple });
+    const effective = JSON.stringify({ ...prefs, hasApple, rules: DAY_RULES });
     const all = effective !== await this.prefs.get(PREFS_KEY + '_in_effect');
     const days = !all && dayList ? [...new Set(dayList)].sort() : [...new Set([...Object.keys(by), ...icuDays, ...(dayList || [])])].sort();
     let activeHrvKind = null;
@@ -292,7 +316,7 @@ export class WellnessSources {
       let next;
       if (hasApple) {
         const perSrc = {};
-        if (d[APPLE_SOURCE]?.summary) perSrc[APPLE_SOURCE] = { ...d[APPLE_SOURCE].summary, hrvKind: d[APPLE_SOURCE].summary.hrvKind || 'sdnn' };
+        if (d[APPLE_SOURCE]?.summary) perSrc[APPLE_SOURCE] = { ...VeloHealth.fitSummary(d[APPLE_SOURCE].summary, APPLE_SOURCE), hrvKind: d[APPLE_SOURCE].summary.hrvKind || 'sdnn' };
         if (hc?.summary) perSrc[HC_SOURCE] = { ...hc.summary, hrvKind: hc.summary.hrvKind || 'rmssd' };
         if (icu?.summary) perSrc.icu = { ...icu.summary, hrvKind: icu.summary.hrvKind || 'rmssd' };
         const applePrefs = Object.fromEntries(Object.keys(MERGE_FIELDS).map((k) => [k, APPLE_SOURCE]));
@@ -545,6 +569,25 @@ export class NativeHealthConnect {
     return out;
   }
 
+  /**
+   * Reads the stored recovery days again after DAY_RULES went up, newest first and resumable like the backfill.
+   * A day Health Connect has nothing for any more keeps what was stored; rides are not touched.
+   */
+  async _readAgain(h, st, { today, limit, types, res, onProgress }) {
+    let next = st.again || addDays(today, 1);
+    while (next > limit) {
+      const from = addDays(next, -CHUNK_DAYS) < limit ? limit : addDays(next, -CHUNK_DAYS);
+      const found = await this._readDays(from, next, types);
+      if (Object.keys(found).length) { res.days += Object.keys(found).length; await h.days(found); }
+      next = from;
+      st = { ...st, again: next };
+      await this._save(st);
+      onProgress(Math.min(BACKFILL_DAYS, Math.round((dayStart(addDays(today, 1)) - dayStart(from)) / 86400e3)), BACKFILL_DAYS);
+    }
+    const { again, ...rest } = st;
+    return { ...rest, rules: DAY_RULES };
+  }
+
   /** One sync (overlapping calls share it). Resolves to { days, sessions, removed, backfilled }. */
   sync(handlers, opts = {}) {
     if (!this._busy) this._busy = this._sync(handlers, opts).finally(() => { this._busy = null; });
@@ -566,7 +609,7 @@ export class NativeHealthConnect {
       // Two years back in 30-day chunks, newest first; the position is kept, so a killed app goes on from it.
       // The changes token is taken first: anything written during the backfill comes as a change after it.
       if (!st || !st.done) {
-        if (!st) { await this.plugin.startChanges({ types: tracked }); st = { types: tracked, next: addDays(today, 1), done: false }; await this._save(st); }
+        if (!st) { await this.plugin.startChanges({ types: tracked }); st = { types: tracked, next: addDays(today, 1), done: false, rules: DAY_RULES }; await this._save(st); }
         while (!st.done) {
           const from = addDays(st.next, -CHUNK_DAYS) < limit ? limit : addDays(st.next, -CHUNK_DAYS);
           const found = await this._readDays(from, st.next, types);
@@ -612,6 +655,7 @@ export class NativeHealthConnect {
       if (changes.length) await this.plugin.ackChanges({ upTo: Math.max(...changes.map((c) => c.seq)) });
       break;
     }
+    if (st && st.done && st.rules !== DAY_RULES) st = await this._readAgain(h, st, { today, limit, types, res, onProgress });
     await this._save({ ...(st || {}), lastSync: this.now() });
     return res;
   }

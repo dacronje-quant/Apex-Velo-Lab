@@ -422,7 +422,7 @@ function parseApexHealthStoreRaw(healthStore) {
             coreH: null,
             awakeH: null,
             inBedH: null,
-            source: 'apple_health'
+            source: cleanSource(parts.slice(4).join('|')) // the same as the export's own rows, so a segment is stored once
           });
         }
       }

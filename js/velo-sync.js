@@ -546,7 +546,8 @@
     if (!data || typeof data !== 'object') return null;
     let s;
     if (data.summary && typeof data.summary === 'object') {
-      s = { ...data.summary };
+      // A night stored as twice its length (before overlapping sleep was counted once) gets its real hours back.
+      s = { ...(veloHealth && veloHealth.fitSummary ? veloHealth.fitSummary(data.summary, source) : data.summary) };
     } else if (veloHealth && typeof veloHealth.summarizeDay === 'function') {
       s = veloHealth.summarizeDay(day, data);
       delete s.day;
