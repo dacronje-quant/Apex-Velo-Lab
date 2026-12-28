@@ -4,6 +4,7 @@
 # - Forwards AI Coach requests from /api/coach to the Claude, Gemini or OpenAI (ChatGPT) API. The API keys
 #   are read here, from the ANTHROPIC_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY environment variables or the .env
 #   file next to this script. They are never sent to the browser, and .env is never served.
+#   A local OpenAI-compatible server (Open WebUI, llama.cpp...) can be used too: LOCAL_AI_BASE_URL / LOCAL_AI_MODEL.
 # Keep the port stable: the browser stores your rides and settings per address (localhost:8080).
 
 $ErrorActionPreference = 'Stop'
@@ -47,6 +48,25 @@ function Get-Setting([string]$name, [string]$default) {
     if ($settings.ContainsKey($name) -and $settings[$name] -ne '') { return $settings[$name] }
     return $default
 }
+# An environment variable wins over .env (as for the API keys).
+function Get-EnvOrSetting([string]$name) {
+    $e = [Environment]::GetEnvironmentVariable($name)
+    if (-not [string]::IsNullOrWhiteSpace($e)) { return $e.Trim() }
+    return (Get-Setting $name '').Trim()
+}
+
+# Local model: any OpenAI-compatible Chat Completions server, kept identical to server.js. LOCAL_AI_BASE_URL is the
+# part before /chat/completions and /models; its models are named "local:<id>" in the app, sent without the prefix.
+$localFromEnvironment = -not [string]::IsNullOrWhiteSpace($env:LOCAL_AI_BASE_URL)
+$localBase = (Get-EnvOrSetting 'LOCAL_AI_BASE_URL').TrimEnd('/')
+$localKey = Get-EnvOrSetting 'LOCAL_AI_API_KEY'
+$localModel = (Get-EnvOrSetting 'LOCAL_AI_MODEL') -replace '^local:', ''
+$localTimeoutSec = 600
+$parsedTimeout = 0
+if ([int]::TryParse((Get-EnvOrSetting 'LOCAL_AI_TIMEOUT_SEC'), [ref]$parsedTimeout)) { $localTimeoutSec = [Math]::Max(30, [Math]::Min(3600, $parsedTimeout)) }
+$localDefaultModel = if ($localModel -ne '') { "local:$localModel" } else { '' }
+# Only prompts that want nothing but JSON get JSON mode (-match is case-insensitive, like /i in server.js).
+$localJsonPrompt = '\b(return|answer with) only (this )?json\b'
 
 # Models the coach may use. Haiku 4.5 has no adaptive thinking or effort, so it uses a fixed thinking budget.
 # For Gemini the effort setting maps to thinkingLevel (low / medium / high).
@@ -59,12 +79,14 @@ $models = [ordered]@{
     'gemini-3.1-flash-lite'     = @{ label = 'Gemini 3.1 Flash-Lite';    provider = 'gemini'; adaptive = $true }
     'gpt-6.1-sol'               = @{ label = 'GPT-6.1 Sol';              provider = 'openai'; adaptive = $true }
 }
+if ($localDefaultModel -ne '') { $models[$localDefaultModel] = @{ label = $localModel; provider = 'local'; adaptive = $false } }
 # The list above is only the starting point: at startup (and on "Re-check server") each provider whose key is
 # set is asked for its current model list (Update-ModelCatalog), so new models appear without editing this file.
 $providers = [ordered]@{
     'claude' = @{ label = 'Claude'; keyName = 'ANTHROPIC_API_KEY'; fallbackModel = 'claude-opus-5-5' }
     'gemini' = @{ label = 'Gemini'; keyName = 'GEMINI_API_KEY';    fallbackModel = 'gemini-3.8-flash' }
     'openai' = @{ label = 'ChatGPT'; keyName = 'OPENAI_API_KEY';   fallbackModel = 'gpt-6.1-sol' }
+    'local'  = @{ label = 'Local model'; keyName = 'LOCAL_AI_API_KEY'; fallbackModel = $localDefaultModel }
 }
 $efforts = @('low', 'medium', 'high')
 
@@ -72,7 +94,9 @@ $efforts = @('low', 'medium', 'high')
 $apiKey = if ($keyFromEnvironment) { $env:ANTHROPIC_API_KEY.Trim() } else { (Get-Setting 'ANTHROPIC_API_KEY' '').Trim() }
 $geminiKey = if ($geminiKeyFromEnvironment) { $env:GEMINI_API_KEY.Trim() } else { (Get-Setting 'GEMINI_API_KEY' '').Trim() }
 $openaiKey = if ($openaiKeyFromEnvironment) { $env:OPENAI_API_KEY.Trim() } else { (Get-Setting 'OPENAI_API_KEY' '').Trim() }
-$keys = @{ claude = $apiKey; gemini = $geminiKey; openai = $openaiKey }
+$keys = @{ claude = $apiKey; gemini = $geminiKey; openai = $openaiKey; local = $localKey }
+# A provider is usable when its key is set; a local model needs a URL and a model, and its key is optional.
+$configured = @{ claude = ($apiKey -ne ''); gemini = ($geminiKey -ne ''); openai = ($openaiKey -ne ''); local = (($localBase -ne '') -and ($localModel -ne '')) }
 function Select-Model([string]$id, [string]$provider) {
     if ($id -eq 'claude-sonnet-5') { $id = 'claude-sonnet-5-5' }  # renamed model
     if ($models.Contains($id) -and $models[$id].provider -eq $provider) { return $id }
@@ -82,10 +106,11 @@ $defaultModels = @{
     claude = Select-Model (Get-Setting 'APEX_COACH_MODEL' '') 'claude'
     gemini = Select-Model (Get-Setting 'APEX_GEMINI_MODEL' '') 'gemini'
     openai = Select-Model (Get-Setting 'APEX_OPENAI_MODEL' '') 'openai'
+    local  = $localDefaultModel
 }
-# Default provider: APEX_COACH_PROVIDER if set, otherwise whichever has a key (Claude first).
+# Default provider: APEX_COACH_PROVIDER if set, otherwise whichever is set up (Claude, Gemini, ChatGPT, then local).
 $defaultProvider = Get-Setting 'APEX_COACH_PROVIDER' ''
-if (-not $providers.Contains($defaultProvider)) { $defaultProvider = if ($apiKey -ne '') { 'claude' } elseif ($geminiKey -ne '') { 'gemini' } elseif ($openaiKey -ne '') { 'openai' } else { 'claude' } }
+if (-not $providers.Contains($defaultProvider)) { $defaultProvider = if ($apiKey -ne '') { 'claude' } elseif ($geminiKey -ne '') { 'gemini' } elseif ($openaiKey -ne '') { 'openai' } elseif ($configured.local) { 'local' } else { 'claude' } }
 $defaultModel = $defaultModels[$defaultProvider]
 $defaultEffort = Get-Setting 'APEX_COACH_EFFORT' 'low'
 if ($efforts -notcontains $defaultEffort) { $defaultEffort = 'low' }
@@ -143,6 +168,9 @@ Add-Type -AssemblyName System.Net.Http
 try { [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12 } catch { }
 $http = New-Object System.Net.Http.HttpClient
 $http.Timeout = [TimeSpan]::FromSeconds(180)
+# Local answers take longer: their own client waits LOCAL_AI_TIMEOUT_SEC (600 s by default).
+$localHttp = New-Object System.Net.Http.HttpClient
+$localHttp.Timeout = [TimeSpan]::FromSeconds($localTimeoutSec)
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 # ------------------------------------------------------------------ helpers --
@@ -624,7 +652,7 @@ function Invoke-LiveCmd($request, $response) {
 
 # ----------------------------------------------------------- model catalog --
 # Each provider's /models list, filtered to chat models the coach can use. Rules are kept identical in server.js.
-$catalog = [ordered]@{ claude = @{ source = 'built-in' }; gemini = @{ source = 'built-in' }; openai = @{ source = 'built-in' } }
+$catalog = [ordered]@{ claude = @{ source = 'built-in' }; gemini = @{ source = 'built-in' }; openai = @{ source = 'built-in' }; local = @{ source = 'built-in' } }
 $script:catalogAt = [datetime]::MinValue
 
 function Get-PrettyOpenAiName([string]$id) {
@@ -647,6 +675,18 @@ function Test-OpenAiChat([string]$id) {
         ($id -notmatch '(audio|realtime|tts|transcribe|search|image|embed|moderation|instruct|codex|computer-use|deep-research|oss|-\d{4}-\d{2}-\d{2}$|-\d{4}$)')
 }
 function Test-OpenAiReasoning([string]$id) { return ($id -cmatch '^(o[1-9]|gpt-[5-9])') -and ($id -notmatch 'chat') }
+# A local server's /models may also list embedding, reranking or speech models: the coach cannot chat with those.
+function Test-LocalChat([string]$id) { return ($id -ne '') -and ($id -notmatch '(embed|rerank|whisper|tts|transcribe)') }
+# Error text from an OpenAI-style ({ error: { message } }), plain ({ error }) or Open WebUI ({ detail }) error body.
+function Get-ApiErrorText($data, [int]$code) {
+    if ($data -and $data.error) {
+        if ($data.error -is [string]) { return $data.error }
+        if ($data.error.message) { return [string]$data.error.message }
+    }
+    if ($data -and $data.detail -is [string]) { return $data.detail }
+    return "HTTP $code"
+}
+function Get-LocalHeaders { if ($localKey -ne '') { return @{ 'Authorization' = "Bearer $localKey" } } return @{} }
 
 # GET with a 10 s limit; returns the parsed JSON or throws with the API's message.
 function Get-ApiJson([string]$url, [hashtable]$headers) {
@@ -659,10 +699,7 @@ function Get-ApiJson([string]$url, [hashtable]$headers) {
     } finally { $msg.Dispose(); $cts.Dispose() }
     $data = $null
     try { $data = $text | ConvertFrom-Json } catch { }
-    if (-not $resp.IsSuccessStatusCode) {
-        $err = if ($data -and $data.error -and $data.error.message) { $data.error.message } else { "HTTP $([int]$resp.StatusCode)" }
-        throw $err
-    }
+    if (-not $resp.IsSuccessStatusCode) { throw (Get-ApiErrorText $data ([int]$resp.StatusCode)) }
     return $data
 }
 
@@ -682,6 +719,14 @@ function Get-ProviderModels([string]$provider) {
             if (Test-GeminiChat $id $m.supportedGenerationMethods) { $out += @{ id = $id; label = $(if ($m.displayName) { $m.displayName } else { $id }); adaptive = $true } }
         }
         $out = @($out | Sort-Object -Property @{ Expression = { [regex]::Replace($_.id, '\d+', { param($x) $x.Value.PadLeft(6, '0') }) }; Descending = $true })
+    } elseif ($provider -eq 'local') {
+        # Kept in the server's own order; a name (Open WebUI) is shown when there is one.
+        $d = Get-ApiJson "$localBase/models" (Get-LocalHeaders)
+        foreach ($m in @($d.data)) {
+            if (-not $m -or -not (Test-LocalChat ([string]$m.id))) { continue }
+            $label = if ($m.name -is [string] -and $m.name.Trim() -ne '') { $m.name.Trim() } else { [string]$m.id }
+            $out += @{ id = "local:$($m.id)"; label = $label; adaptive = $false }
+        }
     } else {
         $d = Get-ApiJson "$openaiBase/v1/models" @{ 'Authorization' = "Bearer $openaiKey" }
         foreach ($m in @(@($d.data) | Sort-Object -Property @{ Expression = { [long]$_.created }; Descending = $true })) {
@@ -698,7 +743,7 @@ function Get-ProviderModels([string]$provider) {
 function Update-ModelCatalog([bool]$force) {
     if (-not $force -and ((Get-Date) - $script:catalogAt).TotalHours -lt 6) { return }
     foreach ($provider in @($providers.Keys)) {
-        if ($keys[$provider] -eq '') { continue }
+        if (-not $configured[$provider]) { continue }
         try {
             $list = Get-ProviderModels $provider
             if ($list.Count -eq 0) { throw 'no chat models returned' }
@@ -721,8 +766,12 @@ function Get-StatusObject {
     $list = @()
     foreach ($id in $models.Keys) { $list += [ordered]@{ id = $id; label = $models[$id].label; provider = $models[$id].provider; effort = $models[$id].adaptive } }
     $prov = [ordered]@{}
-    foreach ($id in $providers.Keys) { $prov[$id] = [ordered]@{ label = $providers[$id].label; configured = ($keys[$id] -ne ''); model = $defaultModels[$id] } }
-    return [ordered]@{ provider = $defaultProvider; providers = $prov; configured = ($keys[$defaultProvider] -ne ''); model = $defaultModel; effort = $defaultEffort; models = $list; efforts = $efforts; catalog = $catalog }
+    # timeoutSec: how long this server waits for an answer, so the app does not give up first.
+    foreach ($id in $providers.Keys) {
+        $secs = if ($id -eq 'local') { $localTimeoutSec } else { 180 }
+        $prov[$id] = [ordered]@{ label = $providers[$id].label; configured = $configured[$id]; model = $defaultModels[$id]; timeoutSec = $secs }
+    }
+    return [ordered]@{ provider = $defaultProvider; providers = $prov; configured = $configured[$defaultProvider]; model = $defaultModel; effort = $defaultEffort; models = $list; efforts = $efforts; catalog = $catalog }
 }
 
 function New-ClaudeMessage([string]$prompt, [string]$model, [string]$effort) {
@@ -798,6 +847,62 @@ function Read-OpenAiReply($data, [string]$model) {
     }
 }
 
+# Local model (Chat Completions): the system prompt first, then the messages; no effort setting.
+function New-LocalMessage([string]$system, $messageList, [string]$model, [bool]$json) {
+    $list = @([ordered]@{ role = 'system'; content = $system })
+    foreach ($m in @($messageList)) { $list += [ordered]@{ role = $m.role; content = $m.content } }
+    $wire = if ($model.StartsWith('local:')) { $model.Substring(6) } else { $model }
+    $req = [ordered]@{ model = $wire; messages = $list; max_tokens = 16000; stream = $false }
+    if ($json) { $req.response_format = @{ type = 'json_object' } }
+    $msg = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "$localBase/chat/completions")
+    if ($localKey -ne '') { $msg.Headers.TryAddWithoutValidation('Authorization', "Bearer $localKey") | Out-Null }
+    $msg.Content = New-Object System.Net.Http.StringContent(($req | ConvertTo-Json -Depth 10 -Compress), $utf8, 'application/json')
+    return $msg
+}
+# Sends a local request; retries once without JSON mode if the server does not accept response_format.
+function Send-LocalRequest([string]$system, $messageList, [string]$model, [bool]$json) {
+    $r = Send-AiRequest (New-LocalMessage $system $messageList $model $json) $localHttp
+    if ($json -and -not $r.failed -and $r.code -ge 400 -and $r.code -lt 500 -and ((Get-ApiErrorText $r.data $r.code) -match 'response_format|json')) {
+        $r = Send-AiRequest (New-LocalMessage $system $messageList $model $false) $localHttp
+    }
+    return $r
+}
+# Reads a Chat Completions reply into the app's common shape (or $null without a choice). Reasoning comes back as
+# message.reasoning_content (llama.cpp), message.reasoning, or a <think>...</think> block at the start of the text.
+function Read-LocalReply($data, [string]$model) {
+    $choice = if ($data -and $data.choices) { @($data.choices)[0] } else { $null }
+    if (-not $choice) { return $null }
+    $m = $choice.message
+    $text = ''
+    if ($m -and $m.content -is [string]) { $text = $m.content }
+    elseif ($m -and $m.content) { foreach ($c in @($m.content)) { if ($c -and $c.text -is [string]) { $text += $c.text } } }
+    $thinking = @()
+    if ($m) { foreach ($t in @($m.reasoning_content, $m.reasoning)) { if ($t -is [string] -and $t.Trim() -ne '') { $thinking += $t } } }
+    $th = [regex]::Match($text, '^\s*<think>([\s\S]*?)</think>\s*', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if ($th.Success) {
+        if ($th.Groups[1].Value.Trim() -ne '') { $thinking += $th.Groups[1].Value.Trim() }
+        $text = $text.Substring($th.Length)
+    }
+    $stop = switch ([string]$choice.finish_reason) { 'length' { 'max_tokens' } 'tool_calls' { 'tool_use' } 'content_filter' { 'refusal' } default { 'end_turn' } }
+    $u = $data.usage
+    return @{
+        text = $text; thinking = $thinking; stop = $stop; model = $model
+        inTok = $(if ($u -and $u.prompt_tokens) { [int]$u.prompt_tokens } else { 0 })
+        outTok = $(if ($u -and $u.completion_tokens) { [int]$u.completion_tokens } else { 0 })
+        cached = $(if ($u -and $u.prompt_tokens_details -and $u.prompt_tokens_details.cached_tokens) { [int]$u.prompt_tokens_details.cached_tokens } else { 0 })
+    }
+}
+# Error text and settings hint for a failed local request (as aiErrorHint in server.js).
+function Get-LocalError([int]$code, $data) {
+    $hint = if ($code -eq 401 -or $code -eq 403) { ' Check LOCAL_AI_API_KEY in .env and restart the server.' }
+        elseif ($code -eq 404) { ' Check LOCAL_AI_BASE_URL (the part before /chat/completions) and LOCAL_AI_MODEL in .env.' } else { '' }
+    return "Local model error ${code}: $(Get-ApiErrorText $data $code).$hint"
+}
+function Get-NotConfigured([string]$provider) {
+    if ($provider -eq 'local') { return 'No local model set up. Add LOCAL_AI_BASE_URL and LOCAL_AI_MODEL to the .env file and restart Launch-Apex-Velo.bat.' }
+    return "No $($providers[$provider].label) API key. Add $($providers[$provider].keyName) to the .env file and restart Launch-Apex-Velo.bat."
+}
+
 function New-GeminiMessage([string]$prompt, [string]$model, [string]$effort) {
     $req = [ordered]@{
         systemInstruction = @{ parts = @(@{ text = $systemPrompt }) }
@@ -836,11 +941,12 @@ function Invoke-Coach($request, $response) {
     $effort = if ($payload.effort -is [string] -and $efforts -contains $payload.effort) { $payload.effort } else { $defaultEffort }
     $adaptive = $models[$model].adaptive
     $pLabel = $providers[$provider].label
-    if ($keys[$provider] -eq '') { return Send-Json $response 503 @{ error = "No $pLabel API key. Add $($providers[$provider].keyName) to the .env file and restart Launch-Apex-Velo.bat." } }
+    if (-not $configured[$provider]) { return Send-Json $response 503 @{ error = (Get-NotConfigured $provider) } }
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $r = if ($provider -eq 'gemini') { Send-AiRequest (New-GeminiMessage $prompt $model $effort) }
         elseif ($provider -eq 'openai') { Send-OpenAiRequest $systemPrompt @([ordered]@{ role = 'user'; content = $prompt }) $model $effort }
+        elseif ($provider -eq 'local') { Send-LocalRequest $systemPrompt @([ordered]@{ role = 'user'; content = $prompt }) $model ($prompt -match $localJsonPrompt) }
         else { Send-AiRequest (New-ClaudeMessage $prompt $model $effort) }
     if ($r.failed) {
         Write-Host "[coach] $model $(if ($r.timedOut) { 'timed out' } else { 'request failed: ' + $r.message })" -ForegroundColor Yellow
@@ -851,8 +957,10 @@ function Invoke-Coach($request, $response) {
     $code = $r.code
     if (-not $r.ok) {
         $err = if ($data -and $data.error -and $data.error.message) { $data.error.message } else { "HTTP $code" }
+        if ($provider -eq 'local') { $err = Get-ApiErrorText $data $code }
         Write-Host "[coach] $model failed: $code $err" -ForegroundColor Yellow
-        return Send-Json $response 502 @{ error = "$pLabel API error ${code}: $err"; upstreamStatus = $code }
+        $shown = if ($provider -eq 'local') { Get-LocalError $code $data } else { "$pLabel API error ${code}: $err" }
+        return Send-Json $response 502 @{ error = $shown; upstreamStatus = $code }
     }
 
     $outText = ''; $thinking = @()
@@ -877,6 +985,10 @@ function Invoke-Coach($request, $response) {
     } elseif ($provider -eq 'openai') {
         $o = Read-OpenAiReply $data $model
         $outText = $o.text; $thinking = @($o.thinking); $inTok = $o.inTok; $outTok = $o.outTok; $stop = $o.stop; $modelOut = $o.model
+    } elseif ($provider -eq 'local') {
+        $o = Read-LocalReply $data $model
+        if (-not $o) { Write-Host "[coach] $model returned no choices" -ForegroundColor Yellow; return Send-Json $response 502 @{ error = 'The local model returned no answer.' } }
+        $outText = $o.text; $thinking = @($o.thinking); $inTok = $o.inTok; $outTok = $o.outTok; $stop = $o.stop; $modelOut = $o.model
     } else {
         foreach ($b in @($data.content)) {
             if ($b.type -eq 'text') { $outText += $b.text }
@@ -889,7 +1001,7 @@ function Invoke-Coach($request, $response) {
     }
     $usage = [ordered]@{ input_tokens = $inTok; output_tokens = $outTok }
     $shownEffort = if ($adaptive) { $effort } else { $null }
-    $mode = if ($adaptive) { $effort } else { 'budget' }
+    $mode = if ($adaptive) { $effort } elseif ($provider -eq 'local') { 'no effort' } else { 'budget' }
     Write-Host ("[coach] {0} ({1}) {2:N1} s, {3} in / {4} out tokens, stop={5}" -f $modelOut, $mode, $sw.Elapsed.TotalSeconds, $inTok, $outTok, $stop)
     return Send-Json $response 200 ([ordered]@{ text = $outText; thinking = ($thinking -join "`n`n"); provider = $provider; model = $modelOut; effort = $shownEffort; stopReason = $stop; usage = $usage })
 }
@@ -970,9 +1082,9 @@ function Test-AskInput($payload) {
 }
 
 # Sends one prepared request; returns @{ code; data; ok } or @{ failed; timedOut; message }.
-function Send-AiRequest($msg) {
+function Send-AiRequest($msg, $client = $http) {
     try {
-        $upstream = $http.SendAsync($msg).GetAwaiter().GetResult()
+        $upstream = $client.SendAsync($msg).GetAwaiter().GetResult()
         $text = $utf8.GetString($upstream.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
     } catch {
         $inner = $_.Exception
@@ -1006,7 +1118,7 @@ function Invoke-Ask($request, $response) {
     $effort = if ($payload.effort -is [string] -and $efforts -contains $payload.effort) { $payload.effort } else { $defaultEffort }
     $adaptive = $models[$model].adaptive
     $pLabel = $providers[$provider].label
-    if ($keys[$provider] -eq '') { return Send-Json $response 503 @{ error = "No $pLabel API key. Add $($providers[$provider].keyName) to the .env file and restart Launch-Apex-Velo.bat." } }
+    if (-not $configured[$provider]) { return Send-Json $response 503 @{ error = (Get-NotConfigured $provider) } }
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     if ($provider -eq 'gemini') { $r = Send-AiRequest (New-GeminiAskMessage $v.messages $v.context $model $effort) }
@@ -1014,6 +1126,11 @@ function Invoke-Ask($request, $response) {
         $ctx = if ($v.context -ne '') { $v.context } else { '(no data for this period)' }
         $inputList = @(); foreach ($m in $v.messages) { $inputList += [ordered]@{ role = $m.role; content = $m.content } }
         $r = Send-OpenAiRequest "$askSystemPrompt`n`nTRAINING DATA`n$ctx" $inputList $model $effort
+    }
+    elseif ($provider -eq 'local') {
+        # This legacy server has no database tools: the local model answers from the TRAINING DATA block.
+        $ctx = if ($v.context -ne '') { $v.context } else { '(no data for this period)' }
+        $r = Send-LocalRequest "$askSystemPrompt`n`nTRAINING DATA`n$ctx" $v.messages $model $false
     }
     else {
         $r = Send-AiRequest (New-ClaudeAskMessage $v.messages $v.context $model $effort $true)
@@ -1029,8 +1146,10 @@ function Invoke-Ask($request, $response) {
     $data = $r.data
     if (-not $r.ok) {
         $err = if ($data -and $data.error -and $data.error.message) { $data.error.message } else { "HTTP $($r.code)" }
+        if ($provider -eq 'local') { $err = Get-ApiErrorText $data $r.code }
         Write-Host "[ask] $model failed: $($r.code) $err" -ForegroundColor Yellow
-        return Send-Json $response 502 @{ error = "$pLabel API error $($r.code): $err"; upstreamStatus = $r.code }
+        $shown = if ($provider -eq 'local') { Get-LocalError $r.code $data } else { "$pLabel API error $($r.code): $err" }
+        return Send-Json $response 502 @{ error = $shown; upstreamStatus = $r.code }
     }
 
     $outText = ''; $cacheRead = 0
@@ -1055,6 +1174,10 @@ function Invoke-Ask($request, $response) {
     } elseif ($provider -eq 'openai') {
         $o = Read-OpenAiReply $data $model
         $outText = $o.text; $inTok = $o.inTok; $outTok = $o.outTok; $cacheRead = $o.cached; $stop = $o.stop; $modelOut = $o.model
+    } elseif ($provider -eq 'local') {
+        $o = Read-LocalReply $data $model
+        if (-not $o) { Write-Host "[ask] $model returned no choices" -ForegroundColor Yellow; return Send-Json $response 502 @{ error = 'The local model returned no answer.' } }
+        $outText = $o.text; $inTok = $o.inTok; $outTok = $o.outTok; $cacheRead = $o.cached; $stop = $o.stop; $modelOut = $o.model
     } else {
         foreach ($b in @($data.content)) { if ($b -and $b.type -eq 'text') { $outText += $b.text } }
         $inTok = if ($data.usage -and $data.usage.input_tokens) { [int]$data.usage.input_tokens } else { 0 }
@@ -1067,7 +1190,7 @@ function Invoke-Ask($request, $response) {
     if ($refused) { $outText = "I can't answer that one. Try asking it another way, or about a specific part of your training." }
     $usage = [ordered]@{ input_tokens = $inTok; output_tokens = $outTok; cache_read_input_tokens = $cacheRead }
     $shownEffort = if ($adaptive) { $effort } else { $null }
-    $mode = if ($adaptive) { $effort } else { 'budget' }
+    $mode = if ($adaptive) { $effort } elseif ($provider -eq 'local') { 'no effort' } else { 'budget' }
     Write-Host ("[ask] {0} ({1}) {2:N1} s, {3} in ({4} cached) / {5} out tokens, stop={6}" -f $modelOut, $mode, $sw.Elapsed.TotalSeconds, $inTok, $cacheRead, $outTok, $stop)
     return Send-Json $response 200 ([ordered]@{ text = $outText; refused = $refused; provider = $provider; model = $modelOut; effort = $shownEffort; stopReason = $stop; usage = $usage })
 }
@@ -1521,9 +1644,17 @@ if ($openaiKey -ne '') {
 } else {
     Write-Host "  AI Coach - ChatGPT: no OPENAI_API_KEY in .env" -ForegroundColor DarkGray
 }
+if ($configured.local) {
+    $src = if ($localFromEnvironment) { 'the environment' } else { '.env' }
+    $withKey = if ($localKey -ne '') { ', with an API key' } else { '' }
+    Write-Host "  AI Coach - Local model: ready, $localModel at $localBase$withKey, $localTimeoutSec s timeout (from $src)" -ForegroundColor White
+} elseif ($localBase -ne '' -or $localModel -ne '') {
+    $missing = if ($localBase -ne '') { 'no LOCAL_AI_MODEL' } else { 'no LOCAL_AI_BASE_URL' }
+    Write-Host "  AI Coach - Local model: set both LOCAL_AI_BASE_URL and LOCAL_AI_MODEL in .env ($missing)" -ForegroundColor Yellow
+}
 try { Update-ModelCatalog $true } catch { }
 foreach ($p in $catalog.Keys) { if ($catalog[$p].source -eq 'live') { Write-Host "  AI models - $($providers[$p].label): $($catalog[$p].count) models from the API" -ForegroundColor DarkGray } }
-if ($keys[$defaultProvider] -ne '') {
+if ($configured[$defaultProvider]) {
     $eff = if ($models[$defaultModel].adaptive) { ", $defaultEffort effort" } else { '' }
     Write-Host "  AI Coach default: $($models[$defaultModel].label)$eff (switch in the app's AI engine card)" -ForegroundColor White
 } else {

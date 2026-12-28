@@ -3,6 +3,7 @@
  * Runs BOTH local servers (server.js and start_server.ps1) against mock Claude and Gemini APIs and checks
  * POST /api/ask: the analyst prompt and the rider's data as a cached system block, the conversation, thinking
  * and effort, the Opus 5.5 refusal fallback (and the retry without it), refusals, plain-text Gemini answers,
+ * a local OpenAI-compatible model (catalog, Ask, coach JSON mode and its retry, errors),
  * validation, that only the app may call it - and that both servers send the same requests.
  *
  * Nothing leaves this machine: each server runs from a temporary copy with fake keys pointed at the mocks,
@@ -209,7 +210,7 @@ async function runAgainst(kind, pwsh, mock, appPort) {
     check(`${tag}: coach requests are unchanged`, cr.status === 200 && cc && typeof cc.body.system === 'string' && cc.body.messages.length === 1 && !('fallbacks' in cc.body));
 
     // 9. Local model (OpenAI-compatible Chat Completions): catalog, Ask, coach with and without JSON mode.
-    if (kind === 'node') {
+    {
       const st = await (await fetch(`${base}/api/coach/status?refresh=1`)).json();
       const lp = st.providers && st.providers.local;
       const lm = (st.models || []).filter(m => m.provider === 'local').map(m => `${m.id}=${m.label}`);
@@ -283,6 +284,8 @@ async function runAgainst(kind, pwsh, mock, appPort) {
     if (node && ps) {
       check('server.js and start_server.ps1 send the same Claude request', stable(node.claude) === stable(ps.claude));
       check('server.js and start_server.ps1 send the same Gemini request', stable(node.gemini) === stable(ps.gemini));
+      check('server.js and start_server.ps1 send the same local Ask request', !!node.localAsk && stable(node.localAsk) === stable(ps.localAsk));
+      check('server.js and start_server.ps1 send the same local coach request', !!node.localCoach && stable(node.localCoach) === stable(ps.localCoach));
     }
   }
   mock.srv.close();
