@@ -92,7 +92,7 @@
       this.askMessages.push(ask);
       this.coachTakeInput();
       this.saveAsk();
-      const ac = new AbortController(), timer = setTimeout(() => ac.abort('timeout'), TIMEOUT_MS);
+      const waitMs = c.waitMs(TIMEOUT_MS), ac = new AbortController(), timer = setTimeout(() => ac.abort('timeout'), waitMs);
       this._askAbort = ac;
       this.coachBusy('lift', 'Reading your lifts and plan');
       try {
@@ -126,7 +126,7 @@
         if (input && text && !input.value.trim()) { input.value = text; this.sizeAskInput(); }
         if (reason !== 'stop') {
           console.warn('Coach chat: lifting session failed', e);
-          this.askMessages.push({ role: 'error', content: reason === 'timeout' ? 'No answer after 3 minutes. Try again, or ask for less at once.' : e.server ? e.message : /fetch|network/i.test(e.message) ? `Can't reach the app server. Open the app with ${VeloApp.LAUNCHER}.` : `Could not build the session: ${e.message}. Try again.` });
+          this.askMessages.push({ role: 'error', content: reason === 'timeout' ? `No answer after ${VeloAiCoach.waitText(waitMs)}. Try again, or ask for less at once.` : e.server ? e.message : /fetch|network/i.test(e.message) ? `Can't reach the app server. Open the app with ${VeloApp.LAUNCHER}.` : `Could not build the session: ${e.message}. Try again.` });
         }
       } finally {
         clearTimeout(timer);

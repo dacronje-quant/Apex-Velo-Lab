@@ -1586,6 +1586,7 @@
                 <option value="claude">Claude (Anthropic)</option>
                 <option value="gemini">Gemini (Google)</option>
                 <option value="openai">ChatGPT (OpenAI)</option>
+                <option value="local">Local model (OpenAI-compatible)</option>
               </select>
             </label>
             <label class="field"><span>Model</span>
@@ -1605,7 +1606,7 @@
               <button type="button" class="btn btn-primary" id="btnSaveAiCoachConfig">Save</button>
               <button type="button" class="btn" id="btnRecheckAiEngine">Re-check server</button>
             </div>
-            <p class="field-help">The API keys (<code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, <code>OPENAI_API_KEY</code>) live in the <code>.env</code> file in the app folder and are read only by the local server on this computer. They are never stored in or sent to the browser. The model lists are read live from each provider, so new models show up after <b>Re-check server</b>. For Gemini, effort sets the thinking level; for ChatGPT, the reasoning effort. Start the app with <code>Launch-Apex-Velo.bat</code> on Windows, or <code>npm start</code> on a Mac or Linux.</p>
+            <p class="field-help">The API keys (<code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, <code>OPENAI_API_KEY</code>) live in the <code>.env</code> file in the app folder and are read only by the local server on this computer. They are never stored in or sent to the browser. The model lists are read live from each provider, so new models show up after <b>Re-check server</b>. For Gemini, effort sets the thinking level; for ChatGPT, the reasoning effort. A <b>local model</b> on your own OpenAI-compatible server (Open WebUI, llama.cpp, LM Studio, Ollama) is set with <code>LOCAL_AI_BASE_URL</code>, <code>LOCAL_AI_MODEL</code>, an optional <code>LOCAL_AI_API_KEY</code> and <code>LOCAL_AI_TIMEOUT_SEC</code>; it has no effort setting. Start the app with <code>Launch-Apex-Velo.bat</code> on Windows, or <code>npm start</code> on a Mac or Linux.</p>
       </section>
 
       <section class="settings-section" data-sec="health" id="healthSettings">

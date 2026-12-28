@@ -384,9 +384,10 @@
 Use the numbers, no headings, no lists, no markdown, no greeting. Under 70 words in total. Do not invent numbers.
 
 FACTS (JSON): ${JSON.stringify(facts)}`;
+      const waitMs = c.waitMs(120000);
       try {
         const ac = new AbortController();
-        const timer = setTimeout(() => ac.abort(), 120000);
+        const timer = setTimeout(() => ac.abort(), waitMs);
         const resp = await fetch(VeloAiCoach.COACH_URL, { method: 'POST', cache: 'no-store', signal: ac.signal, headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt, provider: c.provider, model: c.model, effort: VeloAiCoach.supportsEffort(c.model) ? 'low' : null }) });
         clearTimeout(timer);
@@ -401,7 +402,7 @@ FACTS (JSON): ${JSON.stringify(facts)}`;
       } catch (e) {
         this._storyBusy = false;
         this.renderAnaStory();
-        this.showToast(`Could not write the week: ${e.name === 'AbortError' ? 'no answer after 2 minutes' : e.message}`, 'warning');
+        this.showToast(`Could not write the week: ${e.name === 'AbortError' ? `no answer after ${VeloAiCoach.waitText(waitMs)}` : e.message}`, 'warning');
       } finally {
         this._storyBusy = false;
         if (btn) { btn.disabled = false; btn.classList.remove('is-loading'); }

@@ -114,7 +114,9 @@
       const asking = (this.coachIntent || 'chat') === 'chat';
       warn.hidden = c.isLive || !asking;
       this.setText('askEngineWarnText', c.engine.reachable
-        ? `Questions need a ${c.providerLabel} key: add ${VeloAiCoach.PROVIDERS[c.provider].keyName} to .env and restart the app server (${VeloApp.LAUNCHER}). Workouts and plans work without one.`
+        ? (c.provider === 'local'
+          ? `Questions need a local model: add LOCAL_AI_BASE_URL and LOCAL_AI_MODEL to .env and restart the app server (${VeloApp.LAUNCHER}). Workouts and plans work without one.`
+          : `Questions need a ${c.providerLabel} key: add ${VeloAiCoach.PROVIDERS[c.provider].keyName} to .env and restart the app server (${VeloApp.LAUNCHER}). Workouts and plans work without one.`)
         : 'Questions need the local server: open the app with ' + VeloApp.LAUNCHER + '. Workouts and plans work without it.');
     },
 

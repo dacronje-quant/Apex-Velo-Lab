@@ -1199,7 +1199,7 @@ export function bootNativeApp({ home = null, bluetooth, storage, strava, ai, icu
       const breakdown = P.intervalBreakdownHtml;
       if (breakdown) {
         P.intervalBreakdownHtml = function (record) {
-          return String(breakdown.call(this, record) || '').replace('Add an Anthropic, Gemini or OpenAI key to .env for an AI coach breakdown', 'Add an Anthropic, Gemini or OpenAI key in You &gt; Connections &gt; AI coach for an AI coach breakdown');
+          return String(breakdown.call(this, record) || '').replace('Add an Anthropic, Gemini or OpenAI key, or a local model, to .env for an AI coach breakdown', 'Add an Anthropic, Gemini or OpenAI key, or a local model, in You &gt; Connections &gt; AI coach for an AI coach breakdown');
         };
       }
       const initSettingsAi = P.initSettings;

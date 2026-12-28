@@ -29,8 +29,12 @@ class VeloAiCoach {
   static PROVIDERS = {
     claude: { label: 'Claude', keyName: 'ANTHROPIC_API_KEY', defaultModel: 'claude-opus-5-5' },
     gemini: { label: 'Gemini', keyName: 'GEMINI_API_KEY', defaultModel: 'gemini-3.8-flash' },
-    openai: { label: 'ChatGPT', keyName: 'OPENAI_API_KEY', defaultModel: 'gpt-6.1-sol' }
+    openai: { label: 'ChatGPT', keyName: 'OPENAI_API_KEY', defaultModel: 'gpt-6.1-sol' },
+    // A local OpenAI-compatible server (Open WebUI, llama.cpp...): set up with a URL and a model, the key is optional.
+    local: { label: 'Local model', keyName: 'LOCAL_AI_BASE_URL', defaultModel: '', local: true }
   };
+  /** Local models are named "local:<id>", so their names never decide a cloud provider. */
+  static LOCAL_PREFIX = 'local:';
   /** Live model list from the local server ({ id: { label, provider, effort } }); fills the pickers once detected. */
   static SERVER_MODELS = {};
   static MODEL_LABELS = {
@@ -85,6 +89,7 @@ class VeloAiCoach {
   static providerOf(model) {
     const sm = VeloAiCoach.SERVER_MODELS[model];
     if (sm && VeloAiCoach.PROVIDERS[sm.provider]) return sm.provider;
+    if (String(model || '').startsWith(VeloAiCoach.LOCAL_PREFIX)) return 'local';
     if (/^gemini/i.test(model || '')) return 'gemini';
     if (/^(gpt|o\d|chatgpt)/i.test(model || '')) return 'openai';
     return 'claude';
@@ -111,11 +116,34 @@ class VeloAiCoach {
   }
   static labelFor(model) {
     const sm = VeloAiCoach.SERVER_MODELS[model];
-    return (sm && sm.label) || VeloAiCoach.MODEL_LABELS[model] || model;
+    const local = String(model || '').startsWith(VeloAiCoach.LOCAL_PREFIX) ? model.slice(VeloAiCoach.LOCAL_PREFIX.length) : '';
+    return (sm && sm.label) || VeloAiCoach.MODEL_LABELS[model] || local || model;
   }
   static supportsEffort(model) {
     const sm = VeloAiCoach.SERVER_MODELS[model];
-    return sm ? !!sm.effort : !/haiku/i.test(model);
+    return sm ? !!sm.effort : !/haiku/i.test(model) && !String(model || '').startsWith(VeloAiCoach.LOCAL_PREFIX);
+  }
+  /** What the rider still has to set up for a provider: a key in .env, or a URL and model for a local server. */
+  static setupHint(provider) {
+    return provider === 'local'
+      ? 'Add <code>LOCAL_AI_BASE_URL=</code> and <code>LOCAL_AI_MODEL=</code> (and <code>LOCAL_AI_API_KEY=</code> if your server needs one) to the <code>.env</code> file'
+      : `Paste your key after <code>${VeloAiCoach.PROVIDERS[provider].keyName}=</code> in the <code>.env</code> file`;
+  }
+  /** "no key" / "not set up" for the provider lists. */
+  static missingText(provider) { return provider === 'local' ? 'not set up' : 'no key'; }
+  /**
+   * How long the page waits for an AI answer: at least `minMs`, or as long as the server waits for the chosen
+   * provider plus 10 s (a local model may be given up to an hour), so the page never gives up before the server.
+   */
+  waitMs(minMs) {
+    const ep = this.engine.providers && this.engine.providers[this.provider];
+    const secs = ep ? Number(ep.timeoutSec) : 0;
+    return Math.max(minMs, secs > 0 ? secs * 1000 + 10000 : 0);
+  }
+  /** "3 minutes" for a wait in milliseconds. */
+  static waitText(ms) {
+    const min = Math.round(ms / 60000);
+    return min >= 2 ? `${min} minutes` : `${Math.round(ms / 1000)} seconds`;
   }
   /** The server's live list for a provider (newest first), or the built-in list when the server is offline. */
   static modelsFor(provider) {
@@ -136,7 +164,7 @@ class VeloAiCoach {
         if (json.providers) {
           for (const id of Object.keys(providers)) {
             const sp = json.providers[id];
-            if (sp) providers[id] = { label: sp.label || providers[id].label, configured: !!sp.configured, model: sp.model || providers[id].model };
+            if (sp) providers[id] = { label: sp.label || providers[id].label, configured: !!sp.configured, model: sp.model || providers[id].model, timeoutSec: Number(sp.timeoutSec) || 0 };
           }
         } else {
           // Older server (Claude only).

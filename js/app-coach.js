@@ -78,7 +78,7 @@
         this.fillCoachModelOptions();
         this.updateCoachEngineStatus();
         const c = this.aiCoach;
-        this.showToast(c.isLive ? `Coach switched to ${VeloAiCoach.labelFor(c.model)}.` : `${c.providerLabel} selected, but the server has no ${VeloAiCoach.PROVIDERS[c.provider].keyName} yet - see the AI engine card.`, c.isLive ? 'success' : 'warning');
+        this.showToast(c.isLive ? `Coach switched to ${VeloAiCoach.labelFor(c.model)}.` : `${c.providerLabel} selected, but ${c.provider === 'local' ? 'no local model is set up on the server' : `the server has no ${VeloAiCoach.PROVIDERS[c.provider].keyName}`} yet - see the AI engine card.`, c.isLive ? 'success' : 'warning');
       });
       try { this.coachGoal = localStorage.getItem('apex_coach_goal') || 'ftp'; } catch (e) { /* ignore */ }
       document.querySelectorAll('#aiCoachGoalPills .goal-pill').forEach(p => {
@@ -123,7 +123,7 @@
       const p = c.provider;
       const ep = c.engine.providers && c.engine.providers[p];
       const def = (ep && ep.model) || VeloAiCoach.PROVIDERS[p].defaultModel;
-      const opts = [`<option value="">Default (${esc(VeloAiCoach.labelFor(def))})</option>`]
+      const opts = [`<option value="">Default (${esc(VeloAiCoach.labelFor(def) || (p === 'local' ? 'LOCAL_AI_MODEL' : ''))})</option>`]
         .concat(VeloAiCoach.modelsFor(p).map(id => `<option value="${esc(id)}">${esc(VeloAiCoach.labelFor(id))}</option>`));
       sel.innerHTML = opts.join('');
       sel.value = c.modelOverride && VeloAiCoach.providerOf(c.modelOverride) === p ? c.modelOverride : '';
@@ -145,9 +145,11 @@
         const ep = c.engine.providers && c.engine.providers[p];
         const noKey = knowsKeys && !(ep && ep.configured);
         const ids = VeloAiCoach.modelsFor(p);
-        if (VeloAiCoach.providerOf(cur) === p && !ids.includes(cur)) ids.unshift(cur);
-        const opts = ids.map((id) => `<option value="${esc(id)}"${id === cur ? ' selected' : ''}>${esc(VeloAiCoach.labelFor(id))}${noKey ? ' (no key)' : ''}</option>`).join('');
-        return `<optgroup label="${esc(VeloAiCoach.PROVIDERS[p].label)}${noKey ? ' - no API key' : ''}">${opts}</optgroup>`;
+        if (cur && VeloAiCoach.providerOf(cur) === p && !ids.includes(cur)) ids.unshift(cur);
+        if (!ids.length) return ''; // a local server that is not set up has no models to offer
+        const missing = VeloAiCoach.missingText(p);
+        const opts = ids.map((id) => `<option value="${esc(id)}"${id === cur ? ' selected' : ''}>${esc(VeloAiCoach.labelFor(id))}${noKey ? ` (${missing})` : ''}</option>`).join('');
+        return `<optgroup label="${esc(VeloAiCoach.PROVIDERS[p].label)}${noKey ? ` - ${p === 'local' ? 'not set up' : 'no API key'}` : ''}">${opts}</optgroup>`;
       });
       return groups.join('') + '<option value="__settings">AI settings...</option>';
     },
@@ -185,7 +187,7 @@
       this.updateCoachEngineStatus();
       const c = this.aiCoach;
       if (c.isLive) this.showToast(`AI engine: ${VeloAiCoach.labelFor(c.model)}.`, 'success');
-      else this.showToast(`${c.providerLabel} has no API key yet - add it in ${this.settingsLabel ? this.settingsLabel('ai') : 'Settings > AI engine'}. Until then the built-in engine is used.`, 'warning');
+      else this.showToast(`${c.providerLabel} ${c.provider === 'local' ? 'is not set up' : 'has no API key'} yet - add it in ${this.settingsLabel ? this.settingsLabel('ai') : 'Settings > AI engine'}. Until then the built-in engine is used.`, 'warning');
     },
 
     /** Re-reads the local server's status (which keys are present, default models) and updates the UI. */
@@ -198,9 +200,9 @@
       if (!announce) return;
       const c = this.aiCoach;
       const catErr = c.engine.catalog && c.engine.catalog[c.provider] && c.engine.catalog[c.provider].error;
-      if (c.isLive && catErr) this.showToast(`${c.providerLabel} key check failed: ${catErr}. Check your API key and network.`, 'warning');
+      if (c.isLive && catErr) this.showToast(c.provider === 'local' ? `Local model list failed: ${catErr}. Check LOCAL_AI_BASE_URL, LOCAL_AI_API_KEY and that the server is running.` : `${c.providerLabel} key check failed: ${catErr}. Check your API key and network.`, 'warning');
       else if (c.isLive) this.showToast(`${c.providerLabel} ready - ${VeloAiCoach.labelFor(c.model)}.`, 'success');
-      else if (c.engine.reachable) this.showToast(`Server found, but no ${VeloAiCoach.PROVIDERS[c.provider].keyName} yet. Add it to .env and restart the app server (${VeloApp.LAUNCHER}).`, 'warning');
+      else if (c.engine.reachable) this.showToast(c.provider === 'local' ? `Server found, but no local model is set up. Add LOCAL_AI_BASE_URL and LOCAL_AI_MODEL to .env and restart the app server (${VeloApp.LAUNCHER}).` : `Server found, but no ${VeloAiCoach.PROVIDERS[c.provider].keyName} yet. Add it to .env and restart the app server (${VeloApp.LAUNCHER}).`, 'warning');
       else this.showToast(`Local server not running - open the app with ${VeloApp.LAUNCHER} to use ${c.providerLabel}.`, 'warning');
     },
 
@@ -259,13 +261,16 @@
       const catErr = c.engine.catalog && c.engine.catalog[c.provider] && c.engine.catalog[c.provider].error;
       if (detail) {
         const keys = Object.entries(c.engine.providers || {})
-          .map(([, p]) => `${esc(p.label)} ${p.configured ? 'key found' : 'no key'}`).join(' &middot; ');
+          .map(([id, p]) => `${esc(p.label)} ${p.configured ? (id === 'local' ? 'set up' : 'key found') : VeloAiCoach.missingText(id)}`).join(' &middot; ');
+        const isLocal = c.provider === 'local';
         detail.innerHTML = c.isLive && catErr
-          ? `<strong class="backup-warn">Key check failed (${esc(catErr)}).</strong> Check <code>${keyName}</code> and your internet connection, then press Re-check server. <span style="opacity:.7">(${keys})</span>`
+          ? (isLocal
+            ? `<strong class="backup-warn">Model list failed (${esc(catErr)}).</strong> Check <code>LOCAL_AI_BASE_URL</code>, <code>LOCAL_AI_API_KEY</code> and that your server is running, then press Re-check server. <span style="opacity:.7">(${keys})</span>`
+            : `<strong class="backup-warn">Key check failed (${esc(catErr)}).</strong> Check <code>${keyName}</code> and your internet connection, then press Re-check server. <span style="opacity:.7">(${keys})</span>`)
           : c.isLive
             ? `<strong>Connected.</strong> Requests go to ${esc(modelText)} through the local server. <span style="opacity:.7">(${keys})</span>`
             : c.engine.reachable
-              ? `<strong>No ${esc(pLabel)} API key.</strong> Paste your key after <code>${keyName}=</code> in the <code>.env</code> file, then restart the app server (${VeloApp.LAUNCHER}). <span style="opacity:.7">(${keys})</span>`
+              ? `<strong>${isLocal ? 'No local model set up.' : `No ${esc(pLabel)} API key.`}</strong> ${VeloAiCoach.setupHint(c.provider)}, then restart the app server (${VeloApp.LAUNCHER}). <span style="opacity:.7">(${keys})</span>`
               : '<strong>Local server not running.</strong> Open the app with ' + VeloApp.LAUNCHER + ' (it serves the app and holds your keys). Until then the offline engine is used.';
       }
     },

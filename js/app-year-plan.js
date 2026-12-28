@@ -128,7 +128,8 @@
     async askPlanCoach(raw, { auto = false } = {}) {
       const words = String(raw || '').trim().slice(0, MAX_WORDS);
       if (this._reviewAbort) return;
-      const ac = new AbortController(), timer = setTimeout(() => ac.abort('timeout'), TIMEOUT_MS);
+      const waitMs = this.aiCoach ? this.aiCoach.waitMs(TIMEOUT_MS) : TIMEOUT_MS;
+      const ac = new AbortController(), timer = setTimeout(() => ac.abort('timeout'), waitMs);
       this._reviewAbort = ac;
       this._reviewError = '';
       this._reviewWords = auto ? this._reviewWords || '' : words;
@@ -141,7 +142,7 @@
       } catch (e) {
         const why = ac.signal.aborted ? ac.signal.reason : null;
         console.warn('Plan review failed', e);
-        if (!auto && why !== 'stop') this._reviewError = why === 'timeout' ? 'No answer after 3 minutes. Try again.' : e.server ? e.message : /fetch|network/i.test(e.message) ? 'The coach could not be reached. Check your connection and try again.' : `That did not work: ${e.message}`;
+        if (!auto && why !== 'stop') this._reviewError = why === 'timeout' ? `No answer after ${VeloAiCoach.waitText(waitMs)}. Try again.` : e.server ? e.message : /fetch|network/i.test(e.message) ? 'The coach could not be reached. Check your connection and try again.' : `That did not work: ${e.message}`;
       } finally {
         clearTimeout(timer);
         this._reviewAbort = null;
@@ -181,7 +182,8 @@
       this.askMessages.push(ask);
       this.coachTakeInput();
       this.saveAsk();
-      const ac = new AbortController(), timer = setTimeout(() => ac.abort('timeout'), TIMEOUT_MS);
+      const waitMs = this.aiCoach ? this.aiCoach.waitMs(TIMEOUT_MS) : TIMEOUT_MS;
+      const ac = new AbortController(), timer = setTimeout(() => ac.abort('timeout'), waitMs);
       this._askAbort = ac;
       this.coachBusy('plan', 'Looking at your plan and your last weeks');
       try {
@@ -194,7 +196,7 @@
         if (input && text && !input.value.trim()) { input.value = text; this.sizeAskInput(); }
         if (why !== 'stop') {
           console.warn('Coach chat: plan review failed', e);
-          this.askMessages.push({ role: 'error', content: why === 'timeout' ? 'No answer after 3 minutes. Try again.' : e.server ? e.message : /fetch|network/i.test(e.message) ? `Can't reach the app server. Open the app with ${VeloApp.LAUNCHER}.` : `Could not look at the plan: ${e.message}` });
+          this.askMessages.push({ role: 'error', content: why === 'timeout' ? `No answer after ${VeloAiCoach.waitText(waitMs)}. Try again.` : e.server ? e.message : /fetch|network/i.test(e.message) ? `Can't reach the app server. Open the app with ${VeloApp.LAUNCHER}.` : `Could not look at the plan: ${e.message}` });
         }
       } finally {
         clearTimeout(timer);

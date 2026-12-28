@@ -369,7 +369,8 @@
       const ac = new AbortController();
       this._askAbort = ac;
       this.coachBusy('chat', 'Looking through your data');
-      const timer = setTimeout(() => ac.abort('timeout'), TIMEOUT_MS);
+      const waitMs = c.waitMs(TIMEOUT_MS);
+      const timer = setTimeout(() => ac.abort('timeout'), waitMs);
       try {
         const res = await fetch(ASK_URL, {
           method: 'POST', cache: 'no-store', signal: ac.signal,
@@ -388,7 +389,7 @@
         if (last && last.role === 'user') this.askMessages.pop();
         if (input && !input.value) { input.value = text; this.sizeAskInput(); }
         const msg = reason === 'stop' ? null
-          : reason === 'timeout' ? 'No answer after 3 minutes. Try again, or ask a shorter question.'
+          : reason === 'timeout' ? `No answer after ${VeloAiCoach.waitText(waitMs)}. Try again, or ask a shorter question.`
             : e.server ? e.message
               : 'Can\'t reach the local server. Open the app with ' + VeloApp.LAUNCHER + ' - questions need it for your API key.';
         if (msg) this.askMessages.push({ role: 'error', content: msg });
