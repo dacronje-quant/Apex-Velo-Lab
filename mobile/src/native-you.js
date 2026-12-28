@@ -232,7 +232,7 @@ export function installYou({ shell, win = window, services = {} }) {
     const ai = await ask('ai');
     if (run !== connsRun) return;
     status.ai = ai?.configured ? (ai.viaHost ? 'Ready · through your home server' : 'Ready')
-      : ai?.hostReachable === false ? 'Home server not reached' : 'Needs your home server or an API key';
+      : ai?.hostReachable === false ? 'Home server not reached' : 'Needs your home server, an API key or a local model';
     out.querySelector('#avConnAiRow small').textContent = status.ai;
     out.querySelector('#avConnAiBtn').textContent = ai?.configured ? 'Manage' : 'Set up';
   };

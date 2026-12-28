@@ -789,6 +789,46 @@ async function brokerFlow(browser, errors) {
     assert.equal(await page.evaluate((k) => Object.keys(localStorage).some((x) => (localStorage.getItem(x) || '').includes(k)), aiKey), false, 'the key stays out of WebView storage');
     step('Settings > AI engine: a bad key is refused, a good one is saved on the phone, and the live model list loads');
 
+    // The phone's own local model: https only, saved apart from the keys, used when picked, with its own timeout.
+    assert.equal(await page.locator('#nativeAiLocal').evaluate((d) => d.open), true, 'open while no Home Server handles AI');
+    assert.equal(await page.locator('#nativeAiLocalHostNote').isVisible(), false);
+    await page.locator('#nativeAiLocalUrl').fill('http://192.168.1.20:3000/api');
+    await page.locator('#nativeAiLocalModel').fill('qwen3:8b');
+    await page.locator('#btnNativeAiSaveLocal').click();
+    await page.locator('.toast-msg', { hasText: 'must start with https://' }).first().waitFor();
+    await page.locator('#nativeAiLocalUrl').fill('https://webui.test/api/');
+    await page.locator('#nativeAiLocalKey').fill('owui-key');
+    await page.locator('#nativeAiLocalTimeout').fill('900');
+    await page.locator('#btnNativeAiSaveLocal').click();
+    await page.locator('.toast-msg', { hasText: 'Local model saved on this phone' }).first().waitFor();
+    await page.waitForFunction(() => VeloAiCoach.SERVER_MODELS['local:qwen3:8b']);
+    assert.equal(await page.locator('#nativeAiLocalUrl').inputValue(), 'https://webui.test/api');
+    assert.equal(await page.locator('#nativeAiLocalKey').inputValue(), '');
+    assert.match(await page.locator('#nativeAiLocalKey').getAttribute('placeholder'), /Saved \(\.\.\.-key\)/);
+    assert.equal(await page.locator('#btnNativeAiRemoveLocal').isVisible(), true);
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).some((x) => (localStorage.getItem(x) || '').includes('owui-key'))), false, 'the local key stays out of WebView storage');
+    await page.locator('#selectCoachProvider').selectOption('local');
+    await page.waitForFunction(() => app.aiCoach.provider === 'local' && app.aiCoach.isLive);
+    assert.match(await page.locator('#aiCoachEngineDetail').innerText(), /Ready\. Requests go from this phone to your local model \(Qwen3 8B\)/);
+    assert.equal(await page.evaluate(() => app.aiCoach.waitMs(190000)), 910000, 'the page waits the phone\'s local timeout');
+    assert.ok(!(await page.evaluate(() => [...document.querySelectorAll('#selectCoachModel option')].some((o) => o.value === 'local:nomic-embed-text'))));
+    await page.evaluate(() => ApexNative.shell.go('train/coach'));
+    await page.locator('#askInput').fill('How many rides did I do this week?');
+    await page.locator('#askForm').evaluate((f) => f.requestSubmit());
+    await page.locator('#askThread', { hasText: 'Local: you rode 1 ride this week' }).waitFor({ timeout: 15000 });
+    const localCall = await page.evaluate(() => __nativeLog.http.filter((r) => r.url === 'https://webui.test/api/chat/completions').at(-1));
+    assert.equal(localCall.headers.Authorization, 'Bearer owui-key');
+    assert.equal(localCall.readTimeout, 900000);
+    assert.equal(localCall.data.model, 'qwen3:8b');
+    assert.match(localCall.data.messages[0].content, /TRAINING DATA\n/);
+    await page.locator('#btnAskClear').click();
+    await page.evaluate(() => app.openSettings('ai'));
+    await page.locator('#btnNativeAiRemoveLocal').click();
+    await page.locator('.toast-msg', { hasText: 'Local model removed' }).first().waitFor();
+    await page.locator('#selectCoachProvider').selectOption('claude');
+    await page.waitForFunction(() => app.aiCoach.provider === 'claude' && app.aiCoach.isLive);
+    step('Local model: http is refused, https is saved on the phone, its list and timeout are used, the chat goes to it, and it can be removed');
+
     await page.evaluate(() => app.closeModal('settingsModal'));
     await page.evaluate(() => ApexNative.shell.go('train/ask'));
     await page.waitForFunction(() => ApexNative.shell.current.route === 'train/coach'); // the old Ask page is the coach chat

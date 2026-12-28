@@ -102,6 +102,14 @@
             content: [{ type: 'thinking', thinking: 'Looking at the data.' }, { type: 'text', text: ask ? 'You rode **1 ride** this week (test answer).' : 'Steps held well (test breakdown).' }] });
         }
       }
+      // ------------------------------------------------------------ AI (local model) --
+      if (u.host === 'webui.test') {
+        if (opts.headers.Authorization !== 'Bearer owui-key') return { status: 401, headers: {}, data: { detail: 'Not authenticated' } };
+        if (u.pathname === '/api/models') return ok({ data: [{ id: 'qwen3:8b', name: 'Qwen3 8B' }, { id: 'nomic-embed-text' }] });
+        if (u.pathname === '/api/chat/completions') {
+          return ok({ model: opts.data.model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '<think>Counting.</think>Local: you rode **1 ride** this week.' } }], usage: { prompt_tokens: 800, completion_tokens: 20 } });
+        }
+      }
       // ------------------------------------------------------------ intervals.icu --
       if (u.host === 'intervals.icu') {
         if (opts.headers.Authorization !== 'Basic ' + btoa('API_KEY:' + window.__icuKey)) return { status: 401, headers: {}, data: { status: 401, error: 'Access denied' } };
