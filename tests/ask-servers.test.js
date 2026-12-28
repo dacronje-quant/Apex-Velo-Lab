@@ -53,6 +53,19 @@ function startMockAi() {
           usage: { input_tokens: 1200, output_tokens: 80, cache_read_input_tokens: 1000 }
         });
       }
+      // Local model: an OpenAI-compatible server under a path prefix, like Open WebUI's /api.
+      if (u.pathname === '/llm/v1/models') {
+        return send(200, { object: 'list', data: [{ id: 'qwen3-test', name: 'Qwen3 Test' }, { id: 'gpt-oss-20b' }, { id: 'nomic-embed-text' }] });
+      }
+      if (u.pathname === '/llm/v1/chat/completions') {
+        const last = body && body.messages ? body.messages[body.messages.length - 1] : null;
+        if (body && body.response_format && state.rejectJson) return send(400, { error: { message: "'response_format' is not supported by this model" } });
+        if (last && /NOTFOUND/.test(last.content)) return send(404, { detail: 'Model not found' });
+        if (body && body.response_format) {
+          return send(200, { model: body.model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', reasoning_content: 'Planning the session.', content: '{"workout":{"title":"Local"}}' } }], usage: { prompt_tokens: 700, completion_tokens: 30 } });
+        }
+        return send(200, { model: body.model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '<think>Checking the weeks.</think>\nLocal says your load rose.' } }], usage: { prompt_tokens: 800, completion_tokens: 25 } });
+      }
       const g = u.pathname.match(/^\/v1beta\/models\/([^/:]+):generateContent$/);
       if (g) {
         return send(200, {
@@ -75,7 +88,8 @@ function tempAppDir(kind, mockPort, appPort) {
   fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>test</title>');
   fs.writeFileSync(path.join(dir, '.env'), [
     'ANTHROPIC_API_KEY=test-anthropic-key', 'GEMINI_API_KEY=test-gemini-key', 'APEX_COACH_PROVIDER=claude', 'APEX_COACH_EFFORT=low',
-    `APEX_ANTHROPIC_BASE_URL=http://127.0.0.1:${mockPort}`, `APEX_GEMINI_BASE_URL=http://127.0.0.1:${mockPort}`, `APEX_PORT=${appPort}`, ''
+    `APEX_ANTHROPIC_BASE_URL=http://127.0.0.1:${mockPort}`, `APEX_GEMINI_BASE_URL=http://127.0.0.1:${mockPort}`, `APEX_PORT=${appPort}`,
+    `LOCAL_AI_BASE_URL=http://127.0.0.1:${mockPort}/llm/v1/`, 'LOCAL_AI_API_KEY=test-local-key', 'LOCAL_AI_MODEL=qwen3-test', 'LOCAL_AI_TIMEOUT_SEC=45', ''
   ].join('\n'));
   return dir;
 }
@@ -96,6 +110,7 @@ function launch(kind, dir, pwsh) {
   // The real keys never reach the test servers: they read the fake ones from the temporary .env.
   const env = { ...process.env, APEX_NO_BROWSER: '1' };
   delete env.ANTHROPIC_API_KEY; delete env.GEMINI_API_KEY;
+  for (const k of ['LOCAL_AI_BASE_URL', 'LOCAL_AI_API_KEY', 'LOCAL_AI_MODEL', 'LOCAL_AI_TIMEOUT_SEC']) delete env[k];
   const p = kind === 'node'
     ? spawn(process.execPath, [path.join(dir, 'server.js')], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] })
     : spawn(pwsh, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'start_server.ps1')], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -192,6 +207,54 @@ async function runAgainst(kind, pwsh, mock, appPort) {
     const cr = await fetch(`${base}/api/coach`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: 'Build me a session' }) });
     const cc = mock.log.find(x => x.path === '/v1/messages');
     check(`${tag}: coach requests are unchanged`, cr.status === 200 && cc && typeof cc.body.system === 'string' && cc.body.messages.length === 1 && !('fallbacks' in cc.body));
+
+    // 9. Local model (OpenAI-compatible Chat Completions): catalog, Ask, coach with and without JSON mode.
+    if (kind === 'node') {
+      const st = await (await fetch(`${base}/api/coach/status?refresh=1`)).json();
+      const lp = st.providers && st.providers.local;
+      const lm = (st.models || []).filter(m => m.provider === 'local').map(m => `${m.id}=${m.label}`);
+      check(`${tag}: local model is set up, with its own timeout`, !!lp && lp.configured === true && lp.model === 'local:qwen3-test' && lp.timeoutSec === 45 && st.providers.claude.timeoutSec === 180, JSON.stringify(lp));
+      check(`${tag}: local models come from /models, prefixed, without embedding models`, stable(lm) === stable(['local:qwen3-test=Qwen3 Test', 'local:gpt-oss-20b=gpt-oss-20b']) &&
+        (st.models || []).filter(m => m.provider === 'local').every(m => m.effort === false) && st.catalog.local.source === 'live', lm.join(', '));
+      const ml = mock.log.find(x => x.path === '/llm/v1/models');
+      check(`${tag}: the model list call sends the local API key`, !!ml && ml.headers.authorization === 'Bearer test-local-key');
+
+      mock.log.length = 0;
+      r = await ask({ messages: CONVO, context: CONTEXT, provider: 'local', model: 'local:qwen3-test', effort: 'high' });
+      const lc = mock.log.find(x => x.path === '/llm/v1/chat/completions');
+      const lb = lc && lc.body;
+      seen.localAsk = lb;
+      check(`${tag}: answers with the local model, <think> block left out`, r.status === 200 && r.body.text === 'Local says your load rose.' && r.body.provider === 'local' && r.body.model === 'local:qwen3-test' && r.body.effort === null, `${r.status} ${JSON.stringify(r.body).slice(0, 160)}`);
+      check(`${tag}: local Ask sends the analyst prompt with the data, then the conversation`, !!lb && lb.model === 'qwen3-test' && lb.stream === false && lb.max_tokens === 16000 &&
+        lb.messages[0].role === 'system' && lb.messages[0].content === `${ASK_SYSTEM_PROMPT}\n\nTRAINING DATA\n${CONTEXT}` && stable(lb.messages.slice(1)) === stable(CONVO) &&
+        !('response_format' in lb) && !('tools' in lb) && lc.headers.authorization === 'Bearer test-local-key');
+
+      mock.log.length = 0;
+      const coach = async (prompt) => {
+        const x = await fetch(`${base}/api/coach`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, provider: 'local' }) });
+        return { status: x.status, body: await x.json().catch(() => null) };
+      };
+      r = await coach('Build a session.\n\nReturn ONLY JSON matching:\n{ "workout": {} }');
+      const jc = mock.log.find(x => x.path === '/llm/v1/chat/completions');
+      seen.localCoach = jc && jc.body;
+      check(`${tag}: local coach asks for a JSON object when the prompt wants only JSON`, r.status === 200 && r.body.text === '{"workout":{"title":"Local"}}' && r.body.thinking === 'Planning the session.' &&
+        !!jc && jc.body.response_format && jc.body.response_format.type === 'json_object' && jc.body.messages.length === 2 && jc.body.messages[0].role === 'system' && typeof jc.body.messages[0].content === 'string' && jc.body.messages[0].content.length > 500,
+      `${r.status} ${JSON.stringify(r.body).slice(0, 160)}`);
+      mock.log.length = 0;
+      r = await coach('You are a cycling coach. Write 3 to 5 markdown bullet points. FACTS (JSON): {}');
+      const pc = mock.log.find(x => x.path === '/llm/v1/chat/completions');
+      check(`${tag}: prose prompts get no JSON mode`, r.status === 200 && !!pc && !('response_format' in pc.body) && r.body.text === 'Local says your load rose.');
+
+      mock.log.length = 0;
+      mock.state.rejectJson = true;
+      r = await coach('Return ONLY JSON: {}');
+      mock.state.rejectJson = false;
+      const jr = mock.log.filter(x => x.path === '/llm/v1/chat/completions');
+      check(`${tag}: retries without JSON mode when the server rejects it`, r.status === 200 && jr.length === 2 && jr[0].body.response_format && !('response_format' in jr[1].body), `${r.status} calls ${jr.length}`);
+
+      r = await ask({ messages: [{ role: 'user', content: 'NOTFOUND' }], context: CONTEXT, provider: 'local' });
+      check(`${tag}: a local 404 explains which settings to check`, r.status === 502 && /Local model error 404: Model not found/.test(r.body.error) && /LOCAL_AI_BASE_URL/.test(r.body.error), r.body && r.body.error);
+    }
 
     // 8. Cancelling a question in the app stops the paid upstream call instead of letting it run to the timeout.
     if (kind === 'node') {

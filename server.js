@@ -50,6 +50,7 @@ function loadDotEnv(file) {
 const KEY_FROM_ENVIRONMENT = !!(process.env.ANTHROPIC_API_KEY || '').trim();
 const GEMINI_KEY_FROM_ENVIRONMENT = !!(process.env.GEMINI_API_KEY || '').trim();
 const OPENAI_KEY_FROM_ENVIRONMENT = !!(process.env.OPENAI_API_KEY || '').trim();
+const LOCAL_FROM_ENVIRONMENT = !!(process.env.LOCAL_AI_BASE_URL || '').trim();
 const HEVY_KEY_FROM_ENVIRONMENT = !!(process.env.HEVY_API_KEY || '').trim();
 loadDotEnv(path.join(ROOT, '.env'));
 
@@ -68,26 +69,51 @@ const MODELS = {
 };
 // The list above is only the starting point: at startup (and on "Re-check server") the server asks each
 // provider whose key is set for its current model list, so new models appear without editing this file.
+
+/**
+ * Local model: any OpenAI-compatible Chat Completions server (Open WebUI, llama.cpp, LM Studio, Ollama...).
+ * LOCAL_AI_BASE_URL is the full prefix before /chat/completions and /models, e.g. https://webui.example/api
+ * (Open WebUI) or http://127.0.0.1:8080/v1 (llama.cpp). Its models are named "local:<id>" inside the app, so
+ * a local model called e.g. gpt-oss-20b is never mistaken for a cloud one; the prefix is dropped on the wire.
+ */
+const LOCAL_PREFIX = 'local:';
+const LOCAL_BASE = (process.env.LOCAL_AI_BASE_URL || '').trim().replace(/\/+$/, '');
+const LOCAL_API_KEY = (process.env.LOCAL_AI_API_KEY || '').trim();
+const LOCAL_MODEL = (process.env.LOCAL_AI_MODEL || '').trim().replace(/^local:/, '');
+const LOCAL_TIMEOUT_SEC = localTimeoutSec(process.env.LOCAL_AI_TIMEOUT_SEC);
+const LOCAL_DEFAULT_MODEL = LOCAL_MODEL ? LOCAL_PREFIX + LOCAL_MODEL : '';
+/** Seconds to wait for a local answer: 600 by default, 30-3600. */
+function localTimeoutSec(raw) {
+  const n = parseInt(String(raw || '').trim(), 10);
+  return Number.isFinite(n) ? Math.max(30, Math.min(3600, n)) : 600;
+}
+const localWireModel = (id) => String(id || '').startsWith(LOCAL_PREFIX) ? id.slice(LOCAL_PREFIX.length) : id;
+if (LOCAL_DEFAULT_MODEL) MODELS[LOCAL_DEFAULT_MODEL] = { label: LOCAL_MODEL, provider: 'local', adaptive: false };
+
 const PROVIDERS = {
   claude: { label: 'Claude', keyName: 'ANTHROPIC_API_KEY', fallbackModel: 'claude-opus-5-5' },
   gemini: { label: 'Gemini', keyName: 'GEMINI_API_KEY', fallbackModel: 'gemini-3.8-flash' },
-  openai: { label: 'ChatGPT', keyName: 'OPENAI_API_KEY', fallbackModel: 'gpt-6.1-sol' }
+  openai: { label: 'ChatGPT', keyName: 'OPENAI_API_KEY', fallbackModel: 'gpt-6.1-sol' },
+  local: { label: 'Local model', keyName: 'LOCAL_AI_API_KEY', fallbackModel: LOCAL_DEFAULT_MODEL }
 };
 const EFFORTS = ['low', 'medium', 'high'];
 
 const API_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const OPENAI_API_KEY = (process.env.OPENAI_API_KEY || '').trim();
-const KEYS = { claude: API_KEY, gemini: GEMINI_API_KEY, openai: OPENAI_API_KEY };
+const KEYS = { claude: API_KEY, gemini: GEMINI_API_KEY, openai: OPENAI_API_KEY, local: LOCAL_API_KEY };
+// A provider is usable when its key is set; a local model needs a URL and a model, and its key is optional.
+const CONFIGURED = { claude: !!API_KEY, gemini: !!GEMINI_API_KEY, openai: !!OPENAI_API_KEY, local: !!(LOCAL_BASE && LOCAL_MODEL) };
 const pickModel = (raw, provider) => { const id = raw === 'claude-sonnet-5' ? 'claude-sonnet-5-5' : raw; return (MODELS[id] && MODELS[id].provider === provider ? id : PROVIDERS[provider].fallbackModel); };
 const DEFAULT_MODELS = {
   claude: pickModel(process.env.APEX_COACH_MODEL, 'claude'),
   gemini: pickModel(process.env.APEX_GEMINI_MODEL, 'gemini'),
-  openai: pickModel(process.env.APEX_OPENAI_MODEL, 'openai')
+  openai: pickModel(process.env.APEX_OPENAI_MODEL, 'openai'),
+  local: LOCAL_DEFAULT_MODEL
 };
-// Default provider: APEX_COACH_PROVIDER if set, otherwise whichever has a key (Claude first).
+// Default provider: APEX_COACH_PROVIDER if set, otherwise whichever is set up (Claude, Gemini, ChatGPT, then local).
 const DEFAULT_PROVIDER = PROVIDERS[process.env.APEX_COACH_PROVIDER] ? process.env.APEX_COACH_PROVIDER
-  : (API_KEY ? 'claude' : GEMINI_API_KEY ? 'gemini' : OPENAI_API_KEY ? 'openai' : 'claude');
+  : (API_KEY ? 'claude' : GEMINI_API_KEY ? 'gemini' : OPENAI_API_KEY ? 'openai' : CONFIGURED.local ? 'local' : 'claude');
 const DEFAULT_MODEL = DEFAULT_MODELS[DEFAULT_PROVIDER];
 const DEFAULT_EFFORT = EFFORTS.includes(process.env.APEX_COACH_EFFORT) ? process.env.APEX_COACH_EFFORT : 'low';
 const RAW_PORT = (process.env.APEX_PORT || '8080').trim();
@@ -102,6 +128,11 @@ const HEVY_TIMEOUT_MS = 20000;
 const HEVY_MAX_PAGES = 50;
 const HEVY_PAGE_SIZE = 10;
 const UPSTREAM_TIMEOUT_MS = 180000;
+const timeoutMsFor = (provider) => provider === 'local' ? LOCAL_TIMEOUT_SEC * 1000 : UPSTREAM_TIMEOUT_MS;
+/** Answer for a provider that is not set up yet. */
+const notConfigured = (provider, p) => provider === 'local'
+  ? 'No local model set up. Add LOCAL_AI_BASE_URL and LOCAL_AI_MODEL to the .env file and restart the server.'
+  : `No ${p.label} API key. Add ${p.keyName} to the .env file and restart the server.`;
 const MAX_BODY_BYTES = 256 * 1024;
 
 function explainFetchError(err) {
@@ -118,6 +149,11 @@ function explainFetchError(err) {
 function aiErrorHint(provider, status) {
   const p = PROVIDERS[provider];
   if (!p) return '';
+  if (provider === 'local') {
+    if (status === 401 || status === 403) return ' Check LOCAL_AI_API_KEY in .env and restart the server.';
+    if (status === 404) return ' Check LOCAL_AI_BASE_URL (the part before /chat/completions) and LOCAL_AI_MODEL in .env.';
+    return '';
+  }
   if (status === 401 || status === 403) return ` Check ${p.keyName} in .env and restart the server.`;
   if (status === 404) return ' Model may no longer be available — open Settings > AI engine and press Re-check server.';
   if (status === 429 || status === 529) return ` ${p.label} is busy or over its quota/billing limit — try again shortly or switch provider.`;
@@ -313,7 +349,7 @@ function readBody(req, limit = MAX_BODY_BYTES) {
 
 // ----------------------------------------------------------- model catalog --
 // Each provider's /models list, filtered to chat models the coach can use. Rules are kept identical in start_server.ps1.
-const CATALOG = { claude: { source: 'built-in' }, gemini: { source: 'built-in' }, openai: { source: 'built-in' } };
+const CATALOG = { claude: { source: 'built-in' }, gemini: { source: 'built-in' }, openai: { source: 'built-in' }, local: { source: 'built-in' } };
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
 let catalogAt = 0;
 let catalogRefresh = null;
@@ -333,13 +369,22 @@ const geminiChat = (id, methods) => /^gemini-/.test(id) && !/^gemini-(1\.|2\.0)/
 const openAiChat = (id) => /^(gpt-[4-9]|o[1-9]|chatgpt-)/.test(id) && !/^gpt-4(-|$)/.test(id) &&
   !/(audio|realtime|tts|transcribe|search|image|embed|moderation|instruct|codex|computer-use|deep-research|oss|-\d{4}-\d{2}-\d{2}$|-\d{4}$)/.test(id);
 const openAiReasoning = (id) => /^(o[1-9]|gpt-[5-9])/.test(id) && !/chat/.test(id);
+// A local server's /models may also list embedding, reranking or speech models: the coach cannot chat with those.
+const localChat = (id) => !!id && !/(embed|rerank|whisper|tts|transcribe)/i.test(id);
+
+/** Error text from an OpenAI-style ({ error: { message } }), plain ({ error }) or Open WebUI ({ detail }) error body. */
+function apiErrorMessage(data, status) {
+  const e = data && data.error;
+  return (e && typeof e === 'object' && e.message) || (typeof e === 'string' && e) || (data && typeof data.detail === 'string' && data.detail) || `HTTP ${status}`;
+}
 
 async function getJson(url, headers) {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((data && data.error && data.error.message) || `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(apiErrorMessage(data, r.status));
   return data;
 }
+const localHeaders = () => (LOCAL_API_KEY ? { authorization: `Bearer ${LOCAL_API_KEY}` } : {});
 
 /** Live model list for one provider: [{ id, label, adaptive }], newest first. */
 async function listProviderModels(provider) {
@@ -354,6 +399,12 @@ async function listProviderModels(provider) {
       .map(m => ({ id: m.id, label: m.displayName || m.id, adaptive: true }))
       .sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }));
   }
+  if (provider === 'local') {
+    // Kept in the server's own order; a name (Open WebUI) is shown when there is one.
+    const d = await getJson(`${LOCAL_BASE}/models`, localHeaders());
+    return (d.data || []).filter(m => m && localChat(m.id))
+      .map(m => ({ id: LOCAL_PREFIX + m.id, label: (typeof m.name === 'string' && m.name.trim()) || m.id, adaptive: false }));
+  }
   const d = await getJson(`${OPENAI_BASE}/v1/models`, { authorization: `Bearer ${OPENAI_API_KEY}` });
   return (d.data || []).filter(m => openAiChat(m.id)).sort((a, b) => (b.created || 0) - (a.created || 0))
     .map(m => ({ id: m.id, label: (MODELS[m.id] && MODELS[m.id].label) || prettyOpenAiName(m.id), adaptive: openAiReasoning(m.id) }));
@@ -363,7 +414,7 @@ async function listProviderModels(provider) {
 function refreshModelCatalog(force = false) {
   if (!force && Date.now() - catalogAt < CATALOG_TTL_MS) return Promise.resolve();
   if (catalogRefresh) return catalogRefresh;
-  catalogRefresh = Promise.all(Object.keys(PROVIDERS).filter(p => KEYS[p]).map(async (provider) => {
+  catalogRefresh = Promise.all(Object.keys(PROVIDERS).filter(p => CONFIGURED[p]).map(async (provider) => {
     try {
       const list = await listProviderModels(provider);
       if (!list.length) throw new Error('no chat models returned');
@@ -385,11 +436,12 @@ function refreshModelCatalog(force = false) {
 
 function status() {
   const providers = {};
-  for (const [id, p] of Object.entries(PROVIDERS)) providers[id] = { label: p.label, configured: !!KEYS[id], model: DEFAULT_MODELS[id] };
+  // timeoutSec: how long this server waits for an answer, so the app does not give up first.
+  for (const [id, p] of Object.entries(PROVIDERS)) providers[id] = { label: p.label, configured: CONFIGURED[id], model: DEFAULT_MODELS[id], timeoutSec: timeoutMsFor(id) / 1000 };
   return {
     provider: DEFAULT_PROVIDER,
     providers,
-    configured: !!KEYS[DEFAULT_PROVIDER],
+    configured: CONFIGURED[DEFAULT_PROVIDER],
     model: DEFAULT_MODEL,
     effort: DEFAULT_EFFORT,
     models: Object.entries(MODELS).map(([id, m]) => ({ id, label: m.label, provider: m.provider, effort: m.adaptive })),
@@ -487,6 +539,69 @@ const buildOpenAiCoachRequest = (prompt, model, effort) => buildOpenAiRequest(SY
 const buildOpenAiAskRequest = (messages, context, model, effort) => buildOpenAiRequest(
   `${ASK_SYSTEM_PROMPT}\n\nTRAINING DATA\n${context || '(no data for this period)'}`,
   messages.map(m => ({ role: m.role, content: m.content })), model, effort);
+
+/**
+ * Local model (Chat Completions) requests. There is no effort setting. The coach asks for a JSON object only when
+ * the prompt wants nothing but JSON (workouts, blocks, plans, lifting); the ride breakdown and weekly story are prose.
+ */
+const LOCAL_JSON_PROMPT = /\b(return|answer with) only (this )?json\b/i;
+function buildLocalRequest(system, messages, model, json = false) {
+  const body = { model: localWireModel(model), messages: [{ role: 'system', content: system }, ...messages], max_tokens: 16000, stream: false };
+  if (json) body.response_format = { type: 'json_object' };
+  return body;
+}
+const buildLocalCoachRequest = (prompt, model) => buildLocalRequest(SYSTEM_PROMPT, [{ role: 'user', content: prompt }], model, LOCAL_JSON_PROMPT.test(prompt));
+const buildLocalAskRequest = (messages, context, model) => buildLocalRequest(
+  `${ASK_SYSTEM_PROMPT}\n\nTRAINING DATA\n${context || '(no data for this period)'}`,
+  messages.map(m => ({ role: m.role, content: m.content })), model);
+
+/**
+ * Reads a Chat Completions reply into the app's common shape. Reasoning comes back as message.reasoning_content
+ * (llama.cpp), message.reasoning, or a <think>...</think> block at the start of the text (e.g. Qwen through Open WebUI).
+ */
+function parseLocal(status, data, model) {
+  if (status < 200 || status >= 300) {
+    const msg = apiErrorMessage(data, status);
+    return { error: `Local model error ${status}: ${msg}.${aiErrorHint('local', status)}`, upstreamStatus: status, log: `${status} ${msg}` };
+  }
+  const choice = Array.isArray(data && data.choices) && data.choices[0];
+  if (!choice) return { error: 'The local model returned no answer.', upstreamStatus: 502, log: 'no choices' };
+  const msg = choice.message || {};
+  let text = typeof msg.content === 'string' ? msg.content
+    : Array.isArray(msg.content) ? msg.content.map(c => (c && typeof c.text === 'string' ? c.text : '')).join('') : '';
+  const thinking = [msg.reasoning_content, msg.reasoning].filter(t => typeof t === 'string' && t.trim());
+  const think = text.match(/^\s*<think>([\s\S]*?)<\/think>\s*/i);
+  if (think) { if (think[1].trim()) thinking.push(think[1].trim()); text = text.slice(think[0].length); }
+  const u = (data && data.usage) || {};
+  const fr = choice.finish_reason;
+  return {
+    text,
+    thinking: thinking.join('\n\n'),
+    model: model,
+    stopReason: fr === 'length' ? 'max_tokens' : fr === 'tool_calls' ? 'tool_use' : fr === 'content_filter' ? 'refusal' : 'end_turn',
+    usage: { input_tokens: u.prompt_tokens || 0, output_tokens: u.completion_tokens || 0, cache_read_input_tokens: (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0 },
+    message: msg
+  };
+}
+
+/** Calls the local model; retries once without JSON mode if the server does not accept response_format. */
+async function callLocal(reqBody, signal) {
+  const post = (b) => fetch(`${LOCAL_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...localHeaders() },
+    body: JSON.stringify(b),
+    signal
+  });
+  const model = LOCAL_PREFIX + reqBody.model;
+  let upstream = await post(reqBody);
+  let data = await upstream.json().catch(() => ({}));
+  if (upstream.status >= 400 && upstream.status < 500 && reqBody.response_format && /response_format|json/i.test(apiErrorMessage(data, upstream.status))) {
+    const { response_format, ...rest } = reqBody;
+    upstream = await post(rest);
+    data = await upstream.json().catch(() => ({}));
+  }
+  return parseLocal(upstream.status, data, model);
+}
 
 /** Calls OpenAI (Responses API); retries once without the reasoning summary if the account cannot use it. */
 async function callOpenAi(reqBody, signal) {
@@ -608,10 +723,10 @@ async function handleCoach(req, res) {
   const prompt = typeof input.prompt === 'string' ? input.prompt : '';
   if (!prompt.trim() || prompt.length > 100000) return sendJson(res, 400, { error: 'A prompt of 1-100000 characters is required.' });
   const { provider, model, effort, p } = resolveEngine(input);
-  if (!KEYS[provider]) return sendJson(res, 503, { error: `No ${p.label} API key. Add ${p.keyName} to the .env file and restart the server.` });
+  if (!CONFIGURED[provider]) return sendJson(res, 503, { error: notConfigured(provider, p) });
 
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), UPSTREAM_TIMEOUT_MS);
+  const timer = setTimeout(() => ac.abort(), timeoutMsFor(provider));
   // res, not req: the request's 'close' has already fired once its body was read, so it never reports a cancel.
   res.on('close', () => { if (!res.writableEnded) ac.abort(); });
   const t0 = Date.now();
@@ -619,13 +734,14 @@ async function handleCoach(req, res) {
     const out = provider === 'gemini'
       ? await callGemini(buildGeminiRequest(prompt, model, effort), model, ac.signal)
       : provider === 'openai' ? await callOpenAi(buildOpenAiCoachRequest(prompt, model, effort), ac.signal)
+      : provider === 'local' ? await callLocal(buildLocalCoachRequest(prompt, model), ac.signal)
       : await callClaude(buildClaudeRequest(prompt, model, effort), ac.signal);
     if (out.error) {
       console.warn(`[coach] ${model} failed: ${out.log}`);
       return sendJson(res, 502, { error: out.error, upstreamStatus: out.upstreamStatus });
     }
     const shownEffort = MODELS[model].adaptive ? effort : null;
-    console.log(`[coach] ${out.model} (${shownEffort || 'budget'}) ${((Date.now() - t0) / 1000).toFixed(1)} s, ${out.usage.input_tokens} in / ${out.usage.output_tokens} out tokens, stop=${out.stopReason}`);
+    console.log(`[coach] ${out.model} (${shownEffort || (provider === 'local' ? 'no effort' : 'budget')}) ${((Date.now() - t0) / 1000).toFixed(1)} s, ${out.usage.input_tokens} in / ${out.usage.output_tokens} out tokens, stop=${out.stopReason}`);
     return sendJson(res, 200, { text: out.text, thinking: out.thinking, provider, model: out.model, effort: shownEffort, stopReason: out.stopReason, usage: out.usage });
   } catch (err) {
     const aborted = err.name === 'AbortError';
@@ -779,12 +895,12 @@ async function handleAsk(req, res) {
   const v = validateAsk(input);
   if (v.error) return sendJson(res, 400, { error: v.error });
   const { provider, model, effort, p } = resolveEngine(input);
-  if (!KEYS[provider]) return sendJson(res, 503, { error: `No ${p.label} API key. Add ${p.keyName} to the .env file and restart the server.` });
+  if (!CONFIGURED[provider]) return sendJson(res, 503, { error: notConfigured(provider, p) });
 
   const wantTools = v.useTools || (isPairedSyncClient(req) && input.useTools !== false);
-  const dbTools = wantTools ? tryLoadDbTools() : null;
+  const dbTools = wantTools && provider !== 'local' ? tryLoadDbTools() : null;
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), UPSTREAM_TIMEOUT_MS);
+  const timer = setTimeout(() => ac.abort(), timeoutMsFor(provider));
   // res, not req: the request's 'close' has already fired once its body was read, so it never reports a cancel.
   res.on('close', () => { if (!res.writableEnded) ac.abort(); });
   const t0 = Date.now();
@@ -796,6 +912,7 @@ async function handleAsk(req, res) {
       else out = await runClaudeAskWithTools(v, model, effort, dbTools, ac.signal);
     } else if (provider === 'gemini') out = await callGemini(buildGeminiAskRequest(v.messages, v.context, effort, model), model, ac.signal);
     else if (provider === 'openai') out = await callOpenAi(buildOpenAiAskRequest(v.messages, v.context, model, effort), ac.signal);
+    else if (provider === 'local') out = await callLocal(buildLocalAskRequest(v.messages, v.context, model), ac.signal);
     else {
       out = await callClaude(buildClaudeAskRequest(v.messages, v.context, model, effort), ac.signal);
       // An account or gateway that does not accept the fallback option gets the same question without it.
@@ -808,7 +925,7 @@ async function handleAsk(req, res) {
     const refused = out.stopReason === 'refusal' && !out.text.trim();
     const text = refused ? 'I can\'t answer that one. Try asking it another way, or about a specific part of your training.' : out.text;
     const toolsUsed = Array.isArray(out.toolsUsed) ? out.toolsUsed : [];
-    console.log(`[ask] ${out.model} (${MODELS[model].adaptive ? effort : 'budget'}) ${((Date.now() - t0) / 1000).toFixed(1)} s, ${out.usage.input_tokens} in (${out.usage.cache_read_input_tokens || 0} cached) / ${out.usage.output_tokens} out tokens${toolsUsed.length ? `, tools=${toolsUsed.length}` : ''}, stop=${out.stopReason}`);
+    console.log(`[ask] ${out.model} (${MODELS[model].adaptive ? effort : provider === 'local' ? 'no effort' : 'budget'}) ${((Date.now() - t0) / 1000).toFixed(1)} s, ${out.usage.input_tokens} in (${out.usage.cache_read_input_tokens || 0} cached) / ${out.usage.output_tokens} out tokens${toolsUsed.length ? `, tools=${toolsUsed.length}` : ''}, stop=${out.stopReason}`);
     return sendJson(res, 200, { text, refused, provider, model: out.model, effort: MODELS[model].adaptive ? effort : null, stopReason: out.stopReason, usage: out.usage, ...(toolsUsed.length ? { toolsUsed } : {}) });
   } catch (err) {
     const aborted = err.name === 'AbortError';
@@ -2091,12 +2208,14 @@ if (require.main === module) {
     console.log(API_KEY ? `AI Coach - Claude: ready, key from ${keySrc(KEY_FROM_ENVIRONMENT, 'ANTHROPIC_API_KEY')}` : 'AI Coach - Claude: no ANTHROPIC_API_KEY in .env');
     console.log(GEMINI_API_KEY ? `AI Coach - Gemini: ready, key from ${keySrc(GEMINI_KEY_FROM_ENVIRONMENT, 'GEMINI_API_KEY')}` : 'AI Coach - Gemini: no GEMINI_API_KEY in .env');
     console.log(OPENAI_API_KEY ? `AI Coach - ChatGPT: ready, key from ${keySrc(OPENAI_KEY_FROM_ENVIRONMENT, 'OPENAI_API_KEY')}` : 'AI Coach - ChatGPT: no OPENAI_API_KEY in .env');
+    if (CONFIGURED.local) console.log(`AI Coach - Local model: ready, ${LOCAL_MODEL} at ${LOCAL_BASE}${LOCAL_API_KEY ? ', with an API key' : ''}, ${LOCAL_TIMEOUT_SEC} s timeout (from ${LOCAL_FROM_ENVIRONMENT ? 'the environment' : '.env'})`);
+    else if (LOCAL_BASE || LOCAL_MODEL) console.log(`AI Coach - Local model: set both LOCAL_AI_BASE_URL and LOCAL_AI_MODEL in .env (${LOCAL_BASE ? 'no LOCAL_AI_MODEL' : 'no LOCAL_AI_BASE_URL'})`);
     if (HEVY_API_KEY) console.log(`Hevy: ready, key from ${keySrc(HEVY_KEY_FROM_ENVIRONMENT, 'HEVY_API_KEY')}`);
     refreshModelCatalog(true).then(() => {
       for (const [p, c] of Object.entries(CATALOG)) if (c.source === 'live') console.log(`AI models - ${PROVIDERS[p].label}: ${c.count} models from the API`);
     });
-    console.log(KEYS[DEFAULT_PROVIDER]
-      ? `AI Coach default: ${MODELS[DEFAULT_MODEL].label}, ${DEFAULT_EFFORT} effort (switch provider in the app's AI engine card)`
+    console.log(CONFIGURED[DEFAULT_PROVIDER]
+      ? `AI Coach default: ${MODELS[DEFAULT_MODEL].label}${MODELS[DEFAULT_MODEL].adaptive ? `, ${DEFAULT_EFFORT} effort` : ""} (switch provider in the app's AI engine card)`
       : 'AI Coach: no API key for the default provider - the offline engine is used until you add one.');
     console.log('Press Ctrl+C to stop.');
     if (process.argv.includes('--open') && !process.env.APEX_NO_BROWSER) {
@@ -2114,4 +2233,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, buildClaudeRequest, buildGeminiRequest, buildClaudeAskRequest, buildGeminiAskRequest, buildOpenAiCoachRequest, buildOpenAiAskRequest, prettyOpenAiName, openAiChat, refreshModelCatalog, validateAsk, ASK_SYSTEM_PROMPT, loadDotEnv, slimActivity, slimHevyWorkout, MODELS, PROVIDERS, LIVE_CMDS, explainFetchError, aiErrorHint };
+module.exports = { createServer, buildClaudeRequest, buildGeminiRequest, buildClaudeAskRequest, buildGeminiAskRequest, buildOpenAiCoachRequest, buildOpenAiAskRequest, buildLocalCoachRequest, buildLocalAskRequest, parseLocal, localTimeoutSec, prettyOpenAiName, openAiChat, refreshModelCatalog, validateAsk, ASK_SYSTEM_PROMPT, loadDotEnv, slimActivity, slimHevyWorkout, MODELS, PROVIDERS, LIVE_CMDS, explainFetchError, aiErrorHint };
