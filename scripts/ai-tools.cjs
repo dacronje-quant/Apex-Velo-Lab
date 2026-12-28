@@ -5,7 +5,7 @@
  * Exposes 10 bounded, domain-verified tools over the 10 relational analytics tables
  * (ride_metrics, ride_samples, ride_laps, ride_mmp, strength_exercises,
  *  wellness_index, wellness_by_source, health_readings, health_sleep_sessions, health_metric_daily),
- * with adapters for Claude, Gemini, and OpenAI Responses API.
+ * with adapters for Claude, Gemini, the OpenAI Responses API and Chat Completions (local models).
  */
 const { DatabaseSync } = require('node:sqlite');
 const VeloMetrics = require('../js/velo-metrics.js');
@@ -179,6 +179,10 @@ function geminiTools() {
 }
 function openaiTools() {
   return TOOL_DEFS.map(t => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters }));
+}
+/** Chat Completions shape, used by local OpenAI-compatible servers (llama.cpp, Open WebUI...). */
+function chatCompletionsTools() {
+  return TOOL_DEFS.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
 }
 
 const clampInt = (v, lo, hi, def) => {
@@ -766,4 +770,4 @@ function executeTool(store, name, args = {}) {
   }
 }
 
-module.exports = { TOOL_DEFS, AI_TOOLS_PROMPT, claudeTools, geminiTools, openaiTools, executeTool };
+module.exports = { TOOL_DEFS, AI_TOOLS_PROMPT, claudeTools, geminiTools, openaiTools, chatCompletionsTools, executeTool };

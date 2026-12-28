@@ -888,7 +888,47 @@ async function runOpenAiAskWithTools(v, model, effort, dbTools, signal) {
   }
 }
 
-/** POST /api/ask - free questions about the rider's own training data, answered by Claude, Gemini or ChatGPT. */
+/**
+ * Local model with the database tools (Chat Completions function calling). Many local setups cannot use tools
+ * (llama.cpp needs --jinja, small models may not support them): if the first round fails for any reason other than
+ * the key, the URL or a busy server, the same question is asked again without tools.
+ */
+async function runLocalAskWithTools(v, model, dbTools, signal) {
+  const { store, aiTools } = dbTools;
+  const reqBody = buildLocalAskRequest(v.messages, v.context, model);
+  reqBody.messages[0].content += `\n\n${aiTools.AI_TOOLS_PROMPT}`;
+  reqBody.tools = aiTools.chatCompletionsTools();
+  const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
+  const toolsUsed = [];
+
+  for (let round = 0; round <= ASK_MAX_TOOL_ROUNDS; round++) {
+    if (round === ASK_MAX_TOOL_ROUNDS) reqBody.tool_choice = 'none';
+    const out = await callLocal(reqBody, signal);
+    if (out.error) {
+      if (round === 0 && ![401, 403, 404, 429].includes(out.upstreamStatus)) {
+        console.warn(`[ask] ${model} could not use the database tools (${out.log}); asking without them.`);
+        return callLocal(buildLocalAskRequest(v.messages, v.context, model), signal);
+      }
+      return out;
+    }
+    addAskUsage(usage, out.usage);
+    const calls = Array.isArray(out.message.tool_calls) ? out.message.tool_calls.filter(tc => tc && tc.function && tc.function.name) : [];
+    if (!calls.length || round === ASK_MAX_TOOL_ROUNDS) {
+      return { ...out, usage, toolsUsed };
+    }
+    const withIds = calls.map((tc, i) => ({ ...tc, type: 'function', id: tc.id || `call_${round}_${i}` }));
+    reqBody.messages.push({ role: 'assistant', content: typeof out.message.content === 'string' ? out.message.content : '', tool_calls: withIds });
+    for (const tc of withIds) {
+      let args = {};
+      try { args = typeof tc.function.arguments === 'string' ? JSON.parse(tc.function.arguments || '{}') : (tc.function.arguments || {}); } catch {}
+      const result = aiTools.executeTool(store, tc.function.name, args);
+      toolsUsed.push({ name: tc.function.name });
+      reqBody.messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+    }
+  }
+}
+
+/** POST /api/ask - free questions about the rider's own training data, answered by Claude, Gemini, ChatGPT or a local model. */
 async function handleAsk(req, res) {
   const input = await readAppJson(req, res, { allowPairedSync: true });
   if (!input) return;
@@ -898,7 +938,7 @@ async function handleAsk(req, res) {
   if (!CONFIGURED[provider]) return sendJson(res, 503, { error: notConfigured(provider, p) });
 
   const wantTools = v.useTools || (isPairedSyncClient(req) && input.useTools !== false);
-  const dbTools = wantTools && provider !== 'local' ? tryLoadDbTools() : null;
+  const dbTools = wantTools ? tryLoadDbTools() : null;
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMsFor(provider));
   // res, not req: the request's 'close' has already fired once its body was read, so it never reports a cancel.
@@ -909,6 +949,7 @@ async function handleAsk(req, res) {
     if (dbTools) {
       if (provider === 'gemini') out = await runGeminiAskWithTools(v, model, effort, dbTools, ac.signal);
       else if (provider === 'openai') out = await runOpenAiAskWithTools(v, model, effort, dbTools, ac.signal);
+      else if (provider === 'local') out = await runLocalAskWithTools(v, model, dbTools, ac.signal);
       else out = await runClaudeAskWithTools(v, model, effort, dbTools, ac.signal);
     } else if (provider === 'gemini') out = await callGemini(buildGeminiAskRequest(v.messages, v.context, effort, model), model, ac.signal);
     else if (provider === 'openai') out = await callOpenAi(buildOpenAiAskRequest(v.messages, v.context, model, effort), ac.signal);
