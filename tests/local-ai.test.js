@@ -62,3 +62,24 @@ test('errors: OpenAI, plain and Open WebUI shapes, with hints for the local sett
   assert.match(srv.aiErrorHint('local', 404), /LOCAL_AI_BASE_URL/);
   assert.equal(srv.aiErrorHint('local', 429), '');
 });
+
+test('a typed model name is found in the server list loosely, but never guessed between two', () => {
+  const list = [
+    { id: 'local:Qwen3.8-27B-UD-Q4_K_XL', label: 'Qwen3.8 27B (Q4, 224K)' },
+    { id: 'local:Qwen3.8-27B-UD-Q5_K_XL', label: 'Qwen3.8 27B (Q5 168K)' },
+    { id: 'local:gemma-4-26B-A4B-it-qat-UD-Q4_K_XL', label: 'Gemma 4 26B A4B (Q4 262K)' },
+    { id: 'local:qwen3:8b', label: 'qwen3:8b' }
+  ];
+  const m = (w) => srv.matchLocalModel(w, list).id;
+  assert.equal(m('Qwen3.8-27B-UD-Q4_K_XL'), 'local:Qwen3.8-27B-UD-Q4_K_XL', 'exact id');
+  assert.equal(m('local:qwen3:8b'), 'local:qwen3:8b', 'the app prefix is ignored');
+  assert.equal(m('qwen3.8-27b-ud-q4_k_xl'), 'local:Qwen3.8-27B-UD-Q4_K_XL', 'case');
+  assert.equal(m('Qwen3.8 27B (Q5 168K)'), 'local:Qwen3.8-27B-UD-Q5_K_XL', 'display name');
+  assert.equal(m('QWEN3 8B'), 'local:qwen3:8b', 'spaces and punctuation');
+  assert.equal(m('gemma'), 'local:gemma-4-26B-A4B-it-qat-UD-Q4_K_XL', 'the only model containing it');
+  const two = srv.matchLocalModel('qwen3.8 27b', list);
+  assert.equal(two.id, null, 'two models contain it: no guess');
+  assert.deepEqual(two.near.map((x) => x.id), ['local:Qwen3.8-27B-UD-Q4_K_XL', 'local:Qwen3.8-27B-UD-Q5_K_XL']);
+  assert.deepEqual(srv.matchLocalModel('llama', list), { id: null, near: [] });
+  assert.deepEqual(srv.matchLocalModel('', list), { id: null, near: [] });
+});

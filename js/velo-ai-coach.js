@@ -123,10 +123,10 @@ class VeloAiCoach {
     const sm = VeloAiCoach.SERVER_MODELS[model];
     return sm ? !!sm.effort : !/haiku/i.test(model) && !String(model || '').startsWith(VeloAiCoach.LOCAL_PREFIX);
   }
-  /** What the rider still has to set up for a provider: a key in .env, or a URL and model for a local server. */
+  /** What the rider still has to set up for a provider: a key in .env, or the URL of a local server. */
   static setupHint(provider) {
     return provider === 'local'
-      ? 'Add <code>LOCAL_AI_BASE_URL=</code> and <code>LOCAL_AI_MODEL=</code> (and <code>LOCAL_AI_API_KEY=</code> if your server needs one) to the <code>.env</code> file'
+      ? 'Add <code>LOCAL_AI_BASE_URL=</code> (and <code>LOCAL_AI_API_KEY=</code> if your server needs one; <code>LOCAL_AI_MODEL=</code> is optional) to the <code>.env</code> file'
       : `Paste your key after <code>${VeloAiCoach.PROVIDERS[provider].keyName}=</code> in the <code>.env</code> file`;
   }
   /** "no key" / "not set up" for the provider lists. */

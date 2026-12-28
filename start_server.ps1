@@ -4,7 +4,7 @@
 # - Forwards AI Coach requests from /api/coach to the Claude, Gemini or OpenAI (ChatGPT) API. The API keys
 #   are read here, from the ANTHROPIC_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY environment variables or the .env
 #   file next to this script. They are never sent to the browser, and .env is never served.
-#   A local OpenAI-compatible server (Open WebUI, llama.cpp...) can be used too: LOCAL_AI_BASE_URL / LOCAL_AI_MODEL.
+#   A local OpenAI-compatible server (Open WebUI, llama.cpp...) can be used too: LOCAL_AI_BASE_URL (LOCAL_AI_MODEL optional).
 # Keep the port stable: the browser stores your rides and settings per address (localhost:8080).
 
 $ErrorActionPreference = 'Stop'
@@ -95,8 +95,8 @@ $apiKey = if ($keyFromEnvironment) { $env:ANTHROPIC_API_KEY.Trim() } else { (Get
 $geminiKey = if ($geminiKeyFromEnvironment) { $env:GEMINI_API_KEY.Trim() } else { (Get-Setting 'GEMINI_API_KEY' '').Trim() }
 $openaiKey = if ($openaiKeyFromEnvironment) { $env:OPENAI_API_KEY.Trim() } else { (Get-Setting 'OPENAI_API_KEY' '').Trim() }
 $keys = @{ claude = $apiKey; gemini = $geminiKey; openai = $openaiKey; local = $localKey }
-# A provider is usable when its key is set; a local model needs a URL and a model, and its key is optional.
-$configured = @{ claude = ($apiKey -ne ''); gemini = ($geminiKey -ne ''); openai = ($openaiKey -ne ''); local = (($localBase -ne '') -and ($localModel -ne '')) }
+# A provider is usable when its key is set; a local model needs only its URL (the model can come from its list, the key is optional).
+$configured = @{ claude = ($apiKey -ne ''); gemini = ($geminiKey -ne ''); openai = ($openaiKey -ne ''); local = ($localBase -ne '') }
 function Select-Model([string]$id, [string]$provider) {
     if ($id -eq 'claude-sonnet-5') { $id = 'claude-sonnet-5-5' }  # renamed model
     if ($models.Contains($id) -and $models[$id].provider -eq $provider) { return $id }
@@ -677,6 +677,43 @@ function Test-OpenAiChat([string]$id) {
 function Test-OpenAiReasoning([string]$id) { return ($id -cmatch '^(o[1-9]|gpt-[5-9])') -and ($id -notmatch 'chat') }
 # A local server's /models may also list embedding, reranking or speech models: the coach cannot chat with those.
 function Test-LocalChat([string]$id) { return ($id -ne '') -and ($id -notmatch '(embed|rerank|whisper|tts|transcribe)') }
+# Finds the model the rider meant in a local server's list (as matchLocalModel in server.js): the exact id, then the id or
+# display name ignoring case, spaces and punctuation, then the only model containing it. @{ id = $null when none or several; near }
+function Find-LocalModel([string]$wanted, $list) {
+    $w = ($wanted.Trim()) -replace '^local:', ''
+    if ($w -eq '') { return @{ id = $null; near = @() } }
+    $norm = { param($x) ([string]$x).ToLowerInvariant() -replace '[^a-z0-9]+', '' }
+    $names = { param($m) @(($m.id -replace '^local:', ''), [string]$m.label) }
+    $nw = & $norm $w
+    foreach ($m in $list) { if ($m.id -ceq "local:$w") { return @{ id = $m.id; near = @() } } }
+    $same = @($list | Where-Object { @(& $names $_ | Where-Object { $_.ToLowerInvariant() -eq $w.ToLowerInvariant() -or ($nw -ne '' -and (& $norm $_) -eq $nw) }).Count -gt 0 })
+    if ($same.Count -eq 1) { return @{ id = $same[0].id; near = @() } }
+    $near = if ($same.Count -gt 0) { $same } elseif ($nw -ne '') { @($list | Where-Object { @(& $names $_ | Where-Object { (& $norm $_).Contains($nw) }).Count -gt 0 }) } else { @() }
+    if ($near.Count -eq 1) { return @{ id = $near[0].id; near = @() } }
+    return @{ id = $null; near = $near }
+}
+# The local default: LOCAL_AI_MODEL as the server lists it (loosely matched), or the server's first model when it is blank.
+$script:localModelNote = ''
+function Select-LocalDefault($list) {
+    $m = if ($localModel -ne '') { Find-LocalModel $localModel $list } else { @{ id = $list[0].id; near = @() } }
+    if (-not $m.id) {
+        $from = if ($m.near.Count -gt 0) { $m.near } else { $list }
+        $names = (@($from | Select-Object -First 8 | ForEach-Object { $_.id -replace '^local:', '' }) -join ', ')
+        if ($m.near.Count -eq 0 -and $list.Count -gt 8) { $names += ', ...' }
+        $lead = if ($m.near.Count -gt 0) { 'did you mean' } else { 'it has' }
+        $note = "LOCAL_AI_MODEL ""$localModel"" is not on your server's list (${lead}: $names). Fix it in .env, or leave it blank to use the first model."
+    } else {
+        if ($m.id -ne $defaultModels.local) {
+            $defaultModels.local = $m.id
+            $providers.local.fallbackModel = $m.id
+            if ($defaultProvider -eq 'local') { $script:defaultModel = $m.id }
+        }
+        $bare = $m.id -replace '^local:', ''
+        $note = if ($localModel -eq '') { "no LOCAL_AI_MODEL, using the server's first model, $bare" } elseif ($m.id -cne "local:$localModel") { "LOCAL_AI_MODEL ""$localModel"" is $bare on your server" } else { '' }
+    }
+    if ($note -ne '' -and $note -ne $script:localModelNote) { Write-Host "[models] Local model: $note" -ForegroundColor Yellow }
+    $script:localModelNote = $note
+}
 # Error text from an OpenAI-style ({ error: { message } }), plain ({ error }) or Open WebUI ({ detail }) error body.
 function Get-ApiErrorText($data, [int]$code) {
     if ($data -and $data.error) {
@@ -747,6 +784,7 @@ function Update-ModelCatalog([bool]$force) {
         try {
             $list = Get-ProviderModels $provider
             if ($list.Count -eq 0) { throw 'no chat models returned' }
+            if ($provider -eq 'local') { Select-LocalDefault $list }
             $def = $defaultModels[$provider]
             $keep = $null
             if ($models.Contains($def) -and -not ($list | Where-Object { $_.id -eq $def })) { $keep = $models[$def] }
@@ -898,8 +936,12 @@ function Get-LocalError([int]$code, $data) {
         elseif ($code -eq 404) { ' Check LOCAL_AI_BASE_URL (the part before /chat/completions) and LOCAL_AI_MODEL in .env.' } else { '' }
     return "Local model error ${code}: $(Get-ApiErrorText $data $code).$hint"
 }
+function Get-NoLocalList {
+    $why = if ($catalog.local.error) { $catalog.local.error } else { 'no answer' }
+    return "Could not read your local model server's model list ($why). Check LOCAL_AI_BASE_URL and LOCAL_AI_API_KEY and that the server is running, or set LOCAL_AI_MODEL."
+}
 function Get-NotConfigured([string]$provider) {
-    if ($provider -eq 'local') { return 'No local model set up. Add LOCAL_AI_BASE_URL and LOCAL_AI_MODEL to the .env file and restart Launch-Apex-Velo.bat.' }
+    if ($provider -eq 'local') { return 'No local model set up. Add LOCAL_AI_BASE_URL to the .env file and restart Launch-Apex-Velo.bat.' }
     return "No $($providers[$provider].label) API key. Add $($providers[$provider].keyName) to the .env file and restart Launch-Apex-Velo.bat."
 }
 
@@ -942,6 +984,13 @@ function Invoke-Coach($request, $response) {
     $adaptive = $models[$model].adaptive
     $pLabel = $providers[$provider].label
     if (-not $configured[$provider]) { return Send-Json $response 503 @{ error = (Get-NotConfigured $provider) } }
+    if (-not $model) {
+        # A local model chosen from the server's list is known only once the list is read: read it now.
+        try { Update-ModelCatalog $true } catch { }
+        $model = $defaultModels[$provider]
+        $adaptive = $false
+        if (-not $model) { return Send-Json $response 502 @{ error = (Get-NoLocalList) } }
+    }
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $r = if ($provider -eq 'gemini') { Send-AiRequest (New-GeminiMessage $prompt $model $effort) }
@@ -1119,6 +1168,13 @@ function Invoke-Ask($request, $response) {
     $adaptive = $models[$model].adaptive
     $pLabel = $providers[$provider].label
     if (-not $configured[$provider]) { return Send-Json $response 503 @{ error = (Get-NotConfigured $provider) } }
+    if (-not $model) {
+        # A local model chosen from the server's list is known only once the list is read: read it now.
+        try { Update-ModelCatalog $true } catch { }
+        $model = $defaultModels[$provider]
+        $adaptive = $false
+        if (-not $model) { return Send-Json $response 502 @{ error = (Get-NoLocalList) } }
+    }
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     if ($provider -eq 'gemini') { $r = Send-AiRequest (New-GeminiAskMessage $v.messages $v.context $model $effort) }
@@ -1647,14 +1703,16 @@ if ($openaiKey -ne '') {
 if ($configured.local) {
     $src = if ($localFromEnvironment) { 'the environment' } else { '.env' }
     $withKey = if ($localKey -ne '') { ', with an API key' } else { '' }
-    Write-Host "  AI Coach - Local model: ready, $localModel at $localBase$withKey, $localTimeoutSec s timeout (from $src)" -ForegroundColor White
-} elseif ($localBase -ne '' -or $localModel -ne '') {
-    $missing = if ($localBase -ne '') { 'no LOCAL_AI_MODEL' } else { 'no LOCAL_AI_BASE_URL' }
-    Write-Host "  AI Coach - Local model: set both LOCAL_AI_BASE_URL and LOCAL_AI_MODEL in .env ($missing)" -ForegroundColor Yellow
+    $which = if ($localModel -ne '') { $localModel } else { 'the first model on its list' }
+    Write-Host "  AI Coach - Local model: ready, $which at $localBase$withKey, $localTimeoutSec s timeout (from $src)" -ForegroundColor White
+} elseif ($localModel -ne '') {
+    Write-Host "  AI Coach - Local model: LOCAL_AI_MODEL is set, but there is no LOCAL_AI_BASE_URL in .env" -ForegroundColor Yellow
 }
 try { Update-ModelCatalog $true } catch { }
 foreach ($p in $catalog.Keys) { if ($catalog[$p].source -eq 'live') { Write-Host "  AI models - $($providers[$p].label): $($catalog[$p].count) models from the API" -ForegroundColor DarkGray } }
-if ($configured[$defaultProvider]) {
+if ($configured[$defaultProvider] -and -not $models.Contains([string]$defaultModel)) {
+    Write-Host "  AI Coach default: your local model (the first on its list)" -ForegroundColor White
+} elseif ($configured[$defaultProvider]) {
     $eff = if ($models[$defaultModel].adaptive) { ", $defaultEffort effort" } else { '' }
     Write-Host "  AI Coach default: $($models[$defaultModel].label)$eff (switch in the app's AI engine card)" -ForegroundColor White
 } else {

@@ -88,6 +88,23 @@ function localTimeoutSec(raw) {
   return Number.isFinite(n) ? Math.max(30, Math.min(3600, n)) : 600;
 }
 const localWireModel = (id) => String(id || '').startsWith(LOCAL_PREFIX) ? id.slice(LOCAL_PREFIX.length) : id;
+/**
+ * Finds the model the rider meant in a local server's list ([{ id: 'local:<id>', label }]): the exact id, then the id
+ * or display name ignoring case, spaces and punctuation, then the only model whose id or name contains it.
+ * Returns { id } (null when nothing or more than one matches) and the near matches, for the message.
+ */
+function matchLocalModel(wanted, list) {
+  const w = String(wanted || '').trim().replace(/^local:/, '');
+  if (!w || !Array.isArray(list)) return { id: null, near: [] };
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const nw = norm(w);
+  const exact = list.find((m) => m.id === LOCAL_PREFIX + w);
+  if (exact) return { id: exact.id, near: [] };
+  const same = list.filter((m) => [localWireModel(m.id), m.label].some((x) => String(x || '').toLowerCase() === w.toLowerCase() || (nw && norm(x) === nw)));
+  if (same.length === 1) return { id: same[0].id, near: [] };
+  const near = same.length ? same : nw ? list.filter((m) => [localWireModel(m.id), m.label].some((x) => norm(x).includes(nw))) : [];
+  return { id: near.length === 1 ? near[0].id : null, near: near.length === 1 ? [] : near };
+}
 if (LOCAL_DEFAULT_MODEL) MODELS[LOCAL_DEFAULT_MODEL] = { label: LOCAL_MODEL, provider: 'local', adaptive: false };
 
 const PROVIDERS = {
@@ -102,8 +119,8 @@ const API_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const OPENAI_API_KEY = (process.env.OPENAI_API_KEY || '').trim();
 const KEYS = { claude: API_KEY, gemini: GEMINI_API_KEY, openai: OPENAI_API_KEY, local: LOCAL_API_KEY };
-// A provider is usable when its key is set; a local model needs a URL and a model, and its key is optional.
-const CONFIGURED = { claude: !!API_KEY, gemini: !!GEMINI_API_KEY, openai: !!OPENAI_API_KEY, local: !!(LOCAL_BASE && LOCAL_MODEL) };
+// A provider is usable when its key is set; a local model needs only its URL (the model can come from its list, the key is optional).
+const CONFIGURED = { claude: !!API_KEY, gemini: !!GEMINI_API_KEY, openai: !!OPENAI_API_KEY, local: !!LOCAL_BASE };
 const pickModel = (raw, provider) => { const id = raw === 'claude-sonnet-5' ? 'claude-sonnet-5-5' : raw; return (MODELS[id] && MODELS[id].provider === provider ? id : PROVIDERS[provider].fallbackModel); };
 const DEFAULT_MODELS = {
   claude: pickModel(process.env.APEX_COACH_MODEL, 'claude'),
@@ -114,7 +131,7 @@ const DEFAULT_MODELS = {
 // Default provider: APEX_COACH_PROVIDER if set, otherwise whichever is set up (Claude, Gemini, ChatGPT, then local).
 const DEFAULT_PROVIDER = PROVIDERS[process.env.APEX_COACH_PROVIDER] ? process.env.APEX_COACH_PROVIDER
   : (API_KEY ? 'claude' : GEMINI_API_KEY ? 'gemini' : OPENAI_API_KEY ? 'openai' : CONFIGURED.local ? 'local' : 'claude');
-const DEFAULT_MODEL = DEFAULT_MODELS[DEFAULT_PROVIDER];
+let DEFAULT_MODEL = DEFAULT_MODELS[DEFAULT_PROVIDER]; // a local default can change once the server's model list is read
 const DEFAULT_EFFORT = EFFORTS.includes(process.env.APEX_COACH_EFFORT) ? process.env.APEX_COACH_EFFORT : 'low';
 const RAW_PORT = (process.env.APEX_PORT || '8080').trim();
 const PORT = /^\d+$/.test(RAW_PORT) ? parseInt(RAW_PORT, 10) : NaN;
@@ -131,7 +148,7 @@ const UPSTREAM_TIMEOUT_MS = 180000;
 const timeoutMsFor = (provider) => provider === 'local' ? LOCAL_TIMEOUT_SEC * 1000 : UPSTREAM_TIMEOUT_MS;
 /** Answer for a provider that is not set up yet. */
 const notConfigured = (provider, p) => provider === 'local'
-  ? 'No local model set up. Add LOCAL_AI_BASE_URL and LOCAL_AI_MODEL to the .env file and restart the server.'
+  ? 'No local model set up. Add LOCAL_AI_BASE_URL to the .env file and restart the server.'
   : `No ${p.label} API key. Add ${p.keyName} to the .env file and restart the server.`;
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -418,6 +435,7 @@ function refreshModelCatalog(force = false) {
     try {
       const list = await listProviderModels(provider);
       if (!list.length) throw new Error('no chat models returned');
+      if (provider === 'local') chooseLocalDefault(list);
       // Rebuild this provider's entries in the live order; keep the default model even if the list omits it.
       const keep = {};
       for (const [id, m] of Object.entries(MODELS)) if (m.provider === provider && id === DEFAULT_MODELS[provider] && !list.some(x => x.id === id)) keep[id] = m;
@@ -432,6 +450,34 @@ function refreshModelCatalog(force = false) {
     }
   })).then(() => { catalogAt = Date.now(); }).finally(() => { catalogRefresh = null; });
   return catalogRefresh;
+}
+
+/** The local default: LOCAL_AI_MODEL as the server lists it (loosely matched), or the server's first model when it is blank. */
+let localModelNote = '';
+function chooseLocalDefault(list) {
+  const m = LOCAL_MODEL ? matchLocalModel(LOCAL_MODEL, list) : { id: list[0].id, near: [] };
+  let note;
+  if (!m.id) {
+    const names = (m.near.length ? m.near : list).slice(0, 8).map((x) => localWireModel(x.id)).join(', ');
+    note = `LOCAL_AI_MODEL "${LOCAL_MODEL}" is not on your server's list (${m.near.length ? 'did you mean' : 'it has'}: ${names}${!m.near.length && list.length > 8 ? ', ...' : ''}). Fix it in .env, or leave it blank to use the first model.`;
+  } else {
+    if (m.id !== DEFAULT_MODELS.local) {
+      PROVIDERS.local.fallbackModel = DEFAULT_MODELS.local = m.id;
+      if (DEFAULT_PROVIDER === 'local') DEFAULT_MODEL = m.id;
+    }
+    note = !LOCAL_MODEL ? `no LOCAL_AI_MODEL, using the server's first model, ${localWireModel(m.id)}`
+      : m.id !== LOCAL_PREFIX + LOCAL_MODEL ? `LOCAL_AI_MODEL "${LOCAL_MODEL}" is ${localWireModel(m.id)} on your server` : '';
+  }
+  if (note && note !== localModelNote) console.log(`[models] Local model: ${note}`);
+  localModelNote = note;
+}
+
+/** A local model chosen from the server's list is known only once the list is read: read it now if it is not. */
+async function resolveEngineReady(input) {
+  const eng = resolveEngine(input);
+  if (eng.provider !== 'local' || eng.model || !CONFIGURED.local) return eng;
+  await refreshModelCatalog(true);
+  return resolveEngine(input);
 }
 
 function status() {
@@ -722,8 +768,9 @@ async function handleCoach(req, res) {
   if (!input) return;
   const prompt = typeof input.prompt === 'string' ? input.prompt : '';
   if (!prompt.trim() || prompt.length > 100000) return sendJson(res, 400, { error: 'A prompt of 1-100000 characters is required.' });
-  const { provider, model, effort, p } = resolveEngine(input);
+  const { provider, model, effort, p } = await resolveEngineReady(input);
   if (!CONFIGURED[provider]) return sendJson(res, 503, { error: notConfigured(provider, p) });
+  if (!model) return sendJson(res, 502, { error: `Could not read your local model server's model list (${(CATALOG.local && CATALOG.local.error) || 'no answer'}). Check LOCAL_AI_BASE_URL and LOCAL_AI_API_KEY and that the server is running, or set LOCAL_AI_MODEL.` });
 
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMsFor(provider));
@@ -934,8 +981,9 @@ async function handleAsk(req, res) {
   if (!input) return;
   const v = validateAsk(input);
   if (v.error) return sendJson(res, 400, { error: v.error });
-  const { provider, model, effort, p } = resolveEngine(input);
+  const { provider, model, effort, p } = await resolveEngineReady(input);
   if (!CONFIGURED[provider]) return sendJson(res, 503, { error: notConfigured(provider, p) });
+  if (!model) return sendJson(res, 502, { error: `Could not read your local model server's model list (${(CATALOG.local && CATALOG.local.error) || 'no answer'}). Check LOCAL_AI_BASE_URL and LOCAL_AI_API_KEY and that the server is running, or set LOCAL_AI_MODEL.` });
 
   const wantTools = v.useTools || (isPairedSyncClient(req) && input.useTools !== false);
   const dbTools = wantTools ? tryLoadDbTools() : null;
@@ -2249,14 +2297,15 @@ if (require.main === module) {
     console.log(API_KEY ? `AI Coach - Claude: ready, key from ${keySrc(KEY_FROM_ENVIRONMENT, 'ANTHROPIC_API_KEY')}` : 'AI Coach - Claude: no ANTHROPIC_API_KEY in .env');
     console.log(GEMINI_API_KEY ? `AI Coach - Gemini: ready, key from ${keySrc(GEMINI_KEY_FROM_ENVIRONMENT, 'GEMINI_API_KEY')}` : 'AI Coach - Gemini: no GEMINI_API_KEY in .env');
     console.log(OPENAI_API_KEY ? `AI Coach - ChatGPT: ready, key from ${keySrc(OPENAI_KEY_FROM_ENVIRONMENT, 'OPENAI_API_KEY')}` : 'AI Coach - ChatGPT: no OPENAI_API_KEY in .env');
-    if (CONFIGURED.local) console.log(`AI Coach - Local model: ready, ${LOCAL_MODEL} at ${LOCAL_BASE}${LOCAL_API_KEY ? ', with an API key' : ''}, ${LOCAL_TIMEOUT_SEC} s timeout (from ${LOCAL_FROM_ENVIRONMENT ? 'the environment' : '.env'})`);
-    else if (LOCAL_BASE || LOCAL_MODEL) console.log(`AI Coach - Local model: set both LOCAL_AI_BASE_URL and LOCAL_AI_MODEL in .env (${LOCAL_BASE ? 'no LOCAL_AI_MODEL' : 'no LOCAL_AI_BASE_URL'})`);
+    if (CONFIGURED.local) console.log(`AI Coach - Local model: ready, ${LOCAL_MODEL || 'the first model on its list'} at ${LOCAL_BASE}${LOCAL_API_KEY ? ', with an API key' : ''}, ${LOCAL_TIMEOUT_SEC} s timeout (from ${LOCAL_FROM_ENVIRONMENT ? 'the environment' : '.env'})`);
+    else if (LOCAL_MODEL) console.log('AI Coach - Local model: LOCAL_AI_MODEL is set, but there is no LOCAL_AI_BASE_URL in .env');
     if (HEVY_API_KEY) console.log(`Hevy: ready, key from ${keySrc(HEVY_KEY_FROM_ENVIRONMENT, 'HEVY_API_KEY')}`);
     refreshModelCatalog(true).then(() => {
       for (const [p, c] of Object.entries(CATALOG)) if (c.source === 'live') console.log(`AI models - ${PROVIDERS[p].label}: ${c.count} models from the API`);
     });
     console.log(CONFIGURED[DEFAULT_PROVIDER]
-      ? `AI Coach default: ${MODELS[DEFAULT_MODEL].label}${MODELS[DEFAULT_MODEL].adaptive ? `, ${DEFAULT_EFFORT} effort` : ""} (switch provider in the app's AI engine card)`
+      ? !MODELS[DEFAULT_MODEL] ? 'AI Coach default: your local model (the first on its list)'
+      : `AI Coach default: ${MODELS[DEFAULT_MODEL].label}${MODELS[DEFAULT_MODEL].adaptive ? `, ${DEFAULT_EFFORT} effort` : ""} (switch provider in the app's AI engine card)`
       : 'AI Coach: no API key for the default provider - the offline engine is used until you add one.');
     console.log('Press Ctrl+C to stop.');
     if (process.argv.includes('--open') && !process.env.APEX_NO_BROWSER) {
@@ -2274,4 +2323,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, buildClaudeRequest, buildGeminiRequest, buildClaudeAskRequest, buildGeminiAskRequest, buildOpenAiCoachRequest, buildOpenAiAskRequest, buildLocalCoachRequest, buildLocalAskRequest, parseLocal, localTimeoutSec, prettyOpenAiName, openAiChat, refreshModelCatalog, validateAsk, ASK_SYSTEM_PROMPT, loadDotEnv, slimActivity, slimHevyWorkout, MODELS, PROVIDERS, LIVE_CMDS, explainFetchError, aiErrorHint };
+module.exports = { createServer, buildClaudeRequest, buildGeminiRequest, buildClaudeAskRequest, buildGeminiAskRequest, buildOpenAiCoachRequest, buildOpenAiAskRequest, buildLocalCoachRequest, buildLocalAskRequest, parseLocal, localTimeoutSec, matchLocalModel, prettyOpenAiName, openAiChat, refreshModelCatalog, validateAsk, ASK_SYSTEM_PROMPT, loadDotEnv, slimActivity, slimHevyWorkout, MODELS, PROVIDERS, LIVE_CMDS, explainFetchError, aiErrorHint };

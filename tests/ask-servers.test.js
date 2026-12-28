@@ -82,7 +82,7 @@ function startMockAi() {
 }
 
 // ---------------------------------------------------------------- app servers --
-function tempAppDir(kind, mockPort, appPort) {
+function tempAppDir(kind, mockPort, appPort, extra = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `apex-ask-${kind}-`));
   const file = kind === 'node' ? 'server.js' : 'start_server.ps1';
   fs.copyFileSync(path.join(ROOT, file), path.join(dir, file));
@@ -90,8 +90,8 @@ function tempAppDir(kind, mockPort, appPort) {
   fs.writeFileSync(path.join(dir, '.env'), [
     'ANTHROPIC_API_KEY=test-anthropic-key', 'GEMINI_API_KEY=test-gemini-key', 'APEX_COACH_PROVIDER=claude', 'APEX_COACH_EFFORT=low',
     `APEX_ANTHROPIC_BASE_URL=http://127.0.0.1:${mockPort}`, `APEX_GEMINI_BASE_URL=http://127.0.0.1:${mockPort}`, `APEX_PORT=${appPort}`,
-    `LOCAL_AI_BASE_URL=http://127.0.0.1:${mockPort}/llm/v1/`, 'LOCAL_AI_API_KEY=test-local-key', 'LOCAL_AI_MODEL=qwen3-test', 'LOCAL_AI_TIMEOUT_SEC=45', ''
-  ].join('\n'));
+    `LOCAL_AI_BASE_URL=http://127.0.0.1:${mockPort}/llm/v1/`, 'LOCAL_AI_API_KEY=test-local-key', 'LOCAL_AI_MODEL=qwen3-test', 'LOCAL_AI_TIMEOUT_SEC=45'
+  ].filter(l => !extra.some(e => e.split('=')[0] === l.split('=')[0])).concat(extra, '').join('\n')); // extra lines replace the same keys
   return dir;
 }
 function findPwsh() {
@@ -274,10 +274,41 @@ async function runAgainst(kind, pwsh, mock, appPort) {
   }
 }
 
+/** LOCAL_AI_MODEL may be left out (the server's first model) or typed loosely (matched in its list). */
+async function localModelChoice(kind, pwsh, mock, appPort, modelLine, want) {
+  const dir = tempAppDir(kind, mock.port, appPort, ['APEX_COACH_PROVIDER=local', modelLine]);
+  const proc = launch(kind, dir, pwsh);
+  const tag = kind === 'node' ? 'server.js' : 'start_server.ps1';
+  const base = `http://localhost:${appPort}`;
+  try {
+    if (!(await waitUp(appPort))) return check(`${tag} ${modelLine}: starts`, false, proc.output().slice(-400));
+    let st = {};
+    for (let i = 0; i < 40; i++) { st = await (await fetch(`${base}/api/coach/status`)).json(); if (st.catalog.local.source === 'live') break; await new Promise(r => setTimeout(r, 100)); }
+    check(`${tag} ${modelLine}: the local default is ${want}`, st.providers.local.configured === true && st.providers.local.model === want && st.model === want, JSON.stringify(st.providers.local));
+    const r = await fetch(`${base}/api/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Load?' }], context: CONTEXT }) });
+    const b = await r.json();
+    const sent = mock.log.filter(x => x.path === '/llm/v1/chat/completions').at(-1);
+    check(`${tag} ${modelLine}: Ask goes to ${want}`, r.status === 200 && b.model === want && sent.body.model === want.replace(/^local:/, ''), `${r.status} ${JSON.stringify(b).slice(0, 120)}`);
+    return proc.output();
+  } finally {
+    proc.kill();
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* temp */ }
+  }
+}
+
 (async () => {
   const mock = await startMockAi();
   const node = await runAgainst('node', null, mock, 18741);
   const pwsh = findPwsh();
+  for (const [kind, port] of [['node', 18743], ['ps', 18746]]) {
+    if (kind === 'ps' && !pwsh) continue;
+    const tag = kind === 'node' ? 'server.js' : 'start_server.ps1';
+    await localModelChoice(kind, pwsh, mock, port, 'LOCAL_AI_MODEL=', 'local:qwen3-test');
+    const loose = await localModelChoice(kind, pwsh, mock, port + 1, 'LOCAL_AI_MODEL=GPT OSS 20B', 'local:gpt-oss-20b');
+    check(`${tag}: says which model a loosely typed LOCAL_AI_MODEL became`, /LOCAL_AI_MODEL "GPT OSS 20B" is gpt-oss-20b on your server/.test(loose || ''), (loose || '').slice(-300));
+    const wrong = await localModelChoice(kind, pwsh, mock, port + 2, 'LOCAL_AI_MODEL=llama-9000', 'local:llama-9000');
+    check(`${tag}: a LOCAL_AI_MODEL the server lacks is named with the models it has`, /"llama-9000" is not on your server's list \(it has: qwen3-test, gpt-oss-20b\)/.test(wrong || ''), (wrong || '').slice(-300));
+  }
   if (!pwsh) console.log('SKIP: start_server.ps1 (no pwsh / powershell on PATH)');
   else {
     const ps = await runAgainst('ps', pwsh, mock, 18742);

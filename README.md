@@ -86,7 +86,7 @@ The launcher creates a `.env` file in the app folder the first time it runs (fro
 
 ```
 ANTHROPIC_API_KEY=      # and/or OPENAI_API_KEY= / GEMINI_API_KEY=
-LOCAL_AI_BASE_URL=      # or a local model: base URL, LOCAL_AI_MODEL= (and LOCAL_AI_API_KEY= if needed)
+LOCAL_AI_BASE_URL=      # or a local model: its base URL (and LOCAL_AI_API_KEY= if needed)
 STRAVA_CLIENT_ID=
 STRAVA_CLIENT_SECRET=
 ```

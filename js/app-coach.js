@@ -123,7 +123,7 @@
       const p = c.provider;
       const ep = c.engine.providers && c.engine.providers[p];
       const def = (ep && ep.model) || VeloAiCoach.PROVIDERS[p].defaultModel;
-      const opts = [`<option value="">Default (${esc(VeloAiCoach.labelFor(def) || (p === 'local' ? 'LOCAL_AI_MODEL' : ''))})</option>`]
+      const opts = [`<option value="">Default (${esc(VeloAiCoach.labelFor(def) || (p === 'local' ? 'the first model on your server' : ''))})</option>`]
         .concat(VeloAiCoach.modelsFor(p).map(id => `<option value="${esc(id)}">${esc(VeloAiCoach.labelFor(id))}</option>`));
       sel.innerHTML = opts.join('');
       sel.value = c.modelOverride && VeloAiCoach.providerOf(c.modelOverride) === p ? c.modelOverride : '';
@@ -202,7 +202,7 @@
       const catErr = c.engine.catalog && c.engine.catalog[c.provider] && c.engine.catalog[c.provider].error;
       if (c.isLive && catErr) this.showToast(c.provider === 'local' ? `Local model list failed: ${catErr}. Check LOCAL_AI_BASE_URL, LOCAL_AI_API_KEY and that the server is running.` : `${c.providerLabel} key check failed: ${catErr}. Check your API key and network.`, 'warning');
       else if (c.isLive) this.showToast(`${c.providerLabel} ready - ${VeloAiCoach.labelFor(c.model)}.`, 'success');
-      else if (c.engine.reachable) this.showToast(c.provider === 'local' ? `Server found, but no local model is set up. Add LOCAL_AI_BASE_URL and LOCAL_AI_MODEL to .env and restart the app server (${VeloApp.LAUNCHER}).` : `Server found, but no ${VeloAiCoach.PROVIDERS[c.provider].keyName} yet. Add it to .env and restart the app server (${VeloApp.LAUNCHER}).`, 'warning');
+      else if (c.engine.reachable) this.showToast(c.provider === 'local' ? `Server found, but no local model is set up. Add LOCAL_AI_BASE_URL to .env and restart the app server (${VeloApp.LAUNCHER}).` : `Server found, but no ${VeloAiCoach.PROVIDERS[c.provider].keyName} yet. Add it to .env and restart the app server (${VeloApp.LAUNCHER}).`, 'warning');
       else this.showToast(`Local server not running - open the app with ${VeloApp.LAUNCHER} to use ${c.providerLabel}.`, 'warning');
     },
 

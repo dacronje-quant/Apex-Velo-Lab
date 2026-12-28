@@ -39,7 +39,7 @@ test('local model names never pick a cloud provider, and have no effort setting'
   assert.equal(C.providerOf('gpt-6.1-sol'), 'openai');
   assert.equal(C.labelFor('local:qwen3:30b-a3b'), 'qwen3:30b-a3b');
   assert.equal(C.missingText('local'), 'not set up');
-  assert.match(C.setupHint('local'), /LOCAL_AI_BASE_URL=.*LOCAL_AI_MODEL=/);
+  assert.match(C.setupHint('local'), /LOCAL_AI_BASE_URL=.*LOCAL_AI_MODEL=<\/code> is optional/);
   assert.match(C.setupHint('gemini'), /GEMINI_API_KEY=/);
 });
 
