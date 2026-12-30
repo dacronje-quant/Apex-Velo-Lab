@@ -72,7 +72,8 @@ function audit() {
   const results=[];
   const interactions=[];
   const sizes=[[1920,1080],[1440,900],[1280,800],[1024,768],[900,700],[768,1024],[560,800],[430,932],[390,844],[360,800],[320,568],[844,390]];
-  if(!process.argv.includes('--phone-only')) {
+  // --app and --phone are the two halves of the whole review, so they can run side by side.
+  if(!process.argv.includes('--phone-only')&&!process.argv.includes('--phone')) {
   for(const [width,height] of sizes) {
    await page.setViewportSize({width,height});
    for(const tab of ['cockpit','training','workouts','ai-coach','analytics','history','calendar']) {
@@ -132,6 +133,7 @@ function audit() {
   interactions.push({check:'Settings moves focus inside the dialog',passed:await page.evaluate(()=>!!document.activeElement.closest('#settingsModal'))});
   await page.evaluate(()=>app.closeModal('settingsModal'));
   }
+  if(!process.argv.includes('--app')) {
   await page.goto('http://apex-review.local/live.html');await page.waitForFunction(()=>document.getElementById('trPower').textContent==='178');
   const phoneSizes=process.argv.includes('--phone-only')?[[390,844],[844,390]]:sizes.filter(([w])=>w<=1024);
   for(const [width,height] of phoneSizes) {
@@ -165,7 +167,8 @@ function audit() {
    await page.locator('#rideGraphView').focus();await page.keyboard.press('Enter');
    await page.waitForFunction(()=>document.getElementById('zoneBar').dataset.view==='full');
   }
-  fs.writeFileSync(path.join(out,process.argv.includes('--phone-only')?'phone-follow-audit.json':'audit.json'),JSON.stringify({results,errors,interactions},null,2));
+  }
+  fs.writeFileSync(path.join(out,process.argv.includes('--phone-only')?'phone-follow-audit.json':process.argv.includes('--phone')?'audit-phone.json':process.argv.includes('--app')?'audit-app.json':'audit.json'),JSON.stringify({results,errors,interactions},null,2));
   const issueCount=results.reduce((n,r)=>n+r.issues.length,0);
   const overflowCount=results.filter(r=>r.scrollWidth>r.pageWidth+1).length;
   console.log(JSON.stringify({cases:results.length,issues:issueCount,pageOverflowCases:overflowCount,errors}));

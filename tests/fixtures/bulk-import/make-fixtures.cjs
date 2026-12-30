@@ -55,7 +55,7 @@ function gpx({ start, seconds = 90, type = 'cycling', name = 'GPX ride', power =
 
 const enc = (s) => new TextEncoder().encode(s);
 const gz = (b) => fflate.gzipSync(b, { mtime: 0 });
-const ZIPOPT = { mtime: new Date(Date.UTC(2026, 0, 1)) };
+const ZIPOPT = { mtime: new Date(2026, 0, 1) }; // a zip stores local time: the same bytes in every time zone
 const zip = (entries) => fflate.zipSync(Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, [v, ZIPOPT]])), ZIPOPT);
 
 /** The rides inside the fixtures, so tests can refer to them. */

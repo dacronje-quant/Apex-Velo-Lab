@@ -1,9 +1,18 @@
 name: Local app checks
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+# Once per pull request and once when it lands on main. A newer push to a pull request stops the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   node:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
@@ -21,16 +30,7 @@ jobs:
         with:
           node-version: 24
       - run: npm install --ignore-scripts
-      - run: npx playwright install --with-deps chromium
-      - run: node tests/sqlite-browser.cjs
-      - run: node tests/ride-detail-browser.cjs
-      - run: node tests/phone-pairing-browser.cjs
-      - run: node tests/ride-safety-browser.cjs
-      - run: node tests/training-browser.cjs
-      - run: node tests/year-plan-browser.cjs
-      - run: node tests/lift-coach-browser.cjs
+      # Every tests/*-browser.cjs, four at a time, in the Chrome that is already on the runner.
       - run: npm run test:browser
-      - run: npm run test:suite
-      - run: node tests/ramp-test-browser.cjs
-      - run: node tests/ftp-history-browser.cjs
-      - run: node tests/ftp-history-live-browser.cjs
+        env:
+          APEX_BROWSER_CHANNEL: chrome

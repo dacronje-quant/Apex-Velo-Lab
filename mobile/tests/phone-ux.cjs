@@ -4,6 +4,7 @@
 // add them to FLOWS below. Run `npm run build` first (npm run test:phone does).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 
@@ -1639,15 +1640,24 @@ FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed o
 
 if (require.main === module) {
   (async () => {
-    const browser = await chromium.launch({ executablePath });
-    let failed = false;
-    const only = process.argv[2];
-    for (const [name, fn] of FLOWS) {
-      if (only && !name.includes(only)) continue;
-      try { await fn(browser); step(name); } catch (e) { failed = true; console.error('not ok -', name, '\n', e); }
-    }
-    await browser.close();
-    if (failed) process.exit(1);
-    console.log('phone-ux: all checks passed');
+    // Every flow opens its own phone (context), so several run at once, each worker in a browser of its own.
+    // The last flows are the longest: they start first. APEX_TEST_WORKERS=1 runs one at a time.
+    const only = process.argv[2], queue = FLOWS.filter(([name]) => !only || name.includes(only)).reverse(), t0 = Date.now();
+    const workers = Math.min(queue.length, Math.max(1, Number(process.env.APEX_TEST_WORKERS) || Math.min(4, os.availableParallelism())));
+    if (!queue.length) { console.error(`No flow matches "${only}"`); process.exit(1); }
+    const total = queue.length, slow = [];
+    let failed = 0;
+    await Promise.all(Array.from({ length: workers }, async () => {
+      const browser = await chromium.launch({ executablePath });
+      while (queue.length) {
+        const [name, fn] = queue.shift(), from = Date.now();
+        try { await fn(browser); step(name); } catch (e) { failed++; console.error('not ok -', name, '\n', e); }
+        slow.push([Date.now() - from, name]);
+      }
+      await browser.close();
+    }));
+    slow.sort((a, b) => b[0] - a[0]).slice(0, 5).forEach(([ms, name]) => console.log(`  ${(ms / 1000).toFixed(1)} s  ${name.slice(0, 90)}`));
+    if (failed) { console.error(`phone-ux: ${failed} of ${total} failed`); process.exit(1); }
+    console.log(`phone-ux: all ${total} checks passed in ${Math.round((Date.now() - t0) / 1000)} s`);
   })();
 } else module.exports.FLOWS = FLOWS;

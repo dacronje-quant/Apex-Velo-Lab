@@ -3,7 +3,7 @@
 The public repository's `main` branch is the shareable version. Personal credentials and health inbox files live in git-ignored files next to the code; confirmed rides, settings and backups live in the private user data folder. The maintainer can run the same source as everyone else.
 
 1. The app is licensed under [MIT](../LICENSE). Include the licence and bundled third-party notices when sharing copies.
-2. With Node 24+, run `npm test`, `npm run test:storage`, `npm run test:browser`, `npm run test:suite` and `npm run check:share` when preparing a new release. Read [local setup](LOCAL-SETUP.md) and [privacy](PRIVACY.md).
+2. With Node 24+, run `npm run test:all` and `npm run check:share` when preparing a new release. Read [local setup](LOCAL-SETUP.md) and [privacy](PRIVACY.md).
 3. Commit the intended source changes. Keep `.env`, tokens, private imports, backups and `.private-review` ignored.
 4. To share only the committed files without Git history, create a source archive:
 

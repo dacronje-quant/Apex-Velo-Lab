@@ -19,7 +19,7 @@ const ex = (name, sets, extra = {}) => ({ name, repRange: [6, 10], repsInReserve
 const push = (title, planId = null, bench = [[40, 8, 'warmup'], [80, 9], [80, 9], [80, 9]]) => ({ title, planId, minutes: 45, why: 'Your chest and shoulders have had five days off.', evidence: ['volume'], exercises: [ex('Bench Press (Barbell)', bench), ex('Overhead Press (Barbell)', [[45, 9], [45, 9]]), ex('Triceps Pushdown', [[null, 12], [null, 12]], { superset: 'A' }), ex('Lateral Raise (Dumbbell)', [[null, 15], [null, 15]], { superset: 'A' })] });
 
 (async () => {
-  const server = await fixture(), browser = await chromium.launch();
+  const server = await fixture(), browser = await chromium.launch(require('./browser-options.cjs'));
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' }), page = await context.newPage();
     page.setDefaultTimeout(15000);
