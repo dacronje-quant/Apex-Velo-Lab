@@ -1424,6 +1424,23 @@
               <label class="toggle"><input type="checkbox" id="chkHevySkipStravaStrength" checked><span class="toggle-ui"></span><span>Skip Strava strength sessions (use Hevy instead)</span></label>
             </div>
           </div>
+
+          <div class="card health-sync-card" id="healthSyncCard">
+            <div class="card-title">
+              <span class="strava-sync-title"><svg class="ic"><use href="#i-moon"/></svg>Sync health &amp; sleep</span>
+              <span class="chip chip-ghost chip-xs">Apple Health</span>
+            </div>
+            <p class="field-help">Sleep, HRV and resting heart rate from your Apple Watch. The iPhone sends them through <b>Health Auto Export</b> and the app collects them every 10 minutes; this collects them now. For data still on the iPhone or for older days, run <b>Manual export</b> there first, then sync here.</p>
+            <div class="settings-kv" id="healthSyncStatus"><span class="dim">Checking the local server...</span></div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary" id="btnHealthSync"><svg class="ic"><use href="#i-refresh"/></svg>Sync health &amp; sleep</button>
+              <button type="button" class="btn btn-ghost" id="btnHealthSyncSetup">Set up</button>
+            </div>
+            <div class="strava-sync-meta">
+              <span class="strava-sync-progress" id="healthSyncProgress"></span>
+              <span class="dim" id="healthSyncResult" role="status"></span>
+            </div>
+          </div>
         </div>
 
         <div class="card import-card" id="importSyncCard">

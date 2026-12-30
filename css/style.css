@@ -2489,6 +2489,8 @@ a.btn, a.btn:hover { text-decoration: none; }
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: var(--gap);
 }
 .hist-sync-grid > .card { margin-bottom: 0; display: flex; flex-direction: column; }
+.hist-sync-grid > .health-sync-card { grid-column: 1 / -1; border-color: rgba(167, 139, 250, 0.28); }
+.health-sync-card .strava-sync-progress:empty { display: none; }
 .hist-sync-grid .strava-sync-strength { gap: 8px 16px; }
 .hist-import-head { margin-bottom: 12px !important; }
 .hist-card-h { font-family: var(--font-display); font-size: 17px; font-weight: 500; letter-spacing: -0.02em; margin: 0 0 4px; color: var(--text-1); }

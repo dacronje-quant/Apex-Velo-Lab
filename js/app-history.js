@@ -442,6 +442,7 @@
       document.querySelectorAll('#view-history .hist-panel').forEach(p => {
         p.hidden = p.dataset.histPanel !== key;
       });
+      if (key === 'sync' && this.renderHealthSyncCard) this.renderHealthSyncCard().catch(() => {});
     },
 
     clearHistoryFilters() {
