@@ -11,14 +11,16 @@ const ride = (id, n = 1500, extra = {}) => ({ id, date: '2026-10-01T08:00:00.000
 const settings = { apex_velo_profiles: JSON.stringify([{ id: 'rider', name: 'Fixture', ftp: 230 }]), apex_velo_active_prof_id: 'rider' };
 let op = 0;
 const request = (s, extra = {}) => ({ revision: s.revision, operationId: 'fixture_operation_' + ++op, ...extra });
+const open = new Map(); // folder -> its stores: Windows cannot remove a folder while a database in it is open
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-detail-test-'));
-  t.after(() => { if (!path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep + 'apex-detail-test-')) throw new Error('Unsafe cleanup'); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { if (!path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep + 'apex-detail-test-')) throw new Error('Unsafe cleanup'); for (const s of open.get(dir)) try { s.close(); } catch {} open.delete(dir); fs.rmSync(dir, { recursive: true, force: true }); });
+  open.set(dir, []);
   return dir;
 }
 function fixture(t, rides = [ride('a'), ride('b', 3), ride('c', 0), ride('d')], options = {}) {
-  const s = new LocalStore({ dir: folder(t), ...options });
-  t.after(() => { try { s.close(); } catch {} });
+  const dir = folder(t), s = new LocalStore({ dir, ...options });
+  open.get(dir).push(s);
   s.migrate(request(s, { rides, settings, dbSettings: [] }));
   clearTimeout(s.backupTimer); clearTimeout(s.summaryTimer);
   return s;
