@@ -44,7 +44,7 @@
       const now = today(), old = T().addDays(now, -130), start = state.startedAt ? T().addDays(state.startedAt, -42) : old;
       const from = start < old ? start : old;
       const cache = this._trainingActs || (this._trainingActs = new WeakMap()), out = [];
-      for (const r of this.completedWorkouts || []) {
+      for (const r of this.countedWorkouts ? this.countedWorkouts() : this.completedWorkouts || []) {
         const day = r && VeloMetrics.localDateKey(r.date);
         if (!day || day < from || day > now) continue;
         let a = cache.get(r);

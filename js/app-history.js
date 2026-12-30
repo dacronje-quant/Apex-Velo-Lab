@@ -1283,7 +1283,9 @@
 
     /** Period totals of the cycling records (strength and other activities are shown, not summed). */
     rollup(all) {
-      const rides = (all || []).filter(r => VeloMetrics.isCycling(r));
+      // Copies of one ride are judged over the whole history: a file's local-time start can sit on another day.
+      const copies = VeloDedupe.linkedCopies(this.completedWorkouts);
+      const rides = (all || []).filter(r => VeloMetrics.isCycling(r) && !copies.has(r));
       let tss = 0, sec = 0, kj = 0, dist = 0, npSum = 0, npN = 0;
       rides.forEach(r => {
         tss += r.tss || 0; sec += r.duration || 0; kj += r.kj || 0; dist += this.getRideDistanceKm(r);

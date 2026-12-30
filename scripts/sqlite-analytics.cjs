@@ -11,6 +11,7 @@
 const crypto = require('node:crypto');
 const VeloMetrics = require('../js/velo-metrics.js');
 if (!globalThis.VeloMetrics) globalThis.VeloMetrics = VeloMetrics;
+const VeloDedupe = require('../js/velo-dedupe.js');
 const VeloPower = require('../js/velo-power.js');
 const VeloInsight = require('../js/velo-insight.js');
 const VeloTrends = require('../js/velo-trends.js');
@@ -20,7 +21,7 @@ const RawHealth = require('./raw-health.cjs');
 
 const DAY_MS = 86400000;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const INDEXER_VERSION = 'v1';
+const INDEXER_VERSION = 'v2'; // v2: drift measured on the steady part of the ride
 const WELLNESS_INDEXER_VERSION = 'v3'; // v3: sleep counted once per night
 const LEG_LIFTS_RE = /squat|dead\s*lift|\brdl\b|romanian|lunge|leg\s*press|hip\s*thrust|step[\s-]*up|bulgarian/i;
 const ANALYTICS_TABLES = [
@@ -221,6 +222,7 @@ class RideAnalyticsIndex {
 
   initSchema() {
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS ride_copies (ride_id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS ride_metrics (
         ride_id TEXT PRIMARY KEY,
         started_at TEXT NOT NULL,
@@ -635,6 +637,18 @@ class RideAnalyticsIndex {
     s.delLaps.run(id);
     s.delMmp.run(id);
     s.delStrength.run(id);
+  }
+
+  /** Marks the records that are a second copy of a linked ride (VeloDedupe.linkedCopies): daily sums leave them out. */
+  _markCopies() {
+    const rows = this.db.prepare(`SELECT m.ride_id AS id, m.source, m.started_at AS date, m.activity_type AS activityType, m.duration_s AS duration, m.avg_watts AS avgWatts,
+      m.np, m.avg_hr AS avgHr, m.avg_cadence AS avgCadence, m.distance_m AS distance, m.left_bal AS leftBal, m.sample_count AS n,
+      COALESCE(json_extract(r.json, '$.strava.activityId'), json_extract(r.json, '$.stravaActivityId')) AS stravaActivityId
+      FROM ride_metrics m JOIN rides r ON r.id = m.ride_id`).all();
+    const copies = VeloDedupe.linkedCopies(rows.map(r => ({ ...r, sampleSummary: { n: r.n } })));
+    this.db.exec('DELETE FROM ride_copies');
+    const add = this.db.prepare('INSERT OR IGNORE INTO ride_copies (ride_id) VALUES (?)');
+    for (const r of copies) add.run(r.id);
   }
 
   clearRides() {
@@ -1150,6 +1164,7 @@ class RideAnalyticsIndex {
         }
         if (cpModel) this.indexRide(ride, contentHash, { profile, cpModel });
       }
+      this._markCopies();
       this.syncWellness();
     };
 

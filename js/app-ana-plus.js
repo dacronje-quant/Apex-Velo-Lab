@@ -59,6 +59,9 @@
         const b = chart.$brush;
         if (b && (b.drag || (b.dragEnd && Date.now() - b.dragEnd < 400))) return;
         const day = dayFromX(chart, tk.kind, chart.scales.x.getValueForPixel(e.x));
+        // On a touch screen the first tap reads the day, a second tap on it opens it.
+        if (e.native && e.native.pointerType === 'touch' && chart.$tapDay !== day) { chart.$tapDay = day; return; }
+        chart.$tapDay = null;
         if (day) app.openAnaDay(day);
         return;
       }
@@ -67,14 +70,17 @@
         const day = dayFromX(chart, tk.kind, chart.scales.x.getValueForPixel(e.x));
         if (!day || (sync && sync.day === day && sync.src === chart)) return;
         sync = { day, src: chart };
+        args.changed = true; // redraws this chart too, with its own line
         peers(chart).forEach(c => c.draw());
       } else if (e.type === 'mouseout' && sync && sync.src === chart) {
         sync = null;
+        args.changed = true;
         peers(chart).forEach(c => c.draw());
       }
     },
     afterDatasetsDraw(chart) {
-      if (!sync || sync.src === chart) return;
+      if (!sync) return;
+      if (sync.src === chart) { drawOwnLine(chart); return; }
       const tk = timeKind(chart);
       if (!tk || !peers(sync.src).includes(chart)) return;
       const xv = xForDay(chart, tk.kind, sync.day);
@@ -115,6 +121,17 @@
       c.restore();
     }
   };
+
+  /** The hovered chart: a line through the day its tooltip reads (the tooltip carries the date and values). */
+  function drawOwnLine(chart) {
+    const a = chart.chartArea, el = chart.getActiveElements()[0];
+    if (!el || !a || !(el.element.x >= a.left - 1 && el.element.x <= a.right + 1)) return;
+    const c = chart.ctx, x = Math.round(el.element.x) + 0.5;
+    c.save();
+    c.strokeStyle = 'rgba(241,244,255,0.42)'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(x, a.top); c.lineTo(x, a.bottom); c.stroke();
+    c.restore();
+  }
 
   /** Other date charts in the same module (or pinned row) as `chart`. */
   function peers(chart) {
@@ -414,7 +431,12 @@ FACTS (JSON): ${JSON.stringify(facts)}`;
       const grid = document.getElementById('anaYearGrid'), months = document.getElementById('anaYearMonths');
       if (!grid || typeof VeloWellness === 'undefined') return;
       const W = VeloWellness, today = this.localDayKey(new Date());
-      const train = W.dailyTraining(this.cyclingRides(), (d) => this.localDayKey(new Date(d)));
+      // The year does not depend on the page's range: rebuilt only when the rides, the health days or the date changed.
+      const rides = this.cyclingRides();
+      const sig = `${today}|${rides.length}|${rides.reduce((h, r) => (Math.imul(h, 31) + Math.floor((Date.parse(r.date) || 0) / 1000) + Math.round((Number(r.tss) || 0) * 7)) | 0, 17)}`;
+      if (this._yearDrawn && this._yearDrawn.sig === sig && this._yearDrawn.days === this.healthDays && grid.childElementCount) return;
+      this._yearDrawn = { sig, days: this.healthDays };
+      const train = W.dailyTraining(rides, (d) => this.localDayKey(new Date(d)));
       const hd = this.healthDays || [];
       const start = this.localDayKey(new Date(W.weekOf(noon(W.addDays(today, -364)))));
       const cells = [], monthCols = [];
@@ -595,8 +617,9 @@ FACTS (JSON): ${JSON.stringify(facts)}`;
           type: 'scatter', data: { datasets: [] },
           options: {
             responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
-            onClick: (evt, els) => { const el = els && els.find(x => x.datasetIndex === 0); const p = el && this.corrChart.data.datasets[0].data[el.index]; if (p && p.day) this.openAnaDay(p.day); },
-            plugins: { legend: { display: false }, tooltip: { filter: (i) => i.datasetIndex === 0, callbacks: { title: (items) => items[0] && items[0].raw.day ? shortDay(items[0].raw.day) : '', label: (cx) => ` ${this._corrLabels[0]} ${this.fmtCorr(this._corrKeys[0], cx.raw.x)} · ${this._corrLabels[1]} ${this.fmtCorr(this._corrKeys[1], cx.raw.y)}` } } }
+            interaction: { mode: 'nearest', intersect: false },
+            onClick: (evt, els) => { const el = els && els.find(x => x.datasetIndex === 0); const p = el && this.corrChart.data.datasets[0].data[el.index]; if (p && p.day && this.chartOpens(evt, this.corrChart, el, 40)) this.openAnaDay(p.day); },
+            plugins: { legend: { display: false }, tooltip: { filter: (i) => i.datasetIndex === 0, callbacks: { footer: (items) => (items.length ? this.chartOpensHint('that day') : ''), title: (items) => items[0] && items[0].raw.day ? shortDay(items[0].raw.day) : '', label: (cx) => ` ${this._corrLabels[0]} ${this.fmtCorr(this._corrKeys[0], cx.raw.x)} · ${this._corrLabels[1]} ${this.fmtCorr(this._corrKeys[1], cx.raw.y)}` } } }
           }
         });
       }

@@ -9,9 +9,10 @@
  *                                     20 min while the curve cannot be modelled), every week.
  *   Aplus   Bayesian Power Curve    - A through a Kalman filter: the estimate drifts at most ~0.5% a week
  *                                     unless the curve proves otherwise, with a 90% range.
- *   B       Power + Heart Rate      - per workout: power against heart rate over steady minutes, read at
- *                                     the threshold heart rate (the workout-implied FTP dot); the line is
- *                                     those readings through a Kalman filter, with its 90% range (band).
+ *   B       Power + Heart Rate      - per workout: power (as the heart sees it, a 90 s exponential average)
+ *                                     against heart rate per minute, read at the threshold heart rate (the
+ *                                     workout-implied FTP dot); the line is those readings through a Kalman
+ *                                     filter, with its 90% range (band), threshold heart rate error included.
  *   Cfloor  Workout Capacity Floor  - what one ride proves: the most of 60 min, 0.97 x 45 min and
  *                                     0.93 x 20 min power (shown when it is at least 90% of FTP in use).
  *   C       Workout Capacity Model  - the strongest recent floor, aged 0.3% a day after two weeks; with
@@ -38,10 +39,9 @@
 
   /**
    * One workout's power-heart-rate line read at the threshold heart rate.
-   * prep is VeloPower.prepare(samples). Minutes after the first five, with power steady inside the minute
-   * (CV under 15%), above 40% of FTP and heart rate present; heart rate taken 30 s later (it lags power).
+   * prep is VeloPower.prepare(samples). Minutes after the first five with heart rate and more than 40% of FTP.
    * Eligible with 12+ such minutes, heart rate spread over 12+ bpm, a rising line with R^2 >= 0.4, and the
-   * hardest minute within 20 bpm of threshold (no long extrapolation). Returns
+   * hardest minute within 12 bpm of threshold (no long extrapolation). Returns
    * { ok, implied, se, n, r2, slope, hrMax, reason }.
    */
   function hrPowerEstimate(prep, thrHr, ftp) {
@@ -50,26 +50,31 @@
   }
 
   /**
-   * The rider-independent part of hrPowerEstimate: per steady minute (after 5 min, heart rate 30 s later,
-   * 80% of it with heart rate, power varying under 15%) the mean power and heart rate. Kept per ride.
+   * The rider-independent part of hrPowerEstimate: per minute (after 5 min, 80% of it with heart rate) the
+   * mean load and heart rate. Load is power through a 90 s exponential average: heart rate follows power that
+   * way, so intervals and ramps line up with it, where a fixed lag only suits steady riding. A pause counts as
+   * rest. Kept per ride.
    */
   function hrPowerBlocks(prep) {
     if (!prep || !prep.n) return { n: 0, blocks: [] };
-    const { power, hr, n } = prep;
-    const LAG = 30, BLOCK = 60, SKIP = 300;
+    const { power, hr, n, starts, gaps } = prep;
+    const TAU = 90, BLOCK = 60, SKIP = 300;
+    const load = new Float64Array(n);
+    for (let i = 0, seg = 0, x = power[0]; i < n; i++) {
+      if (starts[seg] === i) { x *= Math.exp(-(gaps[seg] || 0) / TAU); seg++; }
+      x += (power[i] - x) / TAU;
+      load[i] = x;
+    }
     const blocks = [];
-    for (let a = SKIP; a + BLOCK + LAG <= n; a += BLOCK) {
-      let sp = 0, sp2 = 0, sh = 0, nh = 0;
-      for (let i = a; i < a + BLOCK; i++) { sp += power[i]; sp2 += power[i] * power[i]; }
-      for (let i = a + LAG; i < a + BLOCK + LAG; i++) if (hr[i] > 40) { sh += hr[i]; nh++; }
-      const mp = sp / BLOCK, sd = Math.sqrt(Math.max(0, sp2 / BLOCK - mp * mp));
-      if (nh < BLOCK * 0.8 || sd / mp > 0.15) continue;
-      blocks.push([mp, sh / nh]);
+    for (let a = SKIP; a + BLOCK <= n; a += BLOCK) {
+      let sp = 0, sh = 0, nh = 0;
+      for (let i = a; i < a + BLOCK; i++) { sp += load[i]; if (hr[i] > 40) { sh += hr[i]; nh++; } }
+      if (nh >= BLOCK * 0.8) blocks.push([r1(sp / BLOCK), r1(sh / nh)]);
     }
     return { n, blocks };
   }
 
-  /** hrPowerEstimate from hrPowerBlocks: minutes under 40% FTP are left out, then power is fitted to heart rate. */
+  /** hrPowerEstimate from hrPowerBlocks: minutes under 40% FTP are left out, then the line is fitted. */
   function hrPowerFromBlocks(b, thrHr, ftp) {
     const fail = (reason) => ({ ok: false, reason });
     if (!b || !b.n || !thrHr) return fail('no samples');
@@ -79,16 +84,18 @@
       xs.push(h); ys.push(mp);
     }
     const m = xs.length;
-    if (m < 12) return fail(`${m} steady minutes with heart rate (12 needed)`);
+    if (m < 12) return fail(`${m} minutes above 40% of FTP with heart rate (12 needed)`);
     const hrMin = Math.min(...xs), hrMax = Math.max(...xs);
     if (hrMax - hrMin < 12) return fail('heart rate barely changed (needs 12+ bpm spread)');
-    if (hrMax < thrHr - 20) return fail('stayed more than 20 bpm under threshold heart rate');
+    if (hrMax < thrHr - 12) return fail('stayed more than 12 bpm under threshold heart rate');
     const mx = xs.reduce((s, v) => s + v, 0) / m, my = ys.reduce((s, v) => s + v, 0) / m;
     let sxy = 0, sxx = 0, syy = 0;
     for (let i = 0; i < m; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
-    const slope = sxy / sxx, icpt = my - slope * mx;
-    const r2 = syy ? (sxy * sxy) / (sxx * syy) : 0;
-    if (!(slope > 0)) return fail('power did not rise with heart rate');
+    if (!(sxy > 0)) return fail('power did not rise with heart rate');
+    // Both sides carry error (heart rate wanders, load is a model), so the line is the symmetric one (reduced major
+    // axis). Fitting power to heart rate flattens it, heart rate to power steepens it, and the reading is above the data.
+    const slope = Math.sqrt(syy / sxx), icpt = my - slope * mx;
+    const r2 = (sxy * sxy) / (sxx * syy);
     if (r2 < 0.4) return fail(`loose power-heart-rate relation (R² ${r2.toFixed(2)})`);
     const implied = icpt + slope * thrHr;
     if (!(implied > 0.5 * ftp && implied < 1.5 * ftp)) return fail('reading far from the FTP in use');
@@ -159,15 +166,18 @@
       kalman(aObs, prior).forEach(k => series.Aplus.push(point(k.t, k.v, { ...range(k.v, k.sd), rangeKind: 'conditional model range (90%)', reason: 'Power curve through a Kalman filter: changes of more than ~0.5% a week need the curve to keep showing them' })));
     }
 
-    // B: workout-implied FTP from power vs heart rate, filtered.
-    const bObs = list.filter(r => r.hrp && r.hrp.ok).map(r => ({ t: r.t, v: r.hrp.implied, sd: Math.sqrt(r.hrp.se ** 2 + (r.hrp.implied * 0.04) ** 2), r }));
+    // B: workout-implied FTP from power vs heart rate, filtered. 8% is how far readings of one rider scatter from day to
+    // day (sleep, heat, fatigue), on top of the line's own error. The threshold heart rate is wrong by the same amount
+    // on every ride, so filtering cannot remove that part: it is added to the range (5 bpm assumed, 2 bpm your LTHR).
+    const bObs = list.filter(r => r.hrp && r.hrp.ok).map(r => ({ t: r.t, v: r.hrp.implied, sd: Math.sqrt(r.hrp.se ** 2 + (r.hrp.implied * 0.08) ** 2), r }));
+    const thrSd = thr && thr.assumed ? 5 : 2;
     if (bObs.length) {
       const f0 = ftpAt(bObs[0].t) || bObs[0].v;
-      kalman(bObs, { v: f0, sd: f0 * 0.08 }).forEach((k, i) => {
+      kalman(bObs, { v: f0, sd: f0 * 0.08 }, 0.01).forEach((k, i) => {
         const r = bObs[i].r;
-        series.B.push(point(k.t, k.v, { ...range(k.v, k.sd), workoutImplied: r.hrp.implied, title: r.title || '',
+        series.B.push(point(k.t, k.v, { ...range(k.v, Math.hypot(k.sd, r.hrp.slope * thrSd)), workoutImplied: r.hrp.implied, title: r.title || '',
           rangeKind: 'conditional model range (90%)',
-          reason: `This workout: ${r.hrp.implied} W at ${thr.hr} bpm${thr.assumed ? ' (assumed: 90% of max HR)' : ''} from ${r.hrp.n} steady minutes, R² ${r.hrp.r2}` }));
+          reason: `This workout: ${r.hrp.implied} W at ${thr.hr} bpm${thr.assumed ? ' (assumed: 90% of max HR)' : ''} from ${r.hrp.n} minutes, R² ${r.hrp.r2}` }));
       });
     }
 
@@ -192,7 +202,7 @@
     return { series, stats: { rides: list.length, hrRides: bObs.length, thr } };
   }
 
-  const VeloFtpModel = { thresholdHr, hrPowerEstimate, hrPowerBlocks, hrPowerFromBlocks, kalman, capacityFloor, build, MODEL_VERSION: 'app-1' };
+  const VeloFtpModel = { thresholdHr, hrPowerEstimate, hrPowerBlocks, hrPowerFromBlocks, kalman, capacityFloor, build, MODEL_VERSION: 'app-2' };
   if (typeof module !== 'undefined' && module.exports) module.exports = VeloFtpModel;
   if (root) root.VeloFtpModel = VeloFtpModel;
 })(typeof window !== 'undefined' ? window : globalThis);

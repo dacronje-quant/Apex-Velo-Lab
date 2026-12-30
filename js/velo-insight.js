@@ -19,38 +19,224 @@ class VeloInsight {
 
   // ------------------------------------------------------------ decoupling --
   /**
-   * Pw:HR decoupling: after the warm-up, compares power per heartbeat in the first and second half.
-   * Only for steady rides (variability index <= 1.05, 80% of the time within +/-20% of the average
-   * power, both halves within 7.5% power) of at least
-   * 20 min with heart rate.
-   * Returns { status: 'ok', pct, label, level, minutes } or { status: <reason> }.
+   * Heart-rate drift of a ride, by the kind of ride:
+   *   kind 'steady'    decoupling():    Pw:HR, power per heartbeat in the first against the second half of the steady part.
+   *   kind 'intervals' intervalDrift(): heart rate at the same power, first against last matching effort.
+   * The two are different measurements: the 5% base-fitness bands belong to 'steady' only.
+   * Returns the 'ok' result of one of them, or { status, why } with why = the reason for the rider (DRIFT_WHY).
    */
-  static decoupling(samples) {
-    if (!Array.isArray(samples) || samples.length < 1200) return { status: 'too-short' };
-    const warm = samples.length >= 2400 ? 600 : 300;
-    const win = samples.slice(warm).filter(s => Number(s.power) > 0 && Number(s.hr) > 0);
-    if (win.length < 1200) return { status: samples.slice(warm).some(s => Number(s.hr) > 0) ? 'too-short' : 'no-hr' };
-    const powers = win.map(s => Number(s.power));
-    const avg = powers.reduce((a, b) => a + b, 0) / powers.length;
-    const np = VeloMetrics.normalizedPower(win) || avg;
-    const vi = np / avg;
-    // Steady = variability index <= 1.05 and at least 80% of the time within +/-20% of the average.
-    const near = powers.filter(w => Math.abs(w - avg) <= avg * 0.2).length / powers.length;
-    if (vi > 1.05 || near < 0.8) return { status: 'not-steady', vi: Math.round(vi * 100) / 100 };
-    const half = Math.floor(win.length / 2);
-    // Decoupling compares like with like: both halves must be ridden at about the same power.
-    const avgP = (arr) => arr.reduce((a, s) => a + Number(s.power), 0) / arr.length;
-    const p1 = avgP(win.slice(0, half)), p2 = avgP(win.slice(half));
-    if (Math.abs(p1 - p2) / Math.max(p1, p2) > 0.075) return { status: 'not-steady', vi: Math.round(vi * 100) / 100 };
-    const ef = (arr) => {
-      const p = arr.reduce((a, s) => a + Number(s.power), 0) / arr.length;
-      const h = arr.reduce((a, s) => a + Number(s.hr), 0) / arr.length;
-      return p / h;
+  static hrDrift(samples) {
+    const series = VeloInsight.driftSeries(samples), steady = VeloInsight.decoupling(samples, series);
+    return VeloInsight.driftOf(steady, steady.status === 'not-steady' ? VeloInsight.intervalDrift(samples, series) : null);
+  }
+
+  /** hrDrift from its two parts, as a ride's summary keeps them. */
+  static driftOf(steady, reps) {
+    if (steady.status === 'ok') return steady;
+    if (reps && reps.status === 'ok') return reps;
+    return { status: steady.status, why: VeloInsight.DRIFT_WHY[steady.status === 'not-steady' && reps ? reps.status : steady.status] || VeloInsight.DRIFT_WHY['no-efforts'] };
+  }
+
+  static DRIFT_WHY = {
+    'too-short': 'needs at least 20 minutes with power and heart rate after the warm-up',
+    'no-hr': 'no heart rate recorded',
+    'no-efforts': 'neither a steady ride nor one with clear efforts and recoveries',
+    'no-repeats': 'no efforts alike enough to compare (same power, 2½ minutes or longer)'
+  };
+
+  /**
+   * 1 Hz power and heart rate for the drift maths. Left out (NaN / 0): power 0 while the cranks turn (a dropout;
+   * coasting stays 0 W), heart rate outside 40-230 or stuck on one value for 2 min before it jumps (a strap without contact),
+   * and heart rate in the 2 min after a stop of over 30 s, while it climbs back.
+   */
+  static driftSeries(samples) {
+    const s = VeloMetrics.toOneHz(samples), n = s.length;
+    const power = new Float64Array(n), hr = new Float64Array(n), pause = new Float64Array(n);
+    const gap = (a, b) => (Number.isFinite(Number(a)) && Number.isFinite(Number(b)) ? Number(b) - Number(a) : 0);
+    for (let i = 0; i < n; i++) {
+      const x = s[i], w = x.power === null || x.power === undefined || x.power === '' ? NaN : Number(x.power), h = Number(x.hr);
+      power[i] = w > 0 ? w : w <= 0 && !(Number(x.cadence) >= 30) ? 0 : NaN;
+      hr[i] = h >= 40 && h <= 230 ? h : 0;
+      if (i && VeloMetrics.isSampleBreak(s[i - 1], x)) pause[i] = Math.max(1, gap(s[i - 1].time, x.time) - 1, gap(s[i - 1].timestamp, x.timestamp) / 1000 - 1);
+    }
+    for (let i = 0, j; i < n; i = j) {
+      for (j = i + 1; j < n && hr[j] === hr[i];) j++;
+      if (j - i >= 120 && j < n && Math.abs(hr[j] - hr[i]) >= 5) hr.fill(0, i, j);
+    }
+    for (let i = 1; i < n; i++) if (pause[i] > 30) hr.fill(0, i, Math.min(n, i + 120));
+    return { n, power, hr, pause };
+  }
+
+  // ------------------------------------------------------------ steady rides --
+  /**
+   * Aerobic decoupling (Pw:HR) of a steady ride: how much power per heartbeat fell from the first to the second half.
+   * Measured on the ride's longest steady part, so a warm-up ramp, a cool-down or a hard finish is left out instead of
+   * spoiling it. The part starts after 10 min (5 min in rides of 35 min or less, in between for 35-40 min), once power has been at its
+   * level for 3 min (heart rate lags), lasts 20 min or more and covers at least half of the ride after the warm-up, with
+   *  - variability index at most 1.05, and 90% of its minutes within 20% of its average power. Minutes, not seconds:
+   *    pedalling noise alone is about 20 W a second, which at 110 W already is 20%;
+   *  - both halves within 3% power. Heart rate is not proportional to power, so each 1% of difference would show up
+   *    as about 0.65% of drift that is not there;
+   *  - heart rate for 90% of each half, no stop over 5 min, and nothing clearly harder before it.
+   * Returns { status: 'ok', kind: 'steady', pct, level, tier, label, minutes, vi, from, to (s), hr1, hr2, w1, w2 }
+   * or { status: 'too-short' | 'no-hr' | 'not-steady' }.
+   */
+  static decoupling(samples, series = VeloInsight.driftSeries(samples)) {
+    const { n, power, hr, pause } = series;
+    if (n < 1200) return { status: 'too-short' };
+    const N = Math.floor(n / 60), warm = Math.min(10, Math.max(5, N - 30));
+    // Running sums (seconds with both power and heart rate; 30 s power to the 4th for NP) and the mean power per minute.
+    const cnt = new Float64Array(n + 1), sumP = new Float64Array(n + 1), sumH = new Float64Array(n + 1), sum4 = new Float64Array(n + 1), cnt4 = new Float64Array(n + 1), stop = new Float64Array(n + 1);
+    for (let i = 0, acc = 0, run = 0; i < n; i++) {
+      const w = power[i] || 0, both = hr[i] > 0 && power[i] >= 0;
+      if (pause[i]) { acc = 0; run = 0; }
+      acc += w; run++;
+      if (run > 30) acc -= power[i - 30] || 0;
+      cnt[i + 1] = cnt[i] + (both ? 1 : 0);
+      sumP[i + 1] = sumP[i] + (both ? w : 0);
+      sumH[i + 1] = sumH[i] + (both ? hr[i] : 0);
+      sum4[i + 1] = sum4[i] + (run >= 30 ? (acc / 30) ** 4 : 0);
+      cnt4[i + 1] = cnt4[i] + (run >= 30 ? 1 : 0);
+      stop[i + 1] = stop[i] + (pause[i] > 300 ? 1 : 0);
+    }
+    const timed = cnt[n] - cnt[warm * 60];
+    if (!hr.some(h => h > 0)) return { status: 'no-hr' };
+    if (timed < 1080 || N < warm + 20) return { status: 'too-short' };
+    const minute = Array.from({ length: N }, (_, k) => {
+      let sum = 0, c = 0;
+      for (let i = k * 60; i < k * 60 + 60; i++) if (power[i] >= 0) { sum += power[i]; c++; }
+      return c >= 30 ? sum / c : 0;
+    });
+    const over = (sums, a, b) => sums[b] - sums[a];
+    let best = null;
+    for (let len = N - warm; len >= Math.max(20, (N - warm) / 2) && !best; len--) for (let k = warm; k + len <= N; k++) {
+      const a = k * 60, m = a + len * 30, b = a + len * 60, c1 = over(cnt, a, m), c2 = over(cnt, m, b);
+      if (Math.min(c1, c2) < len * 27 || over(stop, a, b)) continue;
+      const w1 = over(sumP, a, m) / c1, w2 = over(sumP, m, b) / c2, avg = (w1 + w2) / 2, uneven = Math.abs(w1 - w2) / Math.max(w1, w2);
+      const vi = (over(sum4, a, b) / Math.max(1, over(cnt4, a, b))) ** 0.25 / avg;
+      if (!(uneven <= 0.03) || !(vi <= 1.05) || (best && best.uneven <= uneven)) continue;
+      const at = (j) => Math.abs(minute[j] - avg) <= avg * 0.2;
+      if (!at(k - 3) || !at(k - 2) || !at(k - 1) || !at(k) || !at(k + len - 1)) continue;
+      let near = 0, harder = false;
+      for (let j = k; j < k + len; j++) if (at(j)) near++;
+      for (let j = 2; j < k; j++) if (minute[j] + minute[j - 1] + minute[j - 2] > avg * 3.6) harder = true;
+      if (near < len * 0.9 || harder) continue;
+      best = { uneven, vi, a, b, len, w1, w2, h1: over(sumH, a, m) / c1, h2: over(sumH, m, b) / c2 };
+    }
+    if (!best) return { status: 'not-steady' };
+    const { w1, w2, h1, h2 } = best, ef1 = w1 / h1, ef2 = w2 / h2;
+    const pct = Math.round(((ef1 - ef2) / ef1) * 1000) / 10, band = VeloInsight.decouplingBand(pct);
+    return {
+      status: 'ok', kind: 'steady', pct, level: band.level, tier: band.tier, label: band.label, minutes: best.len, vi: Math.round(best.vi * 100) / 100,
+      from: best.a, to: best.b, hr1: Math.round(h1), hr2: Math.round(h2), w1: Math.round(w1), w2: Math.round(w2)
     };
-    const ef1 = ef(win.slice(0, half)), ef2 = ef(win.slice(half));
-    const pct = Math.round(((ef1 - ef2) / ef1) * 1000) / 10;
-    const b = VeloInsight.decouplingBand(pct);
-    return { status: 'ok', pct, level: b.level, tier: b.tier, label: b.label, minutes: Math.round(win.length / 60), vi: Math.round(vi * 100) / 100 };
+  }
+
+  // ---------------------------------------------------------- interval rides --
+  /** How heart rate answers a small difference in power: 1% more power, about 0.35% more heart rate. Evens out efforts a few watts apart. */
+  static HR_PER_POWER = 0.35;
+
+  /**
+   * Heart-rate drift of a ride with repeated efforts: heart rate at the same power in the last against the first
+   * matching effort. Works from power alone, so rides without targets count too.
+   *  - Efforts: power smoothed over 105 s (30/15s, 40/20s and over-unders become one long effort) above the level that
+   *    best splits the ride into effort and recovery. Rides without such a split (outdoor riding) are not measured.
+   *  - Alike: average power within 6% and length within 10%, compared over the seconds they all have (150 s or more). Of all
+   *    sets of alike efforts the one with the most repeats, time and power is used: three efforts, or two of 6 min and more.
+   *  - Heart rate counts from half-way into the effort (3 min at most), when it has caught up with power.
+   *  - With four or more efforts the first is left out: heart rate still climbs from one effort to the next because the
+   *    body is warming up, which is not drift.
+   *  - A straight line through the efforts gives the first and last value, so one odd effort does not decide.
+   * Returns { status: 'ok', kind: 'intervals', pct, bpm, level, tier, label, reps, skipped, sec, watts, hr1, hr2, minutes, efforts: [{ at, sec, watts, hr }] }
+   * or { status: 'too-short' | 'no-hr' | 'no-efforts' | 'no-repeats' }.
+   */
+  static intervalDrift(samples, series = VeloInsight.driftSeries(samples)) {
+    const { n, power, hr } = series;
+    if (n < 1200) return { status: 'too-short' };
+    if (!hr.some(h => h > 0)) return { status: 'no-hr' };
+    const load = VeloInsight.driftLoad(series), split = VeloInsight.twoLevels(load.subarray(300));
+    if (!split || split.share < 0.72 || split.high < split.low * 1.3) return { status: 'no-efforts' };
+    const mean = (values, a, b, ok) => {
+      let sum = 0, c = 0;
+      for (let i = a; i < b; i++) if (ok(values[i])) { sum += values[i]; c++; }
+      return { v: c ? sum / c : 0, share: c / Math.max(1, b - a) };
+    };
+    const runs = [];
+    for (let i = 0, j; i < n; i = j) {
+      for (j = i + 1; j < n && load[j] >= split.at === load[i] >= split.at && !(series.pause[j] > 30);) j++;
+      if (load[i] >= split.at && j - i >= 150 && i >= 240) runs.push({ a: i, len: j - i });
+    }
+    let best = null;
+    for (const one of runs) {
+      const level = mean(power, one.a, one.a + one.len, w => w >= 0).v;
+      const alike = runs.filter(r => r.len >= one.len * 0.9 && Math.abs(mean(power, r.a, r.a + Math.min(r.len, one.len), w => w >= 0).v / level - 1) <= 0.06);
+      const len = Math.min(...alike.map(r => r.len)), skip = Math.min(180, Math.round(len / 2)), read = len - skip;
+      const set = [];
+      for (const r of alike) {
+        const w = mean(power, r.a, r.a + len, x => x >= 0), h = mean(hr, r.a + skip, r.a + len, x => x > 0);
+        if (w.share >= 0.9 && h.share >= 0.8) set.push({ at: r.a, sec: len, t: r.a + (skip + len) / 2, watts: w.v, hr: h.v });
+      }
+      const used = set.length >= 4 ? set.slice(1) : set;
+      if (used.length < 2 || (used.length === 2 && read < 180)) continue;
+      const score = (set.length - 1) * Math.sqrt(read) * level;
+      if (!best || score > best.score) best = { score, used, len, skipped: set.length - used.length };
+    }
+    if (!best) return { status: 'no-repeats' };
+    const { used } = best, k = used.length, avg = (f) => used.reduce((sum, r) => sum + f(r), 0) / k;
+    const watts = avg(r => r.watts), even = (r) => r.hr * (watts / r.watts) ** VeloInsight.HR_PER_POWER;
+    const tm = avg(r => r.t), hm = avg(even), slope = avg(r => (r.t - tm) * (even(r) - hm)) / avg(r => (r.t - tm) ** 2);
+    const h1 = hm + slope * (used[0].t - tm), h2 = hm + slope * (used[k - 1].t - tm);
+    const pct = Math.round((1 - h1 / h2) * 1000) / 10; // power per heartbeat lost, as in decoupling()
+    return {
+      status: 'ok', kind: 'intervals', pct, bpm: Math.round(h2 - h1), ...VeloInsight.intervalDriftBand(pct), reps: k, skipped: best.skipped, sec: best.len, watts: Math.round(watts),
+      hr1: Math.round(h1), hr2: Math.round(h2), minutes: Math.round((used[k - 1].t - used[0].t) / 60),
+      efforts: used.map(r => ({ at: r.at, sec: r.sec, watts: Math.round(r.watts), hr: Math.round(r.hr) }))
+    };
+  }
+
+  /** Bands for interval sessions. Heart rate normally climbs over repeated hard efforts; these are rules of thumb, not the 5% base-fitness line. */
+  static intervalDriftBand(pct) {
+    if (pct < 2) return { level: 'good', tier: 'held', label: 'heart rate held' };
+    if (pct <= 6) return { level: 'mild', tier: 'usual', label: 'usual rise over intervals' };
+    return { level: 'high', tier: 'strong', label: 'strong rise - fatigue, heat or fluids' };
+  }
+
+  /** Power averaged over 45 s and again over 60 s (both centred), so on/off patterns of up to a minute become one level. Stops of over 30 s split it. */
+  static driftLoad({ n, power, pause }) {
+    const out = new Float64Array(n);
+    for (let a = 0, b; a < n; a = b) {
+      for (b = a + 1; b < n && !(pause[b] > 30);) b++;
+      let x = Array.from(power.subarray(a, b)), last = 0;
+      x = x.map(w => (w >= 0 ? (last = w) : last));
+      for (const span of [45, 60]) {
+        const sums = [0], half = span >> 1;
+        x.forEach((w, i) => sums.push(sums[i] + w));
+        x = x.map((_, i) => { const from = Math.max(0, i - half), to = Math.min(x.length, i + span - half); return (sums[to] - sums[from]) / (to - from); });
+      }
+      out.set(x, a);
+    }
+    return out;
+  }
+
+  /**
+   * The level that best splits values into two groups (Otsu's method): { at, low, high, share } with the group means and
+   * the share of the variance the split explains (about 0.64 for one bell-shaped group, 0.8-0.95 for effort and recovery).
+   */
+  static twoLevels(values) {
+    const n = values.length, min = values.reduce((a, b) => Math.min(a, b), Infinity), max = values.reduce((a, b) => Math.max(a, b), -Infinity);
+    if (n < 2 || !(max > min)) return null;
+    const BINS = 128, width = (max - min) / BINS, count = new Array(BINS).fill(0), sum = new Array(BINS).fill(0);
+    let total = 0, squares = 0;
+    for (const v of values) { const k = Math.min(BINS - 1, Math.floor((v - min) / width)); count[k]++; sum[k] += v; total += v; }
+    for (const v of values) squares += (v - total / n) ** 2;
+    let best = null;
+    for (let k = 0, c = 0, s = 0; k < BINS - 1; k++) {
+      c += count[k]; s += sum[k];
+      if (!c || c === n) continue;
+      const low = s / c, high = (total - s) / (n - c), between = (c * (n - c) * (high - low) ** 2) / n;
+      if (!best || between > best.between) best = { between, at: min + (k + 1) * width, low, high };
+    }
+    return best && { at: best.at, low: best.low, high: best.high, share: best.between / squares };
   }
 
   /**
@@ -232,12 +418,15 @@ class VeloInsight {
       const first = g.samples.slice(0, third), last = g.samples.slice(n - third);
       const cadFade = long && cad(first) && cad(last) ? Math.round(cad(last) - cad(first)) : null;
       const hrRise = long && hr(first) && hr(last) ? Math.round(hr(last) - hr(first)) : null;
+      // Heart rate takes about 3 min to catch up with power: drift inside a step is what it still rises after that.
+      const settled = n >= 480 ? g.samples.slice(180) : [], part = Math.floor(settled.length / 3);
+      const hrDrift = part && hr(settled.slice(0, part)) && hr(settled.slice(-part)) ? Math.round(hr(settled.slice(-part)) - hr(settled.slice(0, part))) : null;
       const target = Number(g.target) || 0;
       return {
         n: i + 1, sec: n, target, avgP, pctOfTarget: target ? Math.round((avgP / target) * 100) : null,
         execution: VeloMetrics.complianceScore(g.samples),
         cadence: cad(g.samples) ? Math.round(cad(g.samples)) : null, cadFade,
-        hr: hr(g.samples) ? Math.round(hr(g.samples)) : null, hrRise
+        hr: hr(g.samples) ? Math.round(hr(g.samples)) : null, hrRise, hrDrift
       };
     });
   }
@@ -248,8 +437,8 @@ class VeloInsight {
       .map((r, _, all) => ({ ...r, iv: r.work ? all.filter(x => x.work && x.n <= r.n).length : null }));
   }
 
-  /** Free, deterministic breakdown (always shown); the AI coach can add a richer one. */
-  static offlineBreakdown(rows) {
+  /** Free, deterministic breakdown (always shown); the AI coach can add a richer one. drift = hrDrift() of the ride. */
+  static offlineBreakdown(rows, drift = null) {
     const work = rows.filter(r => r.work);
     if (!work.length) return ['No hard steps (88% FTP or more) in this ride - nothing to break down.'];
     const lines = [];
@@ -260,9 +449,8 @@ class VeloInsight {
     else if (locked.length) lines.push(`Intervals ${locked.map(r => r.iv).join(', ')} were within 2% of target.`);
     work.filter(r => r.pctOfTarget !== null && r.pctOfTarget < 97).forEach(r => lines.push(`${name(r)} came in under target: ${r.avgP} W of ${r.target} W (${r.pctOfTarget}%).`));
     work.filter(r => r.cadFade !== null && r.cadFade <= -5).forEach(r => lines.push(`${name(r)}: cadence faded ${-r.cadFade} rpm from the first to the last third - a sign of muscular fatigue.`));
-    work.filter(r => r.hrRise !== null && r.hrRise >= 8 && r.sec >= 180).forEach(r => lines.push(`${name(r)}: heart rate rose ${r.hrRise} bpm at steady power (cardiac drift) - think fuelling, fluids and cooling.`));
-    const hrs = work.filter(r => r.hr);
-    if (hrs.length >= 3 && hrs[hrs.length - 1].hr - hrs[0].hr >= 8) lines.push(`Heart rate on the hard steps climbed from ${hrs[0].hr} to ${hrs[hrs.length - 1].hr} bpm across the session.`);
+    work.filter(r => r.hrDrift >= 6).forEach(r => lines.push(`${name(r)}: heart rate rose another ${r.hrDrift} bpm after the first 3 minutes at steady power (cardiac drift) - think fuelling, fluids and cooling.`));
+    if (drift && drift.kind === 'intervals' && drift.pct >= 2) lines.push(`At the same power (about ${drift.watts} W) heart rate rose from ${drift.hr1} to ${drift.hr2} bpm between the ${drift.skipped ? 'second' : 'first'} and the last of ${drift.reps + drift.skipped} matching efforts (${drift.pct}%).`);
     if (lines.length === 1 && locked.length === work.length) lines.push('No cadence fade or heart-rate drift worth noting - well paced.');
     return lines;
   }
@@ -274,7 +462,7 @@ class VeloInsight {
     return [
       'You are a cycling coach reviewing an indoor ERG workout from its per-step data.',
       `Workout: ${meta.title || 'workout'}; FTP ${meta.ftp || '?'} W; duration ${meta.minutes || '?'} min${meta.avgHr ? `; avg HR ${meta.avgHr}` : ''}${meta.maxHr ? `; rider max HR ${meta.maxHr}` : ''}.`,
-      'Per-step data (cadence fade and HR rise compare the first and last third of each step; "-" = not recorded):',
+      'Per-step data (cadence fade and HR rise compare the first and last third of each step; heart rate needs about 3 min to catch up with power, so HR rise in a step under 8 min is mostly that, not drift; "-" = not recorded):',
       head, table,
       'Write 3 to 5 markdown bullet points, talking to the rider directly like a good coach: how the hard efforts went (group the ones on target, single out the ones that were not),',
       'where pedalling slowed or heart rate climbed and the most likely reasons (fatigue, fuelling, heat, pacing, targets set too high),',

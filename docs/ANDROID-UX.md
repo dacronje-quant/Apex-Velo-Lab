@@ -453,7 +453,7 @@ Under `.apex-native`, `.btn-sm`, `.btn-xs`, `.icon-btn`, `.icon-btn-sm`, `.chip`
 - After End, `ride/summary/<rideId>` replaces the desktop deep-dive dialog (mock-up h). It shows KPIs and the graph, and
   offers a name (saved to history), Strava and Health Connect, Full analysis (`history/<id>`) and Discard (it asks first).
   The ride is already saved when the page opens.
-- Live HR drift is a tile. It uses `VeloInsight.decoupling`, which needs 20 steady minutes with heart rate.
+- Live HR drift is a tile. It uses `VeloInsight.hrDrift`: 20 steady minutes with heart rate, or matching efforts of an interval ride.
 - On step changes the screen flashes the zone colour, and the countdown pulses in the last 3 s. The app's own audio cues play.
   A deviation bar shows the ±5 % band and where power is.
 

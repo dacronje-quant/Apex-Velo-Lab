@@ -80,6 +80,7 @@
         <div class="review-block inspector-chart-box">
           <div class="sub-title"><span>Ride plot${VeloGlossary.html('ridePlot')}</span><span id="scrubReadout" class="hint num">Point at the chart to read every channel second by second</span></div>
           <div class="chart-box" style="height:${h}px;"><canvas id="rideScrubCanvas" aria-label="Ride plot: power, W prime balance, heart rate and cadence over time"></canvas></div>
+          <div class="ride-sel" id="rideSel" aria-live="polite"><span class="hint">Drag across the plot with a mouse to measure a part of the ride.</span></div>
         </div>`;
     },
 
@@ -194,7 +195,7 @@
             datasets: [{ label: 'Time', data: rows.map(v => Math.round((v / 60) * 10) / 10), backgroundColor: rows.map((_, i) => VeloMetrics.zoneForPct(A.ftp ? (((i + 0.5) * bin) / A.ftp) * 100 : 0).color), borderColor: SURFACE, borderWidth: { left: 1, right: 1, top: 0, bottom: 0 }, borderSkipped: false, borderRadius: { topLeft: 3, topRight: 3 }, categoryPercentage: 1, barPercentage: 1 }]
           },
           options: {
-            responsive: true, maintainAspectRatio: false, animation: false,
+            responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
             scales: {
               x: axis({ grid: { display: false }, ticks: { color: INK.muted, maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }, title: { display: true, text: 'W', color: INK.muted } }),
               y: axis({ beginAtZero: true, title: { display: true, text: 'min', color: INK.muted } })
@@ -231,7 +232,7 @@
             { label: `${ref} W`, type: 'line', data: iso, borderColor: VIZ.amber, borderWidth: 1.5, borderDash: [7, 4], pointRadius: 0, tension: 0.3 }
           ] },
           options: {
-            responsive: true, maintainAspectRatio: false, animation: false,
+            responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'nearest', intersect: false },
             scales: {
               x: axis({ type: 'linear', min: 0, max: Math.round(maxX * 100) / 100, title: { display: true, text: 'Pedal speed (m/s)', color: INK.muted } }),
               y: axis({ min: 0, max: Math.round(maxY), title: { display: true, text: 'Pedal force (N)', color: INK.muted } })
@@ -254,10 +255,11 @@
       const canvas = document.getElementById('rideScrubCanvas');
       if (!canvas) return;
       const { VIZ, INK, axis } = VeloApp.CHART;
-      const prep = A.prep, n = prep.n, wb = A.wb, m = A.model;
+      const prep = A.prep, n = prep.n, hasPower = prep.power.some(p => p > 0), wb = hasPower ? A.wb : null, m = A.model;
       const hasHr = !!(A.metrics && A.metrics.hrSeconds);
       const hasCad = prep.cad.some(c => c > 0);
-      const hasTarget = prep.target.some(t => t > 0);
+      const hasTarget = hasPower && prep.target.some(t => t > 0);
+      const powerLane = hasPower || !(hasHr || hasCad);
       // Missing readings are NaN, not null: Chart.js skips NaN when sizing an axis (null counts as 0).
       const series = (arr, keepZero = true) => { const out = new Array(n); for (let i = 0; i < n; i++) { const v = arr[i]; out[i] = { x: prep.time[i], y: keepZero || v > 0 ? Math.round(v * 10) / 10 : NaN }; } return out; };
       const range = (arr, positiveOnly) => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { const v = arr[i]; if (positiveOnly && !(v > 0)) continue; if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi]; };
@@ -270,17 +272,22 @@
       if (hasHr) { const [lo, hi] = range(prep.hr, true); scales.yH = lane(1.2, { min: Math.max(0, Math.floor((lo - 5) / 10) * 10), max: Math.ceil((hi + 5) / 10) * 10, ticks: { color: INK.muted, maxTicksLimit: 3 }, title: { display: true, text: 'bpm', color: INK.muted } }); }
       if (wb) scales.yW = lane(1.3, { min: Math.min(0, Math.floor(wb.min / 1000)), max: Math.ceil(m.w / 1000), ticks: { color: INK.muted, maxTicksLimit: 3 }, title: { display: true, text: 'W′ kJ', color: INK.muted } });
       const [, pHi] = range(prep.power, false);
-      scales.yP = lane(3, { min: 0, max: Math.max(100, Math.ceil((pHi * 1.04) / 50) * 50), ticks: { color: INK.muted, maxTicksLimit: 5 }, title: { display: true, text: 'W', color: INK.muted } });
+      if (powerLane) scales.yP = lane(3, { min: 0, max: Math.max(100, Math.ceil((pHi * 1.04) / 50) * 50), ticks: { color: INK.muted, maxTicksLimit: 5 }, title: { display: true, text: 'W', color: INK.muted } });
       const datasets = [
-        { label: 'Power', data: series(prep.power), borderColor: VIZ.cyan, backgroundColor: 'rgba(8,145,178,0.16)', fill: 'origin', borderWidth: 1.2, yAxisID: 'yP' }
-      ];
-      if (hasTarget) datasets.push({ label: 'Target', data: series(prep.target, false), borderColor: 'rgba(230,237,247,0.5)', borderWidth: 1, borderDash: [4, 4], stepped: true, spanGaps: false, yAxisID: 'yP' });
+        powerLane && { label: 'Power', data: series(prep.power), borderColor: VIZ.cyan, backgroundColor: 'rgba(8,145,178,0.16)', fill: 'origin', borderWidth: 1.2, yAxisID: 'yP' }
+      ].filter(Boolean);
+      if (hasTarget) datasets.push({ label: 'Target', data: series(prep.target, false), borderColor: 'rgba(241,244,255,0.8)', borderWidth: 1.5, borderDash: [4, 4], order: -1, stepped: true, spanGaps: false, yAxisID: 'yP' });
       if (wb) {
         const bal = new Array(n);
         for (let i = 0; i < n; i++) bal[i] = { x: prep.time[i], y: Math.round(wb.bal[i] / 100) / 10 };
         datasets.push({ label: 'W′ balance', data: bal, borderColor: VIZ.violet, backgroundColor: 'rgba(124,58,237,0.18)', fill: 'origin', borderWidth: 1.4, yAxisID: 'yW' });
       }
       if (hasHr) datasets.push({ label: 'Heart rate', data: series(prep.hr, false), borderColor: VIZ.rose, borderWidth: 1.3, spanGaps: 5, yAxisID: 'yH' });
+      // The drawing keeps a few points per pixel, so the gap a line may bridge grows with the seconds per pixel.
+      const bridge = (chart, width) => {
+        const x = chart.options.scales.x, hr = chart.data.datasets.find(d => d.label === 'Heart rate');
+        if (hr) hr.spanGaps = Math.max(5, Math.ceil((3 * (x.max - x.min)) / Math.max(1, width)));
+      };
       if (hasCad) datasets.push({ label: 'Cadence', data: series(prep.cad), borderColor: '#65a30d', borderWidth: 1, yAxisID: 'yC' });
       const self = this;
       const overlay = {
@@ -301,18 +308,28 @@
             const x = chart.scales.x.getPixelForValue(self._laneHover);
             if (x >= a.left && x <= a.right) { c.strokeStyle = 'rgba(230,237,247,0.4)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, a.top); c.lineTo(x, a.bottom); c.stroke(); }
           }
+          if (sel) {
+            const x0 = Math.max(a.left, chart.scales.x.getPixelForValue(sel[0])), x1 = Math.min(a.right, chart.scales.x.getPixelForValue(sel[1]));
+            if (x1 > x0) { c.fillStyle = 'rgba(124,200,255,0.14)'; c.fillRect(x0, a.top, x1 - x0, a.bottom - a.top); c.strokeStyle = 'rgba(124,200,255,0.8)'; c.lineWidth = 1; c.strokeRect(x0 + 0.5, a.top, x1 - x0 - 1, a.bottom - a.top); }
+          }
           c.restore();
         }
       };
+      let sel = null, zoomed = false; // the measured part [from, to] in ride seconds
       this._laneHover = null;
-      const readout = (evt, chart) => {
-        if (!evt || !chart.chartArea || evt.x < chart.chartArea.left || evt.x > chart.chartArea.right) return;
-        const t = chart.scales.x.getValueForPixel(evt.x);
+      const nearest = (t) => {
         let lo = 0, hi = n - 1;
         while (lo < hi) { const mid = (lo + hi) >> 1; if (prep.time[mid] < t) lo = mid + 1; else hi = mid; }
-        const i = lo > 0 && Math.abs(prep.time[lo - 1] - t) < Math.abs(prep.time[lo] - t) ? lo - 1 : lo;
+        return lo > 0 && Math.abs(prep.time[lo - 1] - t) < Math.abs(prep.time[lo] - t) ? lo - 1 : lo;
+      };
+      const readout = (evt, chart) => {
+        if (evt && evt.native && /^mouse/.test(evt.native.type) && !canvas.matches(':hover')) return; // a late event after leaving
+        if (!evt || !chart.chartArea || evt.x < chart.chartArea.left || evt.x > chart.chartArea.right) return;
+        const t = chart.scales.x.getValueForPixel(evt.x);
+        const i = nearest(t);
         this._laneHover = prep.time[i];
-        const parts = [this.fmtTime(prep.time[i]), `${Math.round(prep.power[i])} W${prep.target[i] > 0 ? ` (target ${Math.round(prep.target[i])})` : ''}`];
+        const parts = [this.fmtTime(prep.time[i])];
+        if (hasPower) parts.push(`${Math.round(prep.power[i])} W${prep.target[i] > 0 ? ` (target ${Math.round(prep.target[i])})` : ''}`);
         if (wb) parts.push(`W′ ${(wb.bal[i] / 1000).toFixed(1)} kJ`);
         if (hasHr) parts.push(prep.hr[i] > 0 ? `${Math.round(prep.hr[i])} bpm` : '-- bpm');
         if (hasCad) parts.push(`${Math.round(prep.cad[i])} rpm`);
@@ -326,8 +343,9 @@
         options: {
           responsive: true, maintainAspectRatio: false, animation: false, normalized: true, parsing: false,
           elements: { point: { radius: 0, hoverRadius: 0 }, line: { tension: 0 } },
-          events: ['mousemove', 'mouseout', 'touchstart', 'touchmove'],
+          events: ['mousemove', 'mouseout', 'click', 'touchstart', 'touchmove'],
           onHover: (evt, els, chart) => readout(evt, chart),
+          onResize: (chart, size) => bridge(chart, size.width),
           scales,
           plugins: {
             decimation: { enabled: true, algorithm: 'min-max' },
@@ -336,6 +354,74 @@
           }
         },
         plugins: [overlay]
+      });
+      this.initRideSelect(canvas, this.currentScrubChart, prep, {
+        wb, hasPower, hasHr, hasCad, nearest, bridge,
+        get: () => ({ sel, zoomed }), set: (s, z) => { sel = s; zoomed = z; }
+      });
+    },
+
+    /** Drag across the ride plot: the averages of that part from the 1 Hz data, with zoom in and out. */
+    initRideSelect(canvas, chart, prep, o) {
+      const box = document.getElementById('rideSel');
+      const hint = box ? box.innerHTML : '', roHint = (document.getElementById('scrubReadout') || {}).textContent;
+      const full = [prep.time[0], prep.time[prep.n - 1]];
+      let from = null;
+      const timeAt = (e) => {
+        const a = chart.chartArea, px = e.clientX - canvas.getBoundingClientRect().left;
+        return chart.scales.x.getValueForPixel(Math.max(a.left, Math.min(a.right, px)));
+      };
+      const show = () => {
+        if (!box) return;
+        const { sel, zoomed } = o.get();
+        const button = (act, text) => `<button type="button" class="btn btn-sm btn-ghost" data-sel="${act}">${text}</button>`;
+        if (!sel) { box.innerHTML = zoomed ? `<span class="hint">Zoomed in.</span>${button('reset', 'Show the whole ride')}` : hint; return; }
+        const i0 = o.nearest(sel[0]), i1 = o.nearest(sel[1]);
+        const mean = (arr, some) => { let s = 0, k = 0, top = 0; for (let i = i0; i <= i1; i++) if (!some || arr[i] > 0) { s += arr[i]; k++; if (arr[i] > top) top = arr[i]; } return k ? { avg: Math.round(s / k), top: Math.round(top), sum: s } : null; };
+        const p = o.hasPower && mean(prep.power), hr = o.hasHr && mean(prep.hr, true), cad = o.hasCad && mean(prep.cad, true);
+        const parts = [`<b class="num">${this.fmtTime(prep.time[i1] - prep.time[i0])}</b> from ${this.fmtTime(prep.time[i0])}`];
+        if (p) parts.push(`<b class="num">${p.avg} W</b> average, ${p.top} W highest, ${Math.round(p.sum / 1000)} kJ`);
+        if (hr) parts.push(`<b class="num">${hr.avg} bpm</b> average, ${hr.top} highest`);
+        if (cad) parts.push(`<b class="num">${cad.avg} rpm</b>`);
+        if (o.wb) parts.push(`W&prime; ${(o.wb.bal[i0] / 1000).toFixed(1)} to ${(o.wb.bal[i1] / 1000).toFixed(1)} kJ`);
+        box.innerHTML = `<span>${parts.join(' &middot; ')}</span>${button('zoom', 'Zoom in')}${zoomed ? button('reset', 'Show the whole ride') : button('clear', 'Clear')}`;
+      };
+      const view = (a, b) => { Object.assign(chart.options.scales.x, { min: a, max: b }); o.bridge(chart, chart.width); chart.update('none'); };
+      canvas.addEventListener('pointerdown', (e) => {
+        const a = chart.chartArea, y = e.offsetY;
+        if (e.pointerType !== 'mouse' || e.button !== 0 || !a || y < a.top || y > a.bottom || e.offsetX < a.left || e.offsetX > a.right) return;
+        from = timeAt(e);
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (from === null) return;
+        const t = timeAt(e);
+        o.set([Math.min(from, t), Math.max(from, t)], o.get().zoomed);
+        show(); chart.draw();
+      });
+      const stop = () => {
+        if (from === null) return;
+        from = null;
+        const { sel, zoomed } = o.get();
+        if (sel && sel[1] - sel[0] < 3) o.set(null, zoomed); // a click, not a drag
+        show(); chart.draw();
+      };
+      canvas.addEventListener('pointerup', stop);
+      canvas.addEventListener('pointercancel', stop);
+      canvas.addEventListener('mouseleave', () => {
+        this._laneHover = null;
+        const ro = document.getElementById('scrubReadout');
+        if (ro) ro.textContent = roHint;
+        if (chart.ctx) chart.draw();
+      });
+      if (box) box.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-sel]');
+        if (!b) return;
+        const { sel, zoomed } = o.get();
+        if (b.dataset.sel === 'zoom' && sel) { o.set(null, true); view(sel[0], sel[1]); }
+        else if (b.dataset.sel === 'reset') { o.set(null, false); view(full[0], full[1]); }
+        else { o.set(null, zoomed); chart.draw(); }
+        show();
       });
     }
   });

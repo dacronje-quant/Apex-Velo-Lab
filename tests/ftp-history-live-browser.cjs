@@ -59,7 +59,7 @@ const { fixture } = require('./sqlite-fixture.cjs');
     const edge = await hover('edge');
     assert.ok(edge.labels.length > 0 && edge.labels.every(l => !/range/i.test(l)), 'band edge never yields an empty tooltip (got ' + JSON.stringify(edge.labels) + ')');
     const onPoint = await hover('point');
-    assert.deepEqual(onPoint.labels, ['Power + Heart Rate']);
+    assert.deepEqual(onPoint.labels, ['Power + Heart Rate', 'Workout-implied FTP']);
     assert.equal(onPoint.title[0], days.tooltip + ' · date only');
     await page.locator('#ftpMetricsHistoryCard summary').click();
     await page.waitForFunction(() => document.querySelectorAll('#ftpMetricsTable tr').length > 0);

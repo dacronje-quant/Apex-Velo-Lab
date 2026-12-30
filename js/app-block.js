@@ -121,7 +121,7 @@
       if (current && confirmReplace && !confirm(`Replace your current ${current.weeks.length}-week plan with a new one? Your rides are not affected.`)) return null;
       try { localStorage.setItem(OPTIONS_KEY, JSON.stringify({ goal: opts.goal, weeks: opts.weeks, hoursPerWeek: opts.hoursPerWeek, longDay: opts.longDay, days: opts.days })); } catch (e) { /* ignore */ }
       const res = await this.blockPlanner.create(opts);
-      this.blockPlanner.review(this.completedWorkouts, this.aiCoach.getPhysiologicalContext('auto', 60, opts.goal));
+      this.blockPlanner.review(this.countedWorkouts(), this.aiCoach.getPhysiologicalContext('auto', 60, opts.goal));
       this.renderTrainingBlock();
       this.renderCalendarView();
       return res;
@@ -135,7 +135,7 @@
       const label = c.isLive ? `Re-planning with ${VeloAiCoach.labelFor(c.model)}` : 'Re-planning';
       const res = await this.runBlockTask(document.getElementById('btnReplanBlock'), label, () => this.blockPlanner.replanFromToday());
       if (!res) return;
-      this.blockPlanner.review(this.completedWorkouts, this.aiCoach.getPhysiologicalContext('auto', 60, b.goal));
+      this.blockPlanner.review(this.countedWorkouts(), this.aiCoach.getPhysiologicalContext('auto', 60, b.goal));
       this.renderTrainingBlock();
       this.renderCalendarView();
       this.showToast(res.apiError || 'Remaining weeks re-planned from today.', res.apiError ? 'warning' : 'success');
@@ -148,7 +148,7 @@
       let fresh = [];
       try {
         const ctx = this.aiCoach.getPhysiologicalContext('auto', 60, this.blockPlanner.block.goal);
-        fresh = this.blockPlanner.review(this.completedWorkouts, ctx);
+        fresh = this.blockPlanner.review(this.countedWorkouts(), ctx);
       } catch (e) {
         console.warn('Training block review failed', e);
         return [];
