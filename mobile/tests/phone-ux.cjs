@@ -435,7 +435,7 @@ const FLOWS = [
 // Everything the phone's one ride screen offers, and where. [feature, where, selector]: where is screen (ride/live),
 // metrics (the Metrics sheet), controls (the Controls sheet), devices (the devices sheet) or details (the app's
 // Devices panel, opened from Controls). The PC's Zen, Focus, Mini-HUD and all-metrics cockpit are not on the phone.
-const RIDE_TILES = ['hr', 'cadence', 'p1s', 'p3s', 'p30s', 'avg', 'np', 'wkg', 'wbal', 'lr', 'hrDrift', 'if', 'tss', 'distance', 'speed', 'intensity', 'erg', 'source', 'powermatch'];
+const RIDE_TILES = ['hr', 'cadence', 'p1s', 'p3s', 'p30s', 'avg', 'np', 'wkg', 'wbal', 'lr', 'hrDrift', 'if', 'tss', 'distance', 'speed', 'gear', 'intensity', 'erg', 'source', 'powermatch'];
 const PARITY = [
   ['current power (smoothed)', 'screen', '#avRidePower'], ['tap power to change its averaging', 'screen', '#avPowerView'], ['target power and % FTP', 'screen', '#avRideTarget'],
   ['power vs target deviation', 'screen', '#avRideDev'], ['step countdown (pulses before a change)', 'screen', '#avRideCountdown'],
@@ -473,7 +473,11 @@ FLOWS.push(['ride parity: every ride feature is on the one ride screen, its Metr
   const page = await openPhone(browser);
   await allMetricsOn(page);
   await tap(page, '#avStartRide');
-  await page.waitForTimeout(2500);
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator('[data-av-item="tile:gear"]').isVisible(), false, 'no gear tile on a trainer without gears');
+  await page.evaluate(() => app.handleBleTelemetry({ type: 'gear', gear: { front: 2, rear: 7, fronts: 2, rears: 12 } }));
+  await page.waitForTimeout(1300);
+  assert.match(await page.locator('[data-av-item="tile:gear"]').innerText(), /gear\s*2-7/i);
   const missing = [];
   let at = '';
   for (const [feature, where, sel] of PARITY) {
@@ -510,6 +514,10 @@ FLOWS.push(['ride: taps from launch (start 1, devices sheet 1, last ride 2), no 
   sw = await sweep(page);
   assert.deepEqual(sw.small, [], 'small targets on the ride screen'); assert.ok(sw.overflowX <= 0, `the ride screen scrolls sideways (${sw.overflowX})`);
   assert.ok((await page.evaluate(() => document.documentElement.scrollHeight)) <= 852, 'the default ride screen fits without scrolling');
+  await page.evaluate(() => app.handleBleTelemetry({ type: 'gear', gear: { front: 2, rear: 12, fronts: 2, rears: 12 } }));
+  await page.waitForTimeout(1200);
+  assert.ok(await page.locator('[data-av-item="tile:gear"]').isVisible(), 'the gear shows as soon as the bike reports it');
+  assert.ok((await page.evaluate(() => document.documentElement.scrollHeight)) <= 852, 'and the screen still fits');
   await screenshot(page, 'ride-live');
   // A tap on the power number steps its averaging; intensity and interval-length buttons can sit on the screen and it still fits.
   const views = [];
@@ -550,7 +558,11 @@ FLOWS.push(['ride: the default screen fits every phone under its system bars, up
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, topMax: top, bottom, bottomMax: bottom } });
     await page.evaluate(() => document.getElementById('avStartRide').click());
     await page.waitForFunction(() => app.isPlaying && document.getElementById('avRide').dataset.fit);
+    // With the gear tile, the fullest the default screen gets.
+    await page.evaluate(() => app.handleBleTelemetry({ type: 'gear', gear: { front: 2, rear: 12, fronts: 2, rears: 12 } }));
+    await page.waitForSelector('[data-av-item="tile:gear"]:not([hidden])');
     await page.waitForTimeout(600);
+    await screenshot(page, `ride-gear-${width}`);
     const m = await page.evaluate(() => {
       const box = (n) => n.getBoundingClientRect(), shown = (n) => n.getClientRects().length;
       return { over: document.documentElement.scrollHeight - innerHeight, top: Math.min(...[...document.querySelectorAll('.av-ride-top > *')].map((n) => box(n).top)),
@@ -786,7 +798,7 @@ FLOWS.push(['ride metrics: one tap shows or hides a tile, a panel or a graph lin
     ApexNative.rideTab.ride.applyLayout();
     return ApexNative.rideTab.ride.layout();
   });
-  assert.deepEqual(l.items.filter((x) => x.on).map((x) => x.id), ['panel:graph', 'tile:tss'], 'earlier layout carried over');
+  assert.deepEqual(l.items.filter((x) => x.on).map((x) => x.id), ['panel:graph', 'tile:tss', 'tile:gear'], 'earlier layout carried over, with the newer gear tile');
   assert.deepEqual([l.lines.hr, l.lines.cadence, l.zoom], [false, true, 'all']);
   assert.deepEqual([await shown('panel:graph'), await shown('panel:next'), await shown('tile:tss'), await shown('tile:hr')], [true, false, true, false]);
   await page.context().close();

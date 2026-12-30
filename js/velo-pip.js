@@ -110,6 +110,11 @@
         ctx.fillText(`3s AVG: ${p3s}W`, 22, 140);
         const wkg = (power / (this.app.activeProfile ? this.app.activeProfile.weightKg : 75)).toFixed(2);
         ctx.fillText(`${wkg} W/kg`, 22, 164);
+        const gear = this.app.gearLabel ? this.app.gearLabel() : null;
+        if (gear) {
+          ctx.fillStyle = '#22d3ee';
+          ctx.fillText(`GEAR ${gear.text}`, 100, 164);
+        }
 
         if (iv && iv.duration) {
           const pct = Math.max(0, Math.min(1, (iv.duration - this.app.intervalSecondsRemaining) / iv.duration));

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const snapshot = { state:'running', title:'Threshold progression — sustained climbing preparation', ftp:185, bias:100,
-  target:176,baseTarget:176,targetPct:95,power:178,power5:177,powerAverages:{3:178,5:177,7:176,10:175},hr:153,hrZone:'Z3 Tempo',cadence:91,targetCadence:90,
+  target:176,baseTarget:176,targetPct:95,power:178,power5:177,powerAverages:{3:178,5:177,7:176,10:175},hr:153,hrZone:'Z3 Tempo',cadence:91,targetCadence:90,gear:{text:'2-12',sub:'of 2 × 12'}, // the widest gear, so every size below is checked with it
   avgPower:162,distanceKm:18.4,elapsed:2010,totalDuration:3600,progress:2010/3600,profile:[[300,50],[300,65],[600,95],[180,50],[600,95],[180,50],[600,95],[840,50]],
   hist:{p:[],h:[],c:[],bin:3},trace:Array.from({length:120},(_,i)=>176+Math.sin(i)*8),step:{index:5,count:8,name:'Sustained threshold with controlled cadence',duration:600,remaining:390},
   next:{name:'Easy recovery before the next threshold effort',duration:180,watts:93},devices:{trainer:true,pedals:true,hr:true},
@@ -77,6 +77,7 @@ const snapshot = { state:'running', title:'Threshold progression — sustained c
   assert.ok((await page.locator('#zenNextText').textContent()).startsWith('Next Easy recovery before the next threshold effort'));
   assert.equal(await page.locator('#zenTotal').textContent(),'26:30');
   assert.equal(await page.locator('#zenHr').textContent(),'169');
+  assert.equal(await page.locator('#zenGearTile').innerText(),'GEAR\n2-12\nof 2 × 12');
   assert.equal(await page.locator('#zenCadTile').getAttribute('class'),'zen-tile','cadence on target stays quiet');
   assert.equal(await page.locator('body').getAttribute('data-zone'),'z5','zone light follows the step target');
   assert.equal(commands.length,beforeZen,'entering Zen sends no ride command');
@@ -115,9 +116,12 @@ const snapshot = { state:'running', title:'Threshold progression — sustained c
   const pauseResponse=page.waitForResponse(r=>r.url().endsWith('/api/live/cmd'));
   await page.locator('#zenToggle').click();await pauseResponse;
   assert.ok(commands.some(c=>c.body?.includes('"toggle"')),'pause delegated');
+  delete snapshot.gear; // the bike went away, or never reported gears
   snapshot.state='paused';snapshot.wbal=null;snapshot.hr=null;snapshot.cadence=null;
   await page.waitForFunction(()=>document.getElementById('zenState').textContent==='PAUSED'&&document.getElementById('zenHr').textContent==='--');
   assert.equal(await page.locator('#zenHr').textContent(),'--');
+  assert.equal(await page.locator('#zenGearTile').isVisible(),false,'no gear, no tile');
+  assert.equal(await page.locator('#rideGearCell').getAttribute('hidden'),'');
   const beforeExit=commands.length;
   await page.locator('#zenExit').click();
   assert.equal(await page.locator('#phoneZen').isVisible(),false);

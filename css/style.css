@@ -2876,3 +2876,13 @@ a.btn, a.btn:hover { text-decoration: none; }
   .tr-days .day-chip { min-width: 0; padding: 0; font-size: 12px; }
   .tr-page .ss-page-head .btn { width: 100%; }
 }
+
+/* The bike's gear (KICKR BIKE): only there when the bike reports it */
+.hero-stat-gear strong { min-width: 0; font-size: 17px; color: var(--cyan); }
+.hero-stat-gear small + strong + small { text-transform: none; letter-spacing: 0; }
+.zen-secondary-strip:has(> .zen-gear-tile:not([hidden])) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.zen-gear-tile strong { color: var(--cyan); }
+@media (max-width: 900px) {
+  .zen-secondary-strip:has(> .zen-gear-tile:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zen-gear-tile:not([hidden]) ~ .zen-sec-tile:last-child { grid-column: span 2; }
+}

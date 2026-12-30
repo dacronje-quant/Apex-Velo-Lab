@@ -5,10 +5,10 @@ import { RideLayouts, ALL_ITEMS, DEFAULTS, PANELS, QUICK, TILES, TILE_GROUPS, ZO
 const mem = (init = {}) => { const m = { ...init }; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; };
 const on = (l) => l.items.filter((x) => x.on).map((x) => x.id);
 
-test('ride layout: graph, next step, heart rate and cadence by default; saved per rider; reset', () => {
+test('ride layout: graph, next step, heart rate, cadence and gear by default; saved per rider; reset', () => {
   const l = new RideLayouts(mem());
   const a = l.get('rider_a');
-  assert.deepEqual(on(a), ['panel:graph', 'panel:next', 'tile:hr', 'tile:cadence']);
+  assert.deepEqual(on(a), ['panel:graph', 'panel:next', 'tile:hr', 'tile:cadence', 'tile:gear']);
   assert.deepEqual(a.items.map((x) => x.id), ALL_ITEMS, 'every item, in catalog order');
   assert.equal(a.items.length, Object.keys(PANELS).length + Object.keys(TILES).length + Object.keys(QUICK).length);
   assert.deepEqual(a.items.filter((x) => x.id.startsWith('ctl:')).map((x) => x.on), [false, false], 'on-screen control buttons are off until switched on');
@@ -19,7 +19,10 @@ test('ride layout: graph, next step, heart rate and cadence by default; saved pe
   a.lines.cadence = true; a.zoom = '3m';
   l.set('rider_a', a);
   const again = l.get('rider_a');
-  assert.deepEqual(on(again), ['panel:graph', 'panel:next', 'tile:cadence', 'tile:np']);
+  assert.deepEqual(on(again), ['panel:graph', 'panel:next', 'tile:cadence', 'tile:np', 'tile:gear']);
+  again.items.find((x) => x.id === 'tile:gear').on = false;
+  l.set('rider_a', again);
+  assert.equal(on(l.get('rider_a')).includes('tile:gear'), false, 'switched off, the gear stays off');
   assert.deepEqual([again.lines.cadence, again.zoom], [true, '3m']);
   assert.deepEqual(on(l.get('rider_b')), DEFAULTS.on, 'another rider keeps the default');
   assert.deepEqual(on(l.reset('rider_a')), DEFAULTS.on);
@@ -31,7 +34,7 @@ test('ride layout: a layout from the earlier two-view screen keeps its tiles; re
     full: [{ id: 'rideGraph', on: true }, { id: 'ftile:np', on: true }], lines: { hr: false }, zoom: 'huge'
   } };
   const l = new RideLayouts(mem({ apex_ride_layout_v1: JSON.stringify(old) })).get('rider');
-  assert.deepEqual(on(l), ['panel:graph', 'tile:tss'], 'the workout profile panel is the live graph now');
+  assert.deepEqual(on(l), ['panel:graph', 'tile:tss', 'tile:gear'], 'the workout profile panel is the live graph now; a layout from before gears shows them');
   assert.deepEqual(l.lines, { power: true, target: true, hr: false, cadence: false });
   assert.equal(l.zoom, 'all');
   assert.deepEqual(on(new RideLayouts(mem({ apex_ride_layout_v1: 'not json' })).get('rider')), DEFAULTS.on);

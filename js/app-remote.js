@@ -227,6 +227,7 @@
         tss: a.tss || 0,
         kj: a.totalJoules ? Math.round(a.totalJoules / 1000) : 0,
         distanceKm: Number(this.totalDistanceKm) || 0,
+        gear: this.gearLabel ? this.gearLabel() : null,
         bias: Math.round((this.ergBiasMultiplier || 1) * 100),
         baseTarget: iv ? Math.round((p.ftp || 0) * (iv.pctFtp / 100)) : null,
         standLeft: this.erg ? this.erg.standLeft : 0,

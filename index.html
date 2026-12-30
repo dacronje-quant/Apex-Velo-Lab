@@ -236,6 +236,7 @@
             <span class="hero-stat-badge"><small>30s</small><strong class="num" id="val30sPower">0W</strong></span>
             <span class="hero-stat-badge hero-stat-target"><small>Target</small><strong class="num" id="valTargetPower">93W</strong></span>
             <span class="hero-stat-badge" data-term-tip="wkg"><small>W/kg</small><strong class="num" id="valWkg">0.00</strong></span>
+            <span class="hero-stat-badge hero-stat-gear" id="gearBadge" title="The gear your bike is in: front-rear, 1 is the easiest" hidden><small>Gear</small><strong class="num" id="valGear">--</strong><small class="num" id="valGearSub"></small></span>
           </div>
           <div class="ss-dock">
             <div class="bias-stepper segmented ss-dock-bias" data-ctl="intensity">
@@ -1829,6 +1830,7 @@
           </div>
           <span class="sub" id="zenHrZone">--</span>
         </div>
+        <div class="zen-sec-tile zen-gear-tile" id="zenTileGear" hidden><span class="lbl">Gear</span><span class="val"><strong class="num" id="zenGear">--</strong></span><span class="sub num" id="zenGearSub"></span></div>
         <div class="zen-sec-tile"><span class="lbl">W/kg</span><span class="val"><strong class="num" id="zenWkg">0.00</strong></span></div>
         <div class="zen-sec-tile"><span class="lbl">Speed</span><span class="val"><strong class="num" id="zenSpeed">0.0</strong> <small>km/h</small></span></div>
       </div>
@@ -2019,6 +2021,7 @@
         <div class="hw-metrics">
           <div><span>HW speed</span><strong class="num" id="hwTrainerSpeedVal">-- km/h</strong></div>
           <div><span>HW distance</span><strong class="num" id="hwTrainerDistVal">-- km</strong></div>
+          <div class="span2" id="hwTrainerGearRow" hidden><span>Gear</span><strong class="num" id="hwTrainerGearVal">--</strong></div>
           <div><span>Interval target</span><strong class="num" id="hwTrainerTargetVal">-- W</strong></div>
           <div><span>Commanded ERG</span><strong class="num" id="hwTrainerCommandedVal">-- W</strong></div>
           <div><span><svg class="ic ic-xs"><use href="#i-battery"/></svg>Battery</span><strong class="num" id="hwTrainerBattery">--</strong></div>
