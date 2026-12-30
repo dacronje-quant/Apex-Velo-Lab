@@ -20,6 +20,7 @@
 (function () {
   const HEARTBEAT_MS = 1000; // fallback publish when no tick has published recently
   const BACKOFF_MS = 5000;
+  const DISPLACED_MS = 1000; // an empty answer this soon means another open copy of the app took the line
   const TRACE_LEN = 120; // seconds of power trace shown on the phone
   const PHONE_POWER_SEC = 5; // the phone's big power number is a 5 s average
   const PAIR_REQUEST_MS = 120000; // a "pair on the PC" request from the phone waits this long
@@ -134,9 +135,14 @@
         while (this._remoteEnabled) {
           const ctl = new AbortController();
           this._remoteCmdAbort = ctl;
+          const asked = Date.now();
           const res = await fetch('api/live/cmds?after=' + (this._remoteCmdSeen || 0), { cache: 'no-store', signal: ctl.signal });
           if (!res.ok) throw new Error('cmds ' + res.status);
-          this.takeRemoteCommands(await res.json());
+          const reply = await res.json();
+          this.takeRemoteCommands(reply);
+          // The server keeps one line open. Two copies re-opening it at once would push each other off it hundreds of
+          // times a second, so the one that was pushed off waits; commands also ride on the publish replies meanwhile.
+          if (!(reply && reply.cmds && reply.cmds.length) && Date.now() - asked < DISPLACED_MS) { this._remoteCmdUntil = Date.now() + BACKOFF_MS; break; }
         }
       } catch (e) {
         this._remoteCmdUntil = Date.now() + BACKOFF_MS;
@@ -221,6 +227,7 @@
         tss: a.tss || 0,
         kj: a.totalJoules ? Math.round(a.totalJoules / 1000) : 0,
         distanceKm: Number(this.totalDistanceKm) || 0,
+        gear: this.gearLabel ? this.gearLabel() : null,
         bias: Math.round((this.ergBiasMultiplier || 1) * 100),
         baseTarget: iv ? Math.round((p.ftp || 0) * (iv.pctFtp / 100)) : null,
         standLeft: this.erg ? this.erg.standLeft : 0,

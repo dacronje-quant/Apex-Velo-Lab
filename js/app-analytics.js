@@ -144,15 +144,18 @@
 
     /** Recomputes everything derived from history (cheap enough to call after any history change). */
     refreshAnalytics() {
-      this.recalculatePmc();
-      this.updateFtpChart();
-      if (this.renderFtpMethods) this.renderFtpMethods();
-      if (this.updateDriftChart) this.updateDriftChart();
-      this.updateMmpChart();
-      this.renderProgression();
-      if (this.renderStrengthAnalytics) this.renderStrengthAnalytics();
-      if (this.renderRunWalk) this.renderRunWalk();
-      if (this.renderDashboard) this.renderDashboard();
+      // Off screen nothing is drawn: opening the Analytics tab always comes through here again (handleTabSwitched).
+      if (this.activeTab === 'analytics' || window.__APEX_TEST_MODE__) {
+        this.recalculatePmc();
+        this.updateFtpChart();
+        if (this.renderFtpMethods) this.renderFtpMethods();
+        if (this.updateDriftChart) this.updateDriftChart();
+        this.updateMmpChart();
+        this.renderProgression();
+        if (this.renderStrengthAnalytics) this.renderStrengthAnalytics();
+        if (this.renderRunWalk) this.renderRunWalk();
+        if (this.renderDashboard) this.renderDashboard();
+      }
       this.updateHeroStats && this.updateHeroStats();
       if (this.renderLiveWbal && !this.isPlaying) this.renderLiveWbal();
     },

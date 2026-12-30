@@ -61,6 +61,7 @@ No account, no cloud service, no subscription. Your rides stay in your browser a
 |---|---|
 | **Power meter** | Bluetooth power pedals/crank/hub (Cycling Power Service, e.g. Favero Assioma, Garmin Rally, Stages, 4iiii). Used as the true power source, with left/right balance where reported; PowerMatch trims the trainer to it |
 | **Fan control** | Wahoo KICKR HEADWIND (Bluetooth) |
+| **Gear display** | Wahoo KICKR BIKE (Bluetooth): your current gear on the PC and the phone while you ride |
 | **Phone remote** | A phone or tablet on the **same home Wi-Fi** as the PC (any modern browser; iPhone Safari works). Shows the ride and controls the workout from another room. On Windows, run `Enable-Phone-View.bat` once |
 | **AI coach** | Internet plus your own API key from Anthropic (Claude), OpenAI (ChatGPT) or Google (Gemini). Usage is billed by the provider. Without a key the offline coach is used |
 | **Strava API sync** | Internet, a Strava subscription and your own API application (see [setup](docs/LOCAL-SETUP.md#optional-connections)). File imports can be used without API credentials |
@@ -126,7 +127,7 @@ Everything here is optional. Without an API key the app builds workouts and trai
 
 ## Development
 
-`npm test` runs the Node checks with Node 24+. For browser checks: `npm install`, then `npm run test:storage`, `npm run test:browser` and `npm run test:suite`. `npm run check:share` scans the tracked files for secrets and private data before a release. See [development checks](docs/LOCAL-SETUP.md#development-checks) and [SQLite verification](docs/SQLITE-VERIFICATION.md).
+`npm test` runs the Node checks with Node 24+. For browser checks: `npm install`, then `npm run test:browser`, or `npm run test:all` for everything. `npm run check:share` scans the tracked files for secrets and private data before a release. See [development checks](docs/LOCAL-SETUP.md#development-checks) and [SQLite verification](docs/SQLITE-VERIFICATION.md).
 
 ## Licence
 

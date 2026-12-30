@@ -496,7 +496,7 @@
         <div class="tr-tile"><div class="tv num" id="trCad">--</div><div class="tl">CADENCE</div><div class="ts num" id="trCadSub">&nbsp;</div></div>
         <div class="tr-tile"><div class="tv num" id="trLeft">--:--</div><div class="tl" id="trLeftLabel">TIME LEFT</div><div class="ts num" id="trElapsed">&nbsp;</div></div>
       </div>
-      <div class="ride-totals" aria-label="Session totals"><span><b id="rideAvg">--</b><small>AVG W</small></span><span><b id="rideDist">--</b><small>DISTANCE KM</small></span><span id="rideBurstCell" hidden><b id="rideBurst">--</b><small>W&prime; LEFT</small></span></div><div class="tr-step-name" id="trStepName"></div>
+      <div class="ride-totals" aria-label="Session totals"><span><b id="rideAvg">--</b><small>AVG W</small></span><span><b id="rideDist">--</b><small>DISTANCE KM</small></span><span class="ride-gear" id="rideGearCell" hidden><small>GEAR</small><b class="num" id="rideGear">--</b><small id="rideGearSub"></small></span><span id="rideBurstCell" hidden><b id="rideBurst">--</b><small>W&prime; LEFT</small></span></div><div class="tr-step-name" id="trStepName"></div>
       <div class="tr-graph" id="rideGraphView" role="button" tabindex="0" aria-pressed="false" aria-label="Full workout graph. Tap to follow the current intervals.">
         <canvas id="trGraph" aria-label="Workout targets with measured power, heart rate and cadence"></canvas>
         <div class="tr-graph-tools" aria-hidden="true"><span class="tr-graph-mode" id="rideGraphMode">Full workout</span><span id="rideGraphHint">Tap to follow</span></div>
@@ -615,6 +615,7 @@
     <div class="zen-tiles">
       <div class="zen-tile"><div class="zen-label">HEART RATE</div><span id="zenHr" class="zen-tile-v num">--</span><span id="zenHrSub" class="zen-tile-s">bpm</span></div>
       <div class="zen-tile" id="zenCadTile"><div class="zen-label">CADENCE</div><span id="zenCadence" class="zen-tile-v num">--</span><span id="zenCadenceTarget" class="zen-tile-s">rpm</span></div>
+      <div class="zen-tile" id="zenGearTile" hidden><div class="zen-label">GEAR</div><span id="zenGear" class="zen-tile-v num">--</span><span id="zenGearSub" class="zen-tile-s"></span></div>
     </div>
     <div id="zenNext" class="zen-next" hidden><i id="zenNextSwatch"></i><span id="zenNextText"></span></div>
   </div>
@@ -1430,6 +1431,8 @@
     set('trHrSub', s.hrZone || ' ');
     set('trCad', s.cadence || '--');
     set('trCadSub', s.targetCadence ? `target ${s.targetCadence}` : ' ');
+    $('rideGearCell').hidden = !s.gear;
+    if (s.gear) { set('rideGear', s.gear.text); set('rideGearSub', s.gear.sub); }
     set('trLeft', s.rampTest?.openEnded ? 'LIMIT' : totalLeft != null ? fmt(totalLeft) : '--:--');
     set('trLeftLabel', s.rampTest?.openEnded ? 'FINISHES AT' : 'TIME LEFT');
     if (riding && s.rampTest?.underSeconds > 0 && ps) {

@@ -1,11 +1,41 @@
 name: Android app
 on:
   push:
+    branches: [main]
     paths: ['mobile/**', 'index.html', 'js/**', 'css/**', 'vendor/**', 'apex-velo-icon*', '.github/workflows/android.yml']
   pull_request:
     paths: ['mobile/**', 'index.html', 'js/**', 'css/**', 'vendor/**', 'apex-velo-icon*', '.github/workflows/android.yml']
   workflow_dispatch:
+# Once per pull request and once when it lands on main. A newer push to a pull request stops the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # The app's own tests, next to the build instead of before it.
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      APEX_CHROMIUM: /usr/bin/google-chrome # already on the runner
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:browser
+      - run: node tests/phone-ux.cjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-web-test-output
+          path: mobile/test-output/
+          if-no-files-found: ignore
   apk:
     runs-on: ubuntu-latest
     env:
@@ -28,11 +58,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - run: npm ci
-      - run: npm test
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
-      - run: node tests/phone-ux.cjs
+      - run: npm run build
       - run: npx cap sync android
       - name: Build debug APK
         working-directory: mobile/android
@@ -73,7 +101,5 @@ jobs:
         if: failure()
         with:
           name: android-test-output
-          path: |
-            mobile/test-output/
-            mobile/android/app/build/reports/tests/
+          path: mobile/android/app/build/reports/tests/
           if-no-files-found: ignore

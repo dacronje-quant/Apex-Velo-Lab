@@ -22,6 +22,7 @@
  *   { type: 'battery', device, level }
  *   { type: 'calibration_response', success, offset, code }
  *   { type: 'ftms_response', ok, requestOpCode, result }
+ *   { type: 'gear', gear: { front, rear, fronts, rears } | null }  positions, 1 = easiest
  */
 class VeloBle {
   static UUID = {
@@ -37,8 +38,13 @@ class VeloBle {
     BATTERY: '0000180f-0000-1000-8000-00805f9b34fb',
     BATTERY_LEVEL: '00002a19-0000-1000-8000-00805f9b34fb',
     HEADWIND: 'a026ee0c-0a7d-4ab3-97fa-f1500f9feb8b',
-    HEADWIND_CONTROL: 'a026e038-0a7d-4ab3-97fa-f1500f9feb8b'
+    HEADWIND_CONTROL: 'a026e038-0a7d-4ab3-97fa-f1500f9feb8b',
+    WAHOO_GEARS: 'a026ee0d-0a7d-4ab3-97fa-f1500f9feb8b',
+    WAHOO_GEAR_STATE: 'a026e03a-0a7d-4ab3-97fa-f1500f9feb8b'
   };
+
+  /** Longest wait for the optional gear service while a trainer connects. */
+  static GEAR_SETUP_MS = 4000;
 
   /** CPS Control Point op codes (Bluetooth SIG Cycling Power Service spec). */
   static CPS_OP = { START_OFFSET_COMPENSATION: 0x0C, START_ENHANCED_OFFSET_COMPENSATION: 0x10, RESPONSE: 0x20 };
@@ -157,7 +163,7 @@ class VeloBle {
     slot.pktCount = 0;
     slot.pktWindowStart = 0;
     slot.packetRate = 0;
-    if (kind === 'trainer') { slot.controlGranted = null; clearTimeout(slot.controlRetry); slot.controlRetry = null; slot.lastControlRequest = 0; }
+    if (kind === 'trainer') { slot.controlGranted = null; slot.gearState = null; clearTimeout(slot.controlRetry); slot.controlRetry = null; slot.lastControlRequest = 0; }
     if (kind === 'fan') {
       slot.fanSpeed = null; slot.requestedSpeed = null;
       slot.writeChain = Promise.resolve(); // a hung vendor write must not block a new connection
@@ -677,7 +683,7 @@ class VeloBle {
         { namePrefix: 'Bike' }
       ];
       await this._request('trainer', filters,
-        [VeloBle.UUID.FTMS, 'fitness_machine', 'cycling_speed_and_cadence', 'battery_service', 'device_information', VeloBle.UUID.CPS, 'cycling_power'],
+        [VeloBle.UUID.FTMS, 'fitness_machine', 'cycling_speed_and_cadence', 'battery_service', 'device_information', VeloBle.UUID.CPS, 'cycling_power', VeloBle.UUID.WAHOO_GEARS],
         !!options.acceptAll);
       return await this._connect('trainer', (server) => this._setupTrainer(server));
     } catch (err) {
@@ -726,6 +732,61 @@ class VeloBle {
     }
     this.lastTargetPowerSent = null;
     this.lastTargetSendTime = 0;
+    await this._setupGears(server, control);
+  }
+
+  /**
+   * The gear a Wahoo KICKR BIKE is in (its own electronic shifting). Optional and last: a trainer without it, or one
+   * that does not answer, connects exactly as before. Chrome only opens services named when the trainer was chosen, so
+   * a bike paired before the app asked for this one has to be paired once more (gearState 'pair').
+   */
+  async _setupGears(server, control) {
+    const slot = this.slots.trainer;
+    const current = () => slot.chars.control === control; // false once this link was dropped or replaced
+    slot.gearState = null;
+    let timer;
+    const work = (async () => {
+      const service = await server.getPrimaryService(VeloBle.UUID.WAHOO_GEARS);
+      const ch = await service.getCharacteristic(VeloBle.UUID.WAHOO_GEAR_STATE);
+      if (!current()) return;
+      const take = (value) => {
+        const gear = VeloBle.parseWahooGear(value);
+        if (gear && current()) this._emit({ type: 'gear', gear });
+      };
+      // Listen first: the bike may report the gear as soon as notifications are on.
+      this._listen('trainer', ch, 'characteristicvaluechanged', (e) => take(e.target.value));
+      await ch.startNotifications();
+      if (!current()) return;
+      slot.gearState = 'on';
+      if (ch.properties && ch.properties.read) {
+        try { take(await ch.readValue()); } catch (e) { /* the first shift reports it */ }
+      }
+    })();
+    try {
+      await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), VeloBle.GEAR_SETUP_MS); })]);
+    } catch (e) {
+      const name = (slot.device && slot.device.name) || '';
+      if (current() && e && e.name === 'SecurityError' && /KICKR\s*BIKE/i.test(name)) slot.gearState = 'pair';
+    } finally {
+      clearTimeout(timer);
+      work.catch(() => {}); // may still fail after the time limit
+    }
+  }
+
+  /**
+   * Wahoo gear state: byte 2 front and byte 3 rear position (from 0), byte 4 and 5 how many of each. Null for anything
+   * that does not add up. Positions, not teeth: the bike does not send the cassette.
+   */
+  static parseWahooGear(dv) {
+    if (!dv || dv.byteLength < 6) return null;
+    const front = dv.getUint8(2) + 1, rear = dv.getUint8(3) + 1, fronts = dv.getUint8(4), rears = dv.getUint8(5);
+    return front <= fronts && rear <= rears ? { front, rear, fronts, rears } : null;
+  }
+
+  /** { text: '2-7', sub: 'of 2 × 12' }; a single chainring shows the rear only: { text: '7', sub: 'of 12' }. */
+  static gearLabel(g) {
+    if (!g) return null;
+    return g.fronts > 1 ? { text: `${g.front}-${g.rear}`, sub: `of ${g.fronts} \u00d7 ${g.rears}` } : { text: String(g.rear), sub: `of ${g.rears}` };
   }
 
   _onFtmsControlResponse(dv) {

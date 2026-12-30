@@ -172,6 +172,16 @@ const MIME = {
 // Only app files are served: never dot-files (.env), this script, or the helper scripts.
 const BLOCKED = /(^|[\\/])\.|^server\.js$|^scripts[\\/]|\.(ps1|cmd|bat|sh|sqlite|sqlite-wal|sqlite-shm)$|^data[\\/](?!sample_sweetspot_ride\.tcx$|README\.md$)/i;
 
+// Compression is for the phone and other devices. On this PC the network costs nothing, so it would only add work.
+const GZIP_MIN_BYTES = 2048;
+const COMPRESSIBLE = /^(text\/|application\/(json|javascript|manifest\+json|xml)|image\/svg)/;
+const gzipCache = new Map(); // app files only: file => { etag, body }
+function wantsGzip(req) {
+  if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return false;
+  const viaProxy = !!(req.headers['x-forwarded-for'] || req.headers['x-forwarded-proto']); // tailscale serve
+  return viaProxy || !/^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
+}
+
 function serveStatic(req, res, urlPath) {
   let rel;
   try { rel = decodeURIComponent(urlPath); } catch (e) { return send(res, 400, 'Bad request'); }
@@ -193,14 +203,25 @@ function serveStatic(req, res, urlPath) {
     try { real = fs.realpathSync.native(target); } catch (e) { return send(res, 404, 'Not found'); }
     const realRoot = realRootDir();
     if (!real.startsWith(realRoot + path.sep) || BLOCKED.test(path.relative(realRoot, real))) return send(res, 404, 'Not found');
-    fs.readFile(target, (err2, data) => {
-      if (err2) return send(res, 404, 'Not found');
-      res.writeHead(200, {
-        'Content-Type': MIME[path.extname(target).toLowerCase()] || 'application/octet-stream',
-        'Cache-Control': 'no-cache',
-        'X-Content-Type-Options': 'nosniff'
+    fs.stat(target, (statErr, info) => {
+      if (statErr) return send(res, 404, 'Not found');
+      // no-cache = the browser asks every time; an unchanged file is then answered with a 304 instead of the file.
+      const etag = `W/"${info.size.toString(16)}-${Math.round(info.mtimeMs).toString(16)}"`;
+      const type = MIME[path.extname(target).toLowerCase()] || 'application/octet-stream';
+      const headers = { 'Cache-Control': 'no-cache', 'ETag': etag, 'Vary': 'Accept-Encoding', 'X-Content-Type-Options': 'nosniff' };
+      if (String(req.headers['if-none-match'] || '').split(',').some(t => t.trim() === etag)) { res.writeHead(304, headers); return res.end(); }
+      fs.readFile(target, (err2, data) => {
+        if (err2) return send(res, 404, 'Not found');
+        const reply = (body, extra = {}) => { res.writeHead(200, { 'Content-Type': type, ...headers, ...extra }); res.end(req.method === 'HEAD' ? undefined : body); };
+        if (!wantsGzip(req) || !COMPRESSIBLE.test(type) || data.length < GZIP_MIN_BYTES) return reply(data);
+        const kept = gzipCache.get(target);
+        if (kept && kept.etag === etag) return reply(kept.body, { 'Content-Encoding': 'gzip' });
+        zlib.gzip(data, (e, body) => {
+          if (e) return reply(data);
+          gzipCache.set(target, { etag, body });
+          reply(body, { 'Content-Encoding': 'gzip' });
+        });
       });
-      res.end(req.method === 'HEAD' ? undefined : data);
     });
   });
 }
@@ -220,7 +241,13 @@ function writePrivateFile(file, data) {
 }
 
 function send(res, status, body, type = 'text/plain; charset=utf-8') {
-  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  if (typeof body === 'string' && body.length >= GZIP_MIN_BYTES && res.req && wantsGzip(res.req)) {
+    // Written as sync code on purpose: callers check headersSent / writableEnded right after sending.
+    body = zlib.gzipSync(body, { level: 4 });
+    Object.assign(headers, { 'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding' });
+  }
+  res.writeHead(status, headers);
   res.end(body);
 }
 const sendJson = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json; charset=utf-8');
@@ -1398,7 +1425,11 @@ async function handleStorage(req, res, urlPath) {
       if (urlPath === '/api/storage') return sendJson(res, 200, summary ? store.appState() : store.state());
       if (urlPath === '/api/storage/rides') return sendJson(res, 200, { ok: true, rides: summary ? store.summaries.rides() : store.rides(), revision: store.revision });
       if (urlPath === '/api/storage/export') return sendBackupJson(req, res, store);
-      if (urlPath === '/api/storage/db-settings') return sendJson(res, 200, { ok: true, settings: store.dbSettings(), revision: store.revision });
+      if (urlPath === '/api/storage/db-settings') {
+        const q = new URL(req.url, 'http://localhost').searchParams;
+        return sendJson(res, 200, { ok: true, revision: store.revision,
+          settings: q.has('key') || q.has('prefix') ? store.dbSettingsLike({ key: q.get('key'), prefix: q.get('prefix') || '', heads: q.get('heads') === '1' }) : store.dbSettings() });
+      }
       if (urlPath === '/api/storage/backups') {
         // Backups not read before (the first start after an update) are read on another thread; the list does not wait long for them.
         await Promise.race([store.readNewBackups().catch(() => {}), new Promise(r => setTimeout(r, 4000))]);

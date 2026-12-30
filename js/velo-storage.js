@@ -362,10 +362,13 @@
       VeloDB.clearAllRides = async () => { const ok = await write({ clear: true }); if (ok) await native.clearAllRides(); return ok; };
       VeloDB.putSetting = obj => write({ dbPut: [obj] });
       VeloDB.deleteSetting = k => write({ dbDelete: [k] });
-      VeloDB.listSettings = async prefix => {
-        try { return (await V.request('/db-settings')).settings.filter(s => s.key.startsWith(prefix)); } catch { return null; }
+      // The filter stays here too: the Android store and an older server answer with every setting.
+      const settingsLike = async (prefix, query) => {
+        try { return (await V.request('/db-settings?' + new URLSearchParams(query))).settings.filter(s => s.key.startsWith(prefix)); } catch { return null; }
       };
-      VeloDB.getSetting = async k => (await VeloDB.listSettings(k))?.find(s => s.key === k) || null;
+      VeloDB.listSettings = prefix => settingsLike(prefix, { prefix });
+      VeloDB.listSettingHeads = prefix => settingsLike(prefix, { prefix, heads: 1 });
+      VeloDB.getSetting = async k => (await settingsLike(k, { key: k }))?.find(s => s.key === k) || null;
       V.render();
       setInterval(() => { if (V.pending.length && !V.conflict) V.pump(); }, 10000);
       window.addEventListener('online', () => V.pump());

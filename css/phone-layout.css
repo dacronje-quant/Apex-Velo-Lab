@@ -41,6 +41,9 @@ body.zen-active > .toast { top: calc(56px + env(safe-area-inset-top)); bottom: a
 .zen-marker { position: absolute; top: -5px; width: 22px; height: 22px; margin-left: -11px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 4px #0b0f1c; transition: left .6s ease; }
 .zen-power-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: 13px; color: var(--muted); }
 .zen-tiles { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.zen-tiles:has(> #zenGearTile:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.zen-tiles:has(> #zenGearTile:not([hidden])) .zen-tile { padding-inline: 11px; }
+.zen-tiles:has(> #zenGearTile:not([hidden])) .zen-tile-v { font-size: clamp(28px, 8.4vw, 40px); }
 .zen-tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: 22px; background: var(--glass); border: 1px solid rgba(255,255,255,.1); }
 .zen-tile-v { font-family: var(--display); font-weight: 600; font-size: clamp(32px, 10vw, 44px); line-height: 1.15; letter-spacing: -.05em; }
 .zen-tile-s { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -111,6 +114,14 @@ body.no-skip .zen-actions { grid-template-columns: 1fr 1fr; }
   body.no-intensity.no-skip .zen-actions { grid-template-columns: 1fr; }
   #zenToggle { grid-column: auto; min-height: 46px; font-size: 17px; }
   .zen-actions button { min-height: 46px; font-size: 15px; }
+}
+/* With a gear there are three tiles in that column: each puts its small line beside the number. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .zen-tiles:has(> #zenGearTile:not([hidden])) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .zen-tiles:has(> #zenGearTile:not([hidden])) .zen-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0 8px; padding: 6px 11px; border-radius: 16px; }
+  .zen-tiles:has(> #zenGearTile:not([hidden])) .zen-label { grid-column: 1 / -1; }
+  .zen-tiles:has(> #zenGearTile:not([hidden])) .zen-tile-v { font-size: 24px; }
+  .zen-tiles:has(> #zenGearTile:not([hidden])) .zen-tile-s { font-size: 11px; text-align: right; }
 }
 @media (orientation: landscape) and (max-height: 360px) {
   .zen-next { display: none !important; }
@@ -250,6 +261,7 @@ body.devpage .controls { grid-template-columns: 1fr; }
 /* Phone consolidation: one screen per mode, with controls kept in reach. */
 .ride-totals { display: flex; justify-content: space-around; align-items: center; gap: 8px; flex: none; padding: 5px 8px; }
 .ride-totals span { display: flex; align-items: baseline; gap: 5px; }
+.ride-totals .ride-gear b { font-size: 20px; line-height: 1; color: var(--cyan, #38d6ff); }
 .ride-totals b { font-size: 13px; font-variant-numeric: tabular-nums; }
 .ride-totals small { font-size: 8px; color: var(--muted); }
 #pageDevices #devList { display: flex; flex-direction: column; gap: 6px !important; }

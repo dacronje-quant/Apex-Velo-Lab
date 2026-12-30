@@ -12,7 +12,7 @@ const errors = [], file = (plan, name = 'plan.json') => ({ name, mimeType: 'appl
 const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`), fullPage: true }); };
 
 (async () => {
-  const server = await fixture(), browser = await chromium.launch(), prompts = [];
+  const server = await fixture(), browser = await chromium.launch(require('./browser-options.cjs')), prompts = [];
   let live = false, reply = null;
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block' }), page = await context.newPage();

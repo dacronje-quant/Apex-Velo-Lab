@@ -12,7 +12,7 @@ async function fixture(kind = 'node') {
   fs.writeFileSync(path.join(appDir,'.env'),`APEX_PORT=${port}\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\nOPENAI_API_KEY=\n`);
   const env={...process.env,APEX_DATA_DIR:path.join(dir,'saved'),APEX_NO_BROWSER:'1',ANTHROPIC_API_KEY:'',GEMINI_API_KEY:'',OPENAI_API_KEY:''};
   const command=kind==='node'?process.execPath:kind==='batch'?'cmd.exe':'powershell.exe';
-  const args=kind==='node'?['server.js']:kind==='batch'?['/d','/c','Launch-Apex-Velo.bat']:['-NoProfile','-ExecutionPolicy','Bypass','-File','start_server.ps1'];
+  const args=kind==='node'?['server.js']:kind==='batch'?['/d','/c','.\\Launch-Apex-Velo.bat']:['-NoProfile','-ExecutionPolicy','Bypass','-File','start_server.ps1'];
   let child, output=''; const base=`http://localhost:${port}`;
   async function start() {
     child=spawn(command,args,{cwd:appDir,env,windowsHide:true,stdio:['ignore','pipe','pipe']});

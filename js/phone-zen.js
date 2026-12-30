@@ -108,6 +108,10 @@ window.PhoneZen = (() => {
     $('zenCadTile').classList.toggle('warn', offCad);
     $('zenCadenceTarget').textContent = tc > 0 ? `target ${tc}${offCad ? (cad < tc ? ' ↑' : ' ↓') : ''}` : 'rpm';
 
+    // The gear, on a bike that reports it
+    $('zenGearTile').hidden = !s.gear;
+    if (s.gear) { $('zenGear').textContent = s.gear.text; $('zenGearSub').textContent = s.gear.sub; }
+
     // What comes next
     const next = $('zenNext');
     if (rampFinished) { next.hidden = false; $('zenNextSwatch').hidden = true; $('zenNextText').textContent = s.completedRide.rampTest.message || 'Ramp test complete.'; }

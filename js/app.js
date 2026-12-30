@@ -63,7 +63,7 @@ class VeloApp {
 
     // BLE telemetry caches
     this.blePedal = { name: 'Power meter', watts: null, cadence: null, leftPct: null, rightPct: null, torque: null, lastTime: -1e9 };
-    this.bleTrainer = { name: 'Smart trainer', watts: null, cadence: null, speed: null, distanceMeters: null, lastTime: -1e9 };
+    this.bleTrainer = { name: 'Smart trainer', watts: null, cadence: null, speed: null, distanceMeters: null, gear: null, lastTime: -1e9 };
     this.bleHr = { hr: null, contact: null, lastTime: -1e9 };
     this.bleBattery = { trainer: null, pedals: null, hr: null };
     this.lowBatteryWarned = { trainer: false, pedals: false, hr: false };
@@ -1390,6 +1390,11 @@ class VeloApp {
         if (data.distanceMeters !== undefined && data.distanceMeters !== null) this.bleTrainer.distanceMeters = data.distanceMeters;
         this.bleTrainer.lastTime = now;
         return;
+      case 'gear':
+        this.bleTrainer.gear = data.gear;
+        this.renderGear();
+        if (this.publishSoon) this.publishSoon(); // a shift reaches the phone at once
+        return;
       case 'hr':
         this.bleHr.hr = (typeof data.hr === 'number' && data.hr > 0) ? data.hr : null;
         this.bleHr.contact = data.contact === undefined ? null : data.contact;
@@ -1435,6 +1440,17 @@ class VeloApp {
     if (this.publishSoon) this.publishSoon(); // link state / battery changes reach the phone at once
   }
 
+  /** The bike's current gear, for the ride screen, Zen, the mini HUD and the phone; null when no bike reports one. */
+  gearLabel() { return this.bleTrainer?.gear ? VeloBle.gearLabel(this.bleTrainer.gear) : null; }
+
+  /** Shows the gear on the cockpit and in Zen; both stay hidden on a trainer that does not report gears. */
+  renderGear() {
+    const g = this.gearLabel();
+    ['valGear', 'zenGear'].forEach(id => this.setText(id, g ? g.text : '--'));
+    ['valGearSub', 'zenGearSub'].forEach(id => this.setText(id, g ? g.sub : ''));
+    ['gearBadge', 'zenTileGear'].forEach(id => { const el = this.$(id); if (el) el.hidden = !g; });
+  }
+
   deviceLabel(kind) {
     const slot = this.ble?.slots?.[kind];
     const alias = this.ble?._knownIds?.()[kind]?.alias;
@@ -1444,6 +1460,8 @@ class VeloApp {
   onDeviceDisconnected(kind, willReconnect) {
     if (kind === 'trainer') {
       this.bleTrainer.watts = null; this.bleTrainer.cadence = null; this.bleTrainer.speed = null; this.bleTrainer.distanceMeters = null;
+      this.bleTrainer.gear = null;
+      this.renderGear();
     } else if (kind === 'pedals') {
       this.blePedal.watts = null; this.blePedal.cadence = null; this.blePedal.leftPct = null; this.blePedal.rightPct = null;
       if (this.calibration.phase !== 'idle') this.finishCalibration(false, 'Pedals disconnected during calibration.');
@@ -1659,6 +1677,10 @@ class VeloApp {
     setState('hwTrainerStatusBadge', 'hwTrainerState', dt, trainerConnected || trainerLive);
     this.setText('hwTrainerSpeedVal', (trainerConnected || trainerLive) ? `${(this.currentSpeed || 0).toFixed(1)} km/h` : '-- km/h');
     this.setText('hwTrainerDistVal', (trainerConnected || trainerLive) ? `${(this.totalDistanceKm || 0).toFixed(2)} km` : '-- km');
+    const gearLabel = this.gearLabel(), gearState = this.ble?.slots?.trainer?.gearState;
+    const gearRow = this.$('hwTrainerGearRow');
+    if (gearRow) gearRow.hidden = !gearLabel && !gearState;
+    this.setText('hwTrainerGearVal', gearLabel ? `${gearLabel.text} (${gearLabel.sub})` : gearState === 'pair' ? 'Pair the bike once more to show gears' : 'Shift once to show it');
     this.setText('hwTrainerTargetVal', `${this.getCurrentTargetWatts()} W`);
     this.setText('hwTrainerCommandedVal', this.lastCommandedErgWatts !== null ? `${this.lastCommandedErgWatts} W` : '-- W');
     this.setText('hwTrainerBattery', this.bleBattery.trainer !== null ? `${this.bleBattery.trainer}%` : '--');
