@@ -42,10 +42,16 @@
   }
 
   /** A date string one day later ("2026-09-30" -> "2026-10-01"). */
+  const nextDays = new Map(); // asked for the same days over and over (60-day baselines for every day of a year)
   function nextDay(day) {
+    let next = nextDays.get(day);
+    if (next) return next;
     const d = new Date(day + 'T12:00:00Z');
     d.setUTCDate(d.getUTCDate() + 1);
-    return d.toISOString().slice(0, 10);
+    next = d.toISOString().slice(0, 10);
+    if (nextDays.size > 20000) nextDays.clear();
+    nextDays.set(day, next);
+    return next;
   }
 
   function addDays(day, n) {
@@ -396,6 +402,11 @@
   /** Values of `field` on the days in [from, to] (inclusive). */
   function inRange(map, from, to, field) {
     const out = [];
+    // A long range (all time, a year) holds far more days than there is data for: go through the data instead.
+    if ((Date.parse(to) - Date.parse(from)) / 86400000 > 100) {
+      for (const d of Object.keys(map).sort()) if (d >= from && d <= to && map[d][field] !== null && map[d][field] !== undefined) out.push(map[d][field]);
+      return out;
+    }
     for (let d = from; d <= to; d = nextDay(d)) { const r = map[d]; if (r && r[field] !== null && r[field] !== undefined) out.push(r[field]); }
     return out;
   }

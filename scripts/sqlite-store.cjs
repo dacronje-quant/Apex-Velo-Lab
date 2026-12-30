@@ -94,6 +94,13 @@ class LocalStore {
   rides() { return this.db.prepare('SELECT json FROM rides ORDER BY position, id').all().map(r => JSON.parse(r.json)); }
   settings() { return Object.fromEntries(this.db.prepare('SELECT key,value FROM settings ORDER BY key').all().map(r => [r.key, r.value])); }
   dbSettings() { return this.db.prepare('SELECT json FROM db_settings ORDER BY key').all().map(r => JSON.parse(r.json)); }
+  /** One setting (key), or those with a prefix; heads leaves the rides out of Strava restore points. */
+  dbSettingsLike({ key = null, prefix = '', heads = false } = {}) {
+    const json = heads ? "json_remove(json, '$.local', '$.idb', '$.memory')" : 'json';
+    const rows = key !== null ? this.db.prepare(`SELECT ${json} AS json FROM db_settings WHERE key = ?`).all(key)
+      : this.db.prepare(`SELECT ${json} AS json FROM db_settings WHERE substr(key, 1, length(?)) = ? ORDER BY key`).all(prefix, prefix);
+    return rows.map(r => JSON.parse(r.json));
+  }
   stateHead() { return { ok: true, initialized: this.initialized, revision: this.revision, storeId: this.meta('storeId'), dir: this.dir, file: this.file }; }
   /** Everything saved, with every sample: for tools, and for a page of an earlier version that is still open. */
   state() { return { ...this.stateHead(),

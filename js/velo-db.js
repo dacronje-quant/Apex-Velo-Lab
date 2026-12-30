@@ -184,6 +184,9 @@ class VeloDB {
     return r.ok ? r.value || [] : null;
   }
 
+  /** Like listSettings, for a list: the server version (js/velo-storage.js) leaves the rides out of restore points. */
+  static listSettingHeads(prefix) { return VeloDB.listSettings(prefix); }
+
   static async deleteSetting(key) { return (await VeloDB._settingsTx('readwrite', (s) => s.delete(key))).ok; }
 
   static clearAllRides() { return VeloDB._write((store) => store.clear()); }

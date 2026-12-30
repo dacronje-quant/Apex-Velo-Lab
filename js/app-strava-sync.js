@@ -117,7 +117,7 @@
     async renderStravaSyncStatus() {
       const undoBtn = document.getElementById('btnStravaUndo');
       const info = document.getElementById('stravaSyncUndoInfo');
-      const last = await this.latestStravaBackup();
+      const last = (await this.listStravaBackupHeads())[0] || null;
       if (undoBtn) undoBtn.disabled = !last;
       if (info) {
         info.textContent = last
@@ -443,18 +443,19 @@
       return key;
     },
 
-    async listStravaBackups() {
-      const all = await VeloDB.listSettings(S().BACKUP_PREFIX);
+    /** The restore points, newest first, without the rides in them (each one holds the whole history). */
+    async listStravaBackupHeads() {
+      const all = await VeloDB.listSettingHeads(S().BACKUP_PREFIX);
       return (all || []).sort((a, b) => b.createdAt - a.createdAt);
     },
 
     async latestStravaBackup() {
-      const list = await this.listStravaBackups();
-      return list[0] || null;
+      const [last] = await this.listStravaBackupHeads();
+      return last ? VeloDB.getSetting(last.key) : null;
     },
 
     async pruneStravaBackups() {
-      const list = await this.listStravaBackups();
+      const list = await this.listStravaBackupHeads();
       for (const b of list.slice(S().KEEP_BACKUPS)) await VeloDB.deleteSetting(b.key);
     },
 
