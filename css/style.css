@@ -1268,6 +1268,8 @@ body.focus-mode .interval-track-canvas-container { height: 170px; }
 .settings-modal { width: min(760px, 100%); }
 .settings-nav { margin: 4px 0 14px; flex-wrap: wrap; }
 .settings-section { display: none; }
+.settings-sub { margin: 18px 0 4px; font-size: 14px; }
+.settings-sub:first-child { margin-top: 0; }
 .settings-section.active { display: block; }
 .settings-section .field { margin-bottom: 10px; }
 .settings-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin: 6px 0 12px; }

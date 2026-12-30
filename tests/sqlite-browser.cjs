@@ -40,6 +40,8 @@ const {fixture}=require('./sqlite-fixture.cjs');
     // A completely new browser context loads the same data without migrating/overwriting it.
     const clean=await browser.newContext();const second=await clean.newPage();second.on('pageerror',e=>errors.push(e.message));await second.goto(f.base);await ready(second);
     assert.equal(await second.evaluate(()=>app.activeProfile.name),profile.name);assert.equal(await second.evaluate(()=>app.completedWorkouts[0].samples),undefined,'the ride list comes without samples');assert.equal(await second.evaluate(async()=>{await app.ensureRideDetail(app.completedWorkouts[0]);return app.completedWorkouts[0].samples[1].power;}),238);
+    // The first tab does not hear of the changes below (a PC that was asleep), so it is an older tab.
+    await page.evaluate(()=>{clearTimeout(app._liveSyncTimer);app.scheduleLiveServerSync=()=>{};});
     // Save a backup using the actual Settings button, preview and restore through the UI.
     await second.evaluate(()=>app.openSettings('backups'));await second.locator('#btnBackupNow').click();await second.waitForFunction(()=>!document.getElementById('btnBackupNow').disabled);
     const backups=await(await fetch(f.base+'/api/storage/backups')).json();const chosen=backups.files.find(b=>b.reason==='manual');assert.ok(chosen);

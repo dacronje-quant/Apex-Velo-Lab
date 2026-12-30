@@ -119,6 +119,7 @@ Everything here is optional. Without an API key the app builds workouts and trai
 ## Documentation
 
 - [Local setup, connections and troubleshooting](docs/LOCAL-SETUP.md)
+- [iPhone app](docs/IPHONE-APP.md) - analysis, coach, calendar, plan and history on your iPhone from anywhere, over Tailscale
 - [Full feature reference](docs/FEATURES.md) - cockpit, ERG behaviour, devices, coach, training blocks, Strava sync, phone view, analytics, formulas, architecture
 - [Privacy and local data](docs/PRIVACY.md)
 - [Android app (proof of concept)](mobile/README.md) - the cockpit as an APK: Bluetooth trainer control, workouts, on-phone storage and Strava, no PC needed

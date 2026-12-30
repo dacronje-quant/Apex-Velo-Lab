@@ -226,6 +226,20 @@ function serveStatic(req, res, urlPath) {
   });
 }
 
+/** The iPhone app's page. It works with the saved data, so it opens where that is answered: here or over Tailscale. */
+function serveIphoneApp(req, res) {
+  const { iphonePage, NOT_HERE } = require('./scripts/iphone-page.cjs');
+  const html = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', Vary: 'Accept-Encoding' };
+  const reply = (code, body, extra = {}) => { res.writeHead(code, { ...html, ...extra }); res.end(req.method === 'HEAD' ? undefined : body); };
+  if (!isPcRequest(req)) return reply(403, NOT_HERE);
+  let page;
+  try { page = iphonePage(ROOT); } catch (e) { console.error(e.message); return send(res, 500, 'The iPhone app could not be opened.'); }
+  if (String(req.headers['if-none-match'] || '').split(',').some(t => t.trim() === page.etag)) return reply(304, undefined, { ETag: page.etag });
+  if (!wantsGzip(req)) return reply(200, page.body, { ETag: page.etag });
+  page.gzip = page.gzip || zlib.gzipSync(page.body);
+  reply(200, page.gzip, { ETag: page.etag, 'Content-Encoding': 'gzip' });
+}
+
 let realRootCache = null;
 function realRootDir() {
   if (!realRootCache) { try { realRootCache = fs.realpathSync.native(ROOT); } catch (e) { realRootCache = ROOT; } }
@@ -1451,8 +1465,14 @@ async function handleStorage(req, res, urlPath) {
     const text = await readBody(req, 200 * 1024 * 1024);
     let input; try { input = JSON.parse(text); } catch { return sendJson(res, 400, { error: 'Invalid JSON.' }); }
     if (!input || typeof input !== 'object' || Array.isArray(input)) return sendJson(res, 400, { error: 'Invalid request.' });
-    if (urlPath === '/api/storage/migrate') return sendJson(res, 200, store.migrate(input));
-    if (urlPath === '/api/storage/save') return sendJson(res, 200, store.update(input));
+    /** Answers a change, and tells the other open pages (the PC, the iPhone app); the page that made it knows (`tab`). */
+    const changed = (result) => {
+      if (store.revision !== before) broadcastSyncEvent({ revision: store.revision, storeId: store.meta('storeId'), tab: String(input.tab || ''), at: Date.now() });
+      return sendJson(res, 200, result);
+    };
+    const before = store.revision;
+    if (urlPath === '/api/storage/migrate') return changed(store.migrate(input));
+    if (urlPath === '/api/storage/save') return changed(store.update(input));
     if (urlPath === '/api/storage/wellness') {
       store.putWellnessDays(input.source || 'apple', input.days || {});
       return sendJson(res, 200, { ok: true, revision: store.revision });
@@ -1460,9 +1480,9 @@ async function handleStorage(req, res, urlPath) {
     if (urlPath === '/api/storage/ride-detail') return sendJson(res, 200, store.rideDetail(input.ids));
     if (urlPath === '/api/storage/summaries') return sendJson(res, 200, store.makeSummaries(input.ids ?? null));
     if (urlPath === '/api/storage/backup') return sendJson(res, 200, { ok: true, ...await store.backupInBackground('manual') });
-    if (urlPath === '/api/storage/import-backup') return sendJson(res, 200, { ok: true, ...store.importSnapshot(input.backup) });
+    if (urlPath === '/api/storage/import-backup') return changed({ ok: true, ...store.importSnapshot(input.backup) });
     if (urlPath === '/api/storage/preview') return sendJson(res, 200, await store.preview(input.name));
-    if (urlPath === '/api/storage/restore') return sendJson(res, 200, store.restore(input));
+    if (urlPath === '/api/storage/restore') return changed(store.restore(input));
     return sendJson(res, 404, { error: 'Not found' });
   } catch (e) { return sendJson(res, e.status || 503, { error: e.message }); }
 }
@@ -1611,6 +1631,7 @@ function healthStatus(req = null) {
     port: PORT,
     urls: origins.map(u => `${u}/api/health`),
     phoneUrls: origins.map(u => `${u}/live.html#pair=${pair}`),
+    ...(tailscaleOrigins(req).length ? { appUrls: tailscaleOrigins(req).map(u => `${u}/app`) } : {}), // the iPhone app: Tailscale only
     inbox: healthInboxFiles().length,
     lastReceived: meta.lastReceived || null,
     lastBytes: meta.lastBytes || 0,
@@ -1911,6 +1932,8 @@ async function handleSync(req, res, urlPath) {
       'X-Content-Type-Options': 'nosniff'
     });
     res.write(': connected\n\n');
+    // Where the data stands now, so a page that was asleep or offline catches up as soon as it is back.
+    try { res.write(`event: sync\ndata: ${JSON.stringify({ reason: 'connected', revision: storage().revision })}\n\n`); } catch (e) { /* the next change tells it */ }
     syncSseClients.add(res);
     const keepalive = setInterval(() => {
       if (res.writableEnded) { clearInterval(keepalive); syncSseClients.delete(res); return; }
@@ -2100,6 +2123,7 @@ function createServer() {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
     // Pages and data files (your ride history) too: a website cannot read them via DNS rebinding.
     if (!isLocalRequest(req)) return send(res, 403, 'Forbidden');
+    if (urlPath === '/app') return serveIphoneApp(req, res);
     return serveStatic(req, res, urlPath);
   });
 }

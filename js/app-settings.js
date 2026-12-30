@@ -71,14 +71,18 @@
     async renderPhoneAddress() {
       const el = document.getElementById('phoneViewAddress');
       if (!el) return;
+      const appEl = document.getElementById('iphoneAppAddress');
       const st = this.fetchHealthStatus ? await this.fetchHealthStatus() : null;
-      if (!st) { el.innerHTML = `<span class="backup-warn">${esc(this._healthStatusError || 'The local server is not reachable.')}</span>`; return; }
+      if (!st) { el.innerHTML = `<span class="backup-warn">${esc(this._healthStatusError || 'The local server is not reachable.')}</span>`; if (appEl) appEl.innerHTML = ''; return; }
       const urls = st.phoneUrls || [];
       // The address carries this PC's pairing key, so scanning or opening it once pairs the phone.
       const qr = (u) => {
         if (typeof window.qrcode !== 'function') return '';
         try { const q = window.qrcode(0, 'M'); q.addData(u); q.make(); return `<img class="phone-qr" alt="QR code for the phone address" src="${q.createDataURL(4, 2)}">`; } catch (e) { return ''; }
       };
+      const apps = st.appUrls || [];
+      if (appEl) appEl.innerHTML = apps.length ? apps.map(u => `<div><span>Scan with your iPhone, or open in Safari</span>${qr(u)}<b><code>${esc(u)}</code></b></div>`).join('')
+        : '<span class="dim">Needs Tailscale on this computer and your iPhone. The steps are in <code>docs/IPHONE-APP.md</code>.</span>';
       const both = urls.some(u => /^https:/.test(u)) && urls.some(u => /^http:/.test(u));
       const label = (u) => (!both ? 'On your phone - scan or open once to pair' : /^https:/.test(u) ? 'With Tailscale on your phone - works anywhere' : 'On the same Wi-Fi as this computer - no Tailscale needed');
       el.innerHTML = urls.length

@@ -1,8 +1,8 @@
 /**
  * APEX VELO // LAB - Desktop Home Server Sync UI + Live Auto-Refresh (mixin on VeloApp).
  *
- * Listens for server-sent sync events (/api/sync/events) when Android syncs a ride, health day,
- * training plan or AI coach message, and refreshes the open Desktop tab smoothly without 409 reloads
+ * Listens for server-sent sync events (/api/sync/events) when another page (the iPhone app, a second tab) saves
+ * something or Android syncs a ride, health day, training plan or AI coach message, and refreshes the open Desktop tab smoothly without 409 reloads
  * (deferring automatically while a ride is actively recording).
  */
 (function () {
@@ -10,7 +10,7 @@
 
   Object.assign(VeloApp.prototype, {
     initHomeSync() {
-      if (window.__APEX_TEST_MODE__ || window.__APEX_DEMO_MODE__ || document.documentElement.classList.contains('apex-native')) return;
+      if (window.__APEX_TEST_MODE__ || window.__APEX_DEMO_MODE__ || (document.documentElement.classList.contains('apex-native') && !document.documentElement.classList.contains('apex-companion'))) return;
       const on = (id, fn) => this.on(document.getElementById(id), 'click', fn);
       on('btnSyncCopyLink', () => this.copyText && this.copyText(this._syncStatus?.pairingUris?.[0], 'Pairing link copied.'));
       on('btnSyncCopyUrl', () => this.copyText && this.copyText(this._syncStatus?.urls?.[0], 'Server URL copied.'));
@@ -29,16 +29,26 @@
       });
 
       if (typeof EventSource === 'function' && window.VeloStorage?.enabled) {
-        const es = new EventSource('api/sync/events');
-        es.addEventListener('sync', (ev) => {
+        let es = null;
+        const onSync = (ev) => {
           let data = null;
           try { data = JSON.parse(ev.data || 'null'); } catch { /* ignore */ }
-          if (!data || (Number.isSafeInteger(data.revision) && data.revision <= VeloStorage.base)) return;
+          if (!data || data.tab === VeloStorage.tab || (Number.isSafeInteger(data.revision) && data.revision <= VeloStorage.base)) return;
           this.scheduleLiveServerSync();
-        });
+        };
+        // On connecting, the server tells where the data stands, so a page that missed changes loads them then.
+        const listen = () => { if (es) es.close(); es = new EventSource('api/sync/events'); es.addEventListener('sync', onSync); };
+        listen();
+        // A phone cuts the connection of a page in the background without telling it: connect again when it is back.
+        let hiddenAt = 0;
+        const onVisible = () => {
+          if (document.hidden) hiddenAt = Date.now();
+          else if (es.readyState === 2 || (hiddenAt && Date.now() - hiddenAt > 20000)) listen();
+        };
+        document.addEventListener('visibilitychange', onVisible);
         // A save went through, but someone else had changed other data since this tab loaded it.
         VeloStorage.onBehind = () => this.scheduleLiveServerSync();
-        this._disposers.push(() => { clearTimeout(this._liveSyncTimer); VeloStorage.onBehind = null; es.close(); });
+        this._disposers.push(() => { clearTimeout(this._liveSyncTimer); VeloStorage.onBehind = null; document.removeEventListener('visibilitychange', onVisible); es.close(); });
       }
     },
 
@@ -73,7 +83,8 @@
           return Object.assign(old, r);
         });
         this.applyServerState({ ...state, rides });
-        this.showToast('Loaded the latest changes from your phone or another tab.', 'info');
+        // The phone shows them without a word: with the PC open too this happens often.
+        if (!document.documentElement.classList.contains('apex-companion')) this.showToast('Loaded the latest changes from your phone or another tab.', 'info');
       } finally {
         this._liveSyncBusy = false;
       }

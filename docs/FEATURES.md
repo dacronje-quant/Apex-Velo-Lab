@@ -108,7 +108,7 @@ The **gear icon** in the header opens Settings - everything you set up once:
 - **AI engine** - Claude, Gemini or ChatGPT, model and reasoning effort (low by default). The ✦ engine switcher at the top of the coach chat and on ride breakdowns changes the model on the spot (everywhere at once).
 - **Apple Health** - live status, the address and token for Health Auto Export, and the setup steps with your PC's address filled in.
 - **Backups** - save status, last automatic backup, **Back up now**, preview and restore, and backup-file import.
-- **Phone view** - the address to open on your phone.
+- **Phone view** - the iPhone app's address, and the live screen's.
 
 ## Apple Health: resting HR, HRV and sleep (Health Auto Export)
 
@@ -228,6 +228,10 @@ The **Sync from Strava** card in *History* imports your Strava activities for a 
 **Strava limits.** Strava allows 100 read requests per 15 minutes. One sync uses 1 request per 200 activities plus one per activity for descriptions and calories; details are cached (and re-read after 3 days) and at most 60 are fetched per sync, with progress shown. If the limit is reached, the preview says how many descriptions are still missing and the next sync adds them.
 
 **Permission.** The sync needs *View data about your private activities* (`activity:read_all`). If your connection is older or that box was unticked, the app asks you to **Reconnect Strava** (Disconnect, then Connect Strava). Deleting an imported record in the app is allowed; the next sync of that range imports it again. *Re-sync HealthFit* / *Wipe & re-sync from folder* rebuild the whole history (Strava imports included) - run a Strava sync afterwards.
+
+## iPhone app
+
+Everything except riding, on your iPhone from anywhere over Tailscale, with the data on the PC: see [IPHONE-APP.md](IPHONE-APP.md).
 
 ## Phone view (ride in another room)
 
@@ -460,6 +464,7 @@ js/
   app-backup.js       Storage/backup status, snapshot creation, preview and restore (mixin)
 test_suite.html       In-browser test suite
 tests/strava-sync-servers.test.js  Runs server.js and start_server.ps1 against a mock Strava
+mobile/src/companion.js  The iPhone app (/app): the phone screens on the PC's data; scripts/iphone-page.cjs makes its page
 live.html             Phone view (three views, pedal view switch, remote controls, device connect)
 Enable-Phone-View.bat One-time firewall/URL setup for the phone view (`remove` undoes it)
 ```

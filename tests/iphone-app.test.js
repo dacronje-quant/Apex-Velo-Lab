@@ -1,0 +1,81 @@
+'use strict';
+/* Who may open the iPhone app (/app), what the page is, and that the server tells the open pages about each other's changes. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const { fixture } = require('./sqlite-fixture.cjs');
+const { buildPage } = require('../scripts/iphone-page.cjs');
+
+const root = path.resolve(__dirname, '..'), HOST = 'my-pc.example-net.ts.net';
+
+function get(base, url, headers = {}) {
+  const { port } = new URL(base);
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: url, headers: { Host: `localhost:${port}`, ...headers } }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    }).on('error', reject);
+  });
+}
+
+test('the iPhone page is index.html with the phone screens, and every file it adds exists', () => {
+  const html = buildPage(fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
+  assert.match(html, /<html lang="en" class="apex-native apex-companion">/);
+  assert.match(html, /viewport-fit=cover/);
+  for (const [, file] of html.matchAll(/(?:href|src)="((?:mobile\/|manifest)[^"]+)"/g)) assert.ok(fs.existsSync(path.join(root, file)), `${file} is missing`);
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest-iphone.json'), 'utf8'));
+  assert.equal(manifest.display, 'standalone');
+  assert.match(manifest.start_url, /app$/);
+  const kept = fs.readFileSync(path.join(root, 'sw.js'), 'utf8').split('\n').find((l) => l.includes('./mobile/src/'));
+  const seen = new Set(), files = ['mobile/src/companion.js'];
+  while (files.length) {
+    const file = files.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    assert.ok(kept.includes(`'${path.basename(file, '.js')}'`), `sw.js does not keep ${file}, so the app would not open offline`);
+    for (const [, from] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/^(?:import|export)[^'"\n]*['"](\.[^'"]+)['"]/gm)) files.push(path.posix.join(path.posix.dirname(file), from));
+  }
+});
+
+test('the iPhone app opens on this PC and over Tailscale only', { timeout: 60000 }, async (t) => {
+  const before = { a: process.env.APEX_ALLOW_TAILSCALE, h: process.env.APEX_TAILSCALE_HOST };
+  process.env.APEX_ALLOW_TAILSCALE = '1'; process.env.APEX_TAILSCALE_HOST = HOST;
+  const f = await fixture();
+  for (const [k, v] of [['APEX_ALLOW_TAILSCALE', before.a], ['APEX_TAILSCALE_HOST', before.h]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  t.after(() => (f.close || f.stop)());
+
+  const here = await get(f.base, '/app');
+  assert.equal(here.status, 200);
+  assert.match(here.body, /mobile\/src\/companion\.js/);
+  assert.equal((await get(f.base, '/app', { 'If-None-Match': here.headers.etag })).status, 304);
+  assert.equal((await get(f.base, '/app', { Host: HOST })).status, 200, 'the Tailscale address');
+
+  for (const host of ['192.168.1.5:8080', 'evil.example', `${HOST}.evil.example`]) {
+    const r = await get(f.base, '/app', { Host: host });
+    assert.equal(r.status, 403, host);
+    assert.doesNotMatch(r.body, /companion\.js/);
+    assert.equal((await get(f.base, '/api/storage', { Host: host })).status, 403, `saved data over ${host}`);
+  }
+  const funnel = await get(f.base, '/app', { Host: HOST, 'Tailscale-Funnel-Request': '?1' });
+  assert.equal(funnel.status, 403, 'a visitor from the internet');
+  assert.doesNotMatch(funnel.body, /companion\.js/);
+});
+
+test('a saved change is told to the open pages with the page that made it', { timeout: 60000 }, async (t) => {
+  const f = await fixture();
+  t.after(() => (f.close || f.stop)());
+  const post = (url, body) => fetch(f.base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const first = await (await fetch(`${f.base}/api/storage`)).json();
+  const abort = new AbortController(), events = await fetch(`${f.base}/api/sync/events`, { signal: abort.signal });
+  t.after(() => abort.abort());
+  const reader = events.body.getReader();
+  let text = '';
+  const until = async (re) => { while (!re.test(text)) { const { done, value } = await reader.read(); assert.ok(!done, `no ${re} in ${text}`); text += Buffer.from(value).toString('utf8'); } };
+  await until(/"reason":"connected"/);
+  const r = await post('/api/storage/migrate', { revision: first.revision, operationId: 'iphone_app_event_1', tab: 'tab-one', rides: [{ id: 'a', title: 'A', date: '2026-01-01T08:00:00.000Z', duration: 60, samples: [] }], settings: {}, dbSettings: [] });
+  assert.equal(r.status, 200);
+  await until(/"tab":"tab-one"/);
+});
