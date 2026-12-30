@@ -1338,7 +1338,7 @@
       const x = xOf(t);
       g.strokeStyle = 'rgba(148,163,184,.1)'; g.beginPath(); g.moveTo(x, top); g.lineTo(x, bottom); g.stroke();
       g.fillStyle = '#8a95a6'; g.textAlign = x < 20 ? 'left' : x > w - 20 ? 'right' : 'center';
-      g.fillText(fmt(t), x, bottom + 14);
+      g.fillText(fmt(t), Math.min(w - 10, Math.max(10, x)), bottom + 14); // clear of the rounded corners
     }
     g.textAlign = 'left';
     g.save(); g.beginPath(); g.rect(0, top, w, bottom - top); g.clip();

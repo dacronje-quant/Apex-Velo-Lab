@@ -402,6 +402,7 @@ export class RideView {
       this.$('avRideErg').hidden = true;
       this.setText('avRidePower', hr ? String(hr) : '--');
       this.setText('avRideUnit', `bpm${zh.idx ? ` · ${zh.label} · ${zh.pct} % of max` : ''}`);
+      this.$('avRideUnit').dataset.short = 'bpm';
       [...hrz.children].forEach((n, k) => n.classList.toggle('on', k + 1 === zh.idx));
     } else {
       this.setText('avRideTarget', free ? 'Free ride · no target' : target ? `Target ${target} W${iv ? ` · ${Math.round(iv.pctFtp * (app.ergBiasMultiplier || 1))}% FTP` : ''}` : '');
@@ -410,6 +411,8 @@ export class RideView {
       if (note) { this.setText2(erg, note.text); if (erg.dataset.state !== note.state) erg.dataset.state = note.state; }
       this.setText('avRidePower', started || running ? String(power) : '--');
       this.setText('avRideUnit', `W${z && !free ? ' · ' + z.name : ''}`);
+      const unit = this.$('avRideUnit'), short = `W${z && !free ? ' · ' + z.short : ''}`;
+      if (unit && unit.dataset.short !== short) unit.dataset.short = short; // what a small sun has room for
     }
     // The harder the effort, the further the sun reaches: 0 at rest, 1 at 130 % of FTP.
     const effort = hrOnly ? .5 : started || running ? Math.max(0, Math.min(1, power / (((app.activeProfile && app.activeProfile.ftp) || 200) * 1.3))) : .2;
