@@ -40,7 +40,7 @@ function audit() {
   }
   const scrollWidth=document.documentElement.scrollWidth;
   // What sticks out, for the message of a failed run.
-  const wide=scrollWidth>innerWidth+1?[...document.querySelectorAll('body *')].filter(el=>visible(el)&&el.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(el=>`${el.tagName.toLowerCase()}${el.id?'#'+el.id:''}.${String(el.className?.baseVal??el.className).trim().replace(/\s+/g,'.')} to ${Math.round(el.getBoundingClientRect().right)}`):undefined;
+  const wide=scrollWidth>innerWidth+1?[...document.querySelectorAll('body *')].filter(el=>{if(!visible(el)||el.getBoundingClientRect().right<=innerWidth+1)return false;for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement)if(getComputedStyle(p).overflowX!=='visible')return false;return true;}).slice(0,8).map(el=>`${el.tagName.toLowerCase()}${el.id?'#'+el.id:''}.${String(el.className?.baseVal??el.className).trim().replace(/\s+/g,'.')} to ${Math.round(el.getBoundingClientRect().right)}`):undefined;
   return {pageWidth:innerWidth,scrollWidth,issues,wide};
 }
 (async()=>{
@@ -73,6 +73,8 @@ function audit() {
    return;
   }
   const results=[];
+  // Charts take their new width a moment after a resize, later on a slow machine. A page that is really too wide stays so.
+  const review=async()=>{await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1,null,{timeout:2000,polling:50}).catch(()=>{});return page.evaluate(audit);};
   const interactions=[];
   const sizes=[[1920,1080],[1440,900],[1280,800],[1024,768],[900,700],[768,1024],[560,800],[430,932],[390,844],[360,800],[320,568],[844,390]];
   // --app and --phone are the two halves of the whole review, so they can run side by side.
@@ -81,12 +83,12 @@ function audit() {
    await page.setViewportSize({width,height});
    for(const tab of ['cockpit','training','workouts','ai-coach','analytics','history','calendar']) {
     await page.evaluate(t=>app.switchTab(t),tab);await page.waitForTimeout(60);
-    results.push({surface:'app',view:tab,width,height,...await page.evaluate(audit)});
+    results.push({surface:'app',view:tab,width,height,...await review()});
     if([1440,390,320,1024].includes(width))await page.screenshot({path:path.join(out,`app-${tab}-${width}.png`),fullPage:true});
    }
    for(const modal of ['settingsModal','hardwareModal','profileManagerModal']) {
     await page.evaluate(id=>id==='hardwareModal'?app.openHardwareLab():app.openModal(id),modal);await page.waitForTimeout(60);
-    results.push({surface:'app',view:modal,width,height,...await page.evaluate(audit)});
+    results.push({surface:'app',view:modal,width,height,...await review()});
     if(width===390)await page.screenshot({path:path.join(out,`${modal}-${width}.png`)});
     await page.evaluate(id=>app.closeModal(id),modal);
    }
@@ -96,19 +98,19 @@ function audit() {
    await page.setViewportSize({width,height});
    await page.evaluate(()=>app.switchTab('cockpit'));
    await page.evaluate(()=>app.toggleZenMode());await page.waitForTimeout(80);
-   results.push({surface:'zen',view:'cockpit',width,height,...await page.evaluate(audit)});
+   results.push({surface:'zen',view:'cockpit',width,height,...await review()});
    await page.screenshot({path:path.join(out,`zen-${width}.png`)});
    await page.evaluate(()=>app.toggleZenMode());
    for(const section of ['ai','health','backups','phone','guide']) {
     await page.evaluate(section=>{app.openModal('settingsModal');app.showSettingsSection(section);},section);
-    results.push({surface:'settings',view:section,width,height,...await page.evaluate(audit)});
+    results.push({surface:'settings',view:section,width,height,...await review()});
     await page.evaluate(()=>app.closeModal('settingsModal'));
    }
    await page.evaluate(()=>app.switchTab('calendar'));
    for(const preset of ['1month','ytd','all']) {
     const button=page.locator(`#calPresetPills [data-preset="${preset}"]`);
     if(await button.count()) {
-     await button.click();results.push({surface:'calendar',view:preset,width,height,...await page.evaluate(audit)});
+     await button.click();results.push({surface:'calendar',view:preset,width,height,...await review()});
     }
    }
   }
@@ -119,13 +121,13 @@ function audit() {
     {name:'Easy recovery before the next threshold effort',duration:300,pctFtp:50,cadence:85}]});
   });
   await page.waitForTimeout(80);
-  results.push({surface:'stress',view:'long-workout',width:390,height:844,...await page.evaluate(audit)});
+  results.push({surface:'stress',view:'long-workout',width:390,height:844,...await review()});
   await page.screenshot({path:path.join(out,'long-workout-390.png'),fullPage:true});
   for(const tab of ['cockpit','training','workouts','ai-coach','analytics','history','calendar']) {
    await page.setViewportSize({width:768,height:1024});
    await page.evaluate(tab=>app.switchTab(tab),tab);
    await page.evaluate(()=>{const fonts=[...document.querySelectorAll('body *')].filter(el=>!['SCRIPT','STYLE','SVG','CANVAS'].includes(el.tagName)).map(el=>[el,parseFloat(getComputedStyle(el).fontSize)]);fonts.forEach(([el,size])=>{el.dataset.reviewFont=el.style.fontSize;el.style.fontSize=(size*1.5)+'px';});});
-   results.push({surface:'large-text',view:tab,width:768,height:1024,...await page.evaluate(audit)});
+   results.push({surface:'large-text',view:tab,width:768,height:1024,...await review()});
    if(tab==='analytics')await page.screenshot({path:path.join(out,'large-text-analytics.png'),fullPage:true});
    await page.evaluate(()=>document.querySelectorAll('[data-review-font]').forEach(el=>{el.style.fontSize=el.dataset.reviewFont;delete el.dataset.reviewFont;}));
   }
@@ -146,7 +148,7 @@ function audit() {
     await page.locator(`[data-page="${i}"]`).click();
     if(pedal!==null) await page.locator(`[data-pedal-view="${pedal}"]`).click();
     await page.waitForTimeout(900);
-    results.push({surface:'phone',view:pedal===null?String(i):i+'-'+pedal,width,height,...await page.evaluate(audit)});
+    results.push({surface:'phone',view:pedal===null?String(i):i+'-'+pedal,width,height,...await review()});
     if([390,320,844].includes(width))await page.screenshot({path:path.join(out,`phone-${pedal===null?i:i+'-'+pedal}-${width}.png`)});
    }
    console.log(`Phone ${width}×${height} checked`);
