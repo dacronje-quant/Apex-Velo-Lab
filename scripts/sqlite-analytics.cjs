@@ -21,7 +21,7 @@ const RawHealth = require('./raw-health.cjs');
 const DAY_MS = 86400000;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const INDEXER_VERSION = 'v1';
-const WELLNESS_INDEXER_VERSION = 'v2';
+const WELLNESS_INDEXER_VERSION = 'v3'; // v3: sleep counted once per night
 const LEG_LIFTS_RE = /squat|dead\s*lift|\brdl\b|romanian|lunge|leg\s*press|hip\s*thrust|step[\s-]*up|bulgarian/i;
 const ANALYTICS_TABLES = [
   'ride_metrics',
@@ -962,6 +962,7 @@ class RideAnalyticsIndex {
         touchedDays.add(ss.nightDay);
         sleepCount++;
       }
+      if (sleepCount) this._tidySleep();
 
       for (const pair of touchedPairs) {
         const sep = pair.indexOf('|');
@@ -1005,6 +1006,25 @@ class RideAnalyticsIndex {
     return runWork();
   }
 
+  /**
+   * Keeps one night one night in the raw sleep table: a stage stored both under its source and under the general
+   * name is kept once, and a night's hours fit between its start and end (as VeloHealth.fitNight does).
+   */
+  _tidySleep() {
+    this.db.exec(`
+      DELETE FROM health_sleep_sessions WHERE kind='stage' AND source='apple_health' AND EXISTS (
+        SELECT 1 FROM health_sleep_sessions o WHERE o.kind='stage' AND o.night_day=health_sleep_sessions.night_day
+          AND o.stage=health_sleep_sessions.stage AND o.start_ms=health_sleep_sessions.start_ms AND o.source<>'apple_health');
+    `);
+    const span = '((end_ms - start_ms) / 60000.0)';
+    const f = `(${span} / (duration_min + COALESCE(awake_h, 0) * 60))`;
+    this.db.exec(`
+      UPDATE health_sleep_sessions SET duration_min=ROUND(duration_min * ${f}, 1), deep_h=ROUND(deep_h * ${f}, 2), rem_h=ROUND(rem_h * ${f}, 2),
+        core_h=ROUND(core_h * ${f}, 2), awake_h=ROUND(awake_h * ${f}, 2)
+      WHERE kind='night' AND end_ms > start_ms AND duration_min > ${span} + 6 AND duration_min <= ${span} * 4;
+    `);
+  }
+
   syncWellness() {
     const s = this._prepare();
     const wRows = this.db.prepare('SELECT day, source, json, updated_at FROM wellness_days ORDER BY day, source').all();
@@ -1025,7 +1045,7 @@ class RideAnalyticsIndex {
         let data; try { data = JSON.parse(r.json); } catch { continue; }
         if (!data || typeof data !== 'object') continue;
         parsedRows.push({ day: r.day, source: r.source, data, updatedAt: r.updated_at || 0 });
-        const sum = data.summary ? data.summary : (() => { const d = VeloHealth.summarizeDay(r.day, data); delete d.day; return d; })();
+        const sum = data.summary ? VeloHealth.fitSummary(data.summary, r.source) : (() => { const d = VeloHealth.summarizeDay(r.day, data); delete d.day; return d; })();
         if (!sum || typeof sum !== 'object') continue;
         const fbHrvKind = r.source === 'apple' ? 'sdnn' : (r.source === 'healthconnect' || r.source === 'icu' ? 'rmssd' : null);
         s.upsertWellnessSource.run(r.day, r.source, ...this._wellnessCols(sum, fbHrvKind));
@@ -1052,7 +1072,7 @@ class RideAnalyticsIndex {
         const days = parsed && parsed.days && typeof parsed.days === 'object' ? parsed.days : {};
         for (const [day, rec] of Object.entries(days)) {
           if (!DAY_RE.test(day) || !rec || typeof rec !== 'object') continue;
-          const sum = rec.summary ? rec.summary : VeloHealth.summarizeDay(day, rec);
+          const sum = rec.summary ? VeloHealth.fitSummary(rec.summary, rec.src) : VeloHealth.summarizeDay(day, rec);
           const hasAny = sum.rhr !== null || sum.hrv !== null || sum.sleepH !== null || sum.spo2 != null
             || sum.weight != null || sum.resp != null || sum.sleepScore != null || sum.icuReadiness != null;
           if (!hasAny) continue;
@@ -1074,6 +1094,7 @@ class RideAnalyticsIndex {
       } catch { /* ignore unreadable legacy blob */ }
     }
 
+    this._tidySleep(); // nights stored before v3 too
     this.db.prepare("INSERT OR REPLACE INTO meta VALUES ('analytics_wellness_sig', ?)").run(sigSrc);
     return true;
   }

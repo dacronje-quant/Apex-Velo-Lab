@@ -113,3 +113,10 @@ test('wellness reads a date range, keeps the HRV field from the first read, and 
   await icu.removeKey();
   assert.equal((await icu.status()).configured, false);
 });
+
+test('sleep: a total that adds the time in bed to the stages is read from the stages', () => {
+  const h = (n) => n * 3600;
+  const row = (id, sleep, deep, rem, light) => ({ id, restingHR: 50, sleepSecs: h(sleep), DeepSleep: deep && h(deep), REMSleep: rem && h(rem), LightSleep: light && h(light) });
+  const days = toHealthDays([row('2026-10-15', 15.5, 1.5, 2, 4), row('2026-10-16', 7.5, 1.5, 2, 4), row('2026-10-17', 9, 0.5, 1, 2), row('2026-10-18', 13)], 'hrv');
+  assert.deepEqual(Object.values(days).map((d) => d.summary.sleepH), [7.5, 7.5, 9, 13], 'only a night over 12 h that its own stages contradict');
+});

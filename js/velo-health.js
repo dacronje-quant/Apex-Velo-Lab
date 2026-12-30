@@ -6,8 +6,11 @@
  *
  *   parsePayload(json)  -> readings found in one payload (heart rate, resting HR, HRV samples, sleep)
  *   merge(store, parsed)-> folds them into the stored days. Every reading is keyed by its own
- *                          timestamp (sleep by stage + start + end), so the same data sent twice,
- *                          or overlapping hourly exports, never counts twice.
+ *                          timestamp (sleep by stage + start + end + source), so the same data sent
+ *                          twice, or overlapping hourly exports, never counts twice.
+ *   oneNight / fitNight  -> one night counted once: overlapping stages (watch and sleep app, or a night
+ *                          sent again with other times) are not added up, and a total cannot be longer
+ *                          than the time between falling asleep and waking up.
  *   daily(store)        -> [{ day, rhr, hrv, sleepH, deepH, remH, coreH, awakeH }] oldest first
  *   readiness(days, day)-> green / amber / red from your own baselines, or "building baseline"
  *   dayFlags(days, day) -> per-metric colour for the calendar (ok / warn / bad vs your normal)
@@ -69,6 +72,116 @@
     return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) / 60000 : null;
   }
 
+  // ------------------------------------------------------- a night, counted once --
+  /** A timestamp as real minutes (its UTC offset taken off, when it has one) and that offset in minutes. */
+  function realTime(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?\s*(?:([+-])(\d{2}):?(\d{2}))?/.exec(String(v || '').trim());
+    if (!m) return null;
+    const off = m[7] ? (m[7] === '-' ? -1 : 1) * (+m[8] * 60 + +m[9]) : 0;
+    return { min: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) / 60000 + (m[6] ? +m[6] / 60 : 0) - off, off };
+  }
+
+  // What a minute is when two readings of one source disagree: a stage (or awake) says more than "asleep", that more than "in bed".
+  const DETAIL = { deep: 2, core: 2, rem: 2, awake: 2, inbed: 0 };
+  const detail = (p) => (p.stage in DETAIL ? DETAIL[p.stage] : 1);
+
+  /** One source's stage segments without overlaps: every minute belongs to one segment, the last one read of the most detailed. */
+  function onceEach(pieces) {
+    const cuts = [...new Set(pieces.flatMap(p => [p.a, p.b]))].sort((x, y) => x - y);
+    const out = [];
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const a = cuts[i], b = cuts[i + 1];
+      let best = null;
+      for (const p of pieces) if (p.a <= a && p.b >= b && (!best || detail(p) >= detail(best))) best = p;
+      if (!best) continue;
+      const last = out[out.length - 1];
+      if (last && last.from === best && last.b === a) last.b = b;
+      else out.push({ stage: best.stage, a, b, share: best.share, off: best.off, from: best });
+    }
+    return out;
+  }
+
+  /** Hours per stage of segments that do not overlap. */
+  function stageHours(pieces) {
+    const by = {};
+    for (const p of pieces) by[p.stage] = (by[p.stage] || 0) + ((p.b - p.a) / 60) * p.share;
+    return by;
+  }
+  const stagedH = (by) => (by.core || 0) + (by.deep || 0) + (by.rem || 0);
+  const asleepH = (by) => stagedH(by) || by.asleep || by.asleepunspecified || 0;
+
+  /**
+   * The night's stage segments with every minute counted once. Within one source, segments sent again with other
+   * times replace each other. Between sources (watch and sleep app), the one with stages and the most sleep describes
+   * the night; another source only adds sleep at a time that one recorded nothing, such as a nap.
+   */
+  function oneNight(bucket) {
+    const bySource = {};
+    for (const [k, x] of Object.entries(bucket || {})) {
+      if (!x || !x.seg) continue;
+      const p = k.split('|');   // seg|stage|start|end|source
+      const t1 = realTime(p[3]), t0 = realTime(p[2]);
+      if (!t1) continue;
+      const len = x.seg.h * 60;
+      const a = t0 && t0.min < t1.min ? t0.min : t1.min - len;
+      const share = Math.min(1, len / (t1.min - a));
+      const src = p.slice(4).join('|');
+      (bySource[src] = bySource[src] || []).push({ stage: x.seg.stage, a, b: t1.min, off: t1.off, share: share > 0.98 ? 1 : share });
+    }
+    const lists = Object.values(bySource).map(onceEach).map(pieces => ({ pieces, by: stageHours(pieces) }))
+      .sort((x, y) => (stagedH(y.by) > 0) - (stagedH(x.by) > 0) || asleepH(y.by) - asleepH(x.by));
+    if (!lists.length) return [];
+    const night = lists[0].pieces.slice();
+    for (const { pieces } of lists.slice(1)) {
+      // Its sleeps (pauses of an hour or more between them) that overlap nothing counted so far.
+      const sleeps = [];
+      for (const p of pieces) {
+        if (p.stage === 'inbed') continue;
+        const last = sleeps[sleeps.length - 1];
+        if (last && p.a - last[last.length - 1].b < 60) last.push(p); else sleeps.push([p]);
+      }
+      for (const z of sleeps) {
+        const a = z[0].a, b = z[z.length - 1].b;
+        if (!night.some(p => p.a < b && p.b > a)) night.push(...z);
+      }
+    }
+    return night.sort((x, y) => x.a - y.a);
+  }
+
+  /**
+   * What to multiply a night's hours by so that they fit the `span` hours between falling asleep and waking up: a
+   * source that adds up two recordings of one night sends 15 h between 23:00 and 07:00. Asleep and awake together
+   * then fill the span, which gives a doubled night its real hours back. 1 when the night fits, or when the times
+   * cannot be right (less than a quarter of the sleep).
+   */
+  function fitFactor(total, awake, span, slack) {
+    if (!(span > 0) || !(total > span + slack) || total > span * 4) return 1;
+    return span / (total + (awake > 0 ? awake : 0));
+  }
+  /** A per-night row ({ total, deep, rem, core, awake, start, end }) that fits its own times. */
+  function fitNight(n) {
+    const a = realTime(n && n.start), b = realTime(n && n.end);
+    const f = a && b ? fitFactor(n.total, n.awake, (b.min - a.min) / 60, 0.1) : 1;
+    if (f === 1) return n;
+    const out = { ...n };
+    for (const k of ['total', 'deep', 'rem', 'core', 'awake']) if (Number.isFinite(n[k])) out[k] = n[k] * f;
+    return out;
+  }
+  /**
+   * A stored day summary whose sleep fits its bedtime and wake-up, for nights added up twice before that was fixed
+   * (their readings are gone). Apple Health's times span the whole night and its naps, so an hour over (the clocks
+   * going back) is the most that can be real; other sources give the main sleep's times and may add naps to it.
+   */
+  function fitSummary(s, src) {
+    if (!s || !Number.isFinite(s.bed) || !Number.isFinite(s.wake) || !Number.isFinite(s.sleepH)) return s;
+    const span = ((s.wake - s.bed + 1440) % 1440) / 60;
+    const f = fitFactor(s.sleepH, s.awakeH, span, !src || src === 'apple' ? 1.05 : span / 2);
+    if (f === 1) return s;
+    const out = { ...s };
+    for (const k of ['sleepH', 'deepH', 'remH', 'coreH', 'awakeH']) if (Number.isFinite(s[k])) out[k] = round1(s[k] * f);
+    return out;
+  }
+
   // Resting HR is the night's floor: the 10th percentile of heart rate while asleep. One bad low
   // optical reading cannot set it (the minimum could), and REM / restless spells do not lift it
   // (the average would). Needs this many readings in the night, else Apple's daily value is used.
@@ -120,7 +233,8 @@
             const h = hoursOf(r.qty, m.units);
             if (!s1 || h === null || h <= 0) continue;
             const stage = String(r.value).toLowerCase().replace(/\s+/g, '');
-            out.sleep.push({ day: nightOf(s1), key: `seg|${stage}|${s0 ? s0.key : ''}|${s1.key}`, seg: { stage, h } });
+            // The source is part of the key: a watch and a sleep app each describe the same night (see oneNight).
+            out.sleep.push({ day: nightOf(s1), key: `seg|${stage}|${s0 ? s0.key : ''}|${s1.key}${r.source ? '|' + r.source : ''}`, seg: { stage, h } });
           } else {
             // Aggregated: one row per night.
             const end = stamp(r.sleepEnd || r.inBedEnd) || stamp(r.date);
@@ -167,7 +281,7 @@
   function summarizeDay(day, rec) {
     const out = { day, rhr: null, hrv: null, sleepH: null, deepH: null, remH: null, coreH: null, awakeH: null };
     if (!rec) return out;
-    if (rec.summary) return Object.assign(out, rec.summary, { day });
+    if (rec.summary) return Object.assign(out, fitSummary(rec.summary, rec.src), { day });
     const items = rec.sleep ? Object.values(rec.sleep) : [];
     const windows = sleepWindows(rec.sleep);
     const asleep = (key) => { const t = wallMin(key); return t !== null && windows.some(w => t >= w[0] && t <= w[1]); };
@@ -190,7 +304,7 @@
       const a = Math.min(...windows.map(w => w[0])), b = Math.max(...windows.map(w => w[1]));
       if (Number.isFinite(a) && Number.isFinite(b) && b > a) { out.bed = ((a % 1440) + 1440) % 1440; out.wake = ((b % 1440) + 1440) % 1440; }
     }
-    const nights = items.filter(x => x.night).map(x => x.night);
+    const nights = items.filter(x => x.night).map(x => fitNight(x.night));
     if (nights.length) {
       // Several sources for the same night (watch + phone): keep the longest, never add them up.
       const n = nights.reduce((a, b) => (b.total > a.total ? b : a));
@@ -200,18 +314,13 @@
       out.coreH = n.core !== null && n.core !== undefined ? round1(n.core) : null;
       out.awakeH = n.awake !== null && n.awake !== undefined ? round1(n.awake) : null;
     } else {
-      const segs = items.filter(x => x.seg).map(x => x.seg);
-      if (segs.length) {
-        const by = {};
-        segs.forEach(s => { by[s.stage] = (by[s.stage] || 0) + s.h; });
-        const staged = (by.core || 0) + (by.deep || 0) + (by.rem || 0);
-        const asleep = staged > 0 ? staged : (by.asleep || by.asleepunspecified || 0);
-        if (asleep > 0) out.sleepH = round1(asleep);
-        if (by.deep) out.deepH = round1(by.deep);
-        if (by.rem) out.remH = round1(by.rem);
-        if (by.core) out.coreH = round1(by.core);
-        if (by.awake) out.awakeH = round1(by.awake);
-      }
+      const by = stageHours(oneNight(rec.sleep));
+      const asleep = asleepH(by);
+      if (asleep > 0) out.sleepH = round1(asleep);
+      if (by.deep) out.deepH = round1(by.deep);
+      if (by.rem) out.remH = round1(by.rem);
+      if (by.core) out.coreH = round1(by.core);
+      if (by.awake) out.awakeH = round1(by.awake);
     }
     return out;
   }
@@ -246,14 +355,11 @@
     const rec = store && store.days && store.days[day];
     if (!rec || !rec.sleep) return [];
     const out = [];
-    for (const [k, x] of Object.entries(rec.sleep)) {
-      if (!x || !x.seg) continue;
-      const p = k.split('|');   // seg|stage|start|end
-      const stage = p[1] === 'asleep' || p[1] === 'asleepunspecified' ? 'core' : p[1];
+    for (const p of oneNight(rec.sleep)) {
+      const stage = p.stage === 'asleep' || p.stage === 'asleepunspecified' ? 'core' : p.stage;
       if (!['deep', 'core', 'rem', 'awake'].includes(stage)) continue;
-      const a = wallMin(p[2]), b = wallMin(p[3]);
-      if (a === null || b === null || b <= a) continue;
-      out.push({ stage, a, b });
+      const a = Math.round(p.a + p.off), b = Math.round(p.b + p.off);
+      if (b > a) out.push({ stage, a, b });
     }
     if (!out.length) return [];
     const t0 = Math.min(...out.map(s => s.a)), base = t0 - (t0 % 1440);
@@ -389,7 +495,7 @@
     return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
   }
 
-  const VeloHealth = { parsePayload, merge, summarizeDay, daily, sleepSegments, compact, readiness, dayFlags, periodAverages, baselines, emptyStore, fmtH, addDays, MIN_NIGHTS };
+  const VeloHealth = { parsePayload, merge, summarizeDay, fitNight, fitSummary, daily, sleepSegments, compact, readiness, dayFlags, periodAverages, baselines, emptyStore, fmtH, addDays, MIN_NIGHTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = VeloHealth;
   if (root) root.VeloHealth = VeloHealth;
 })(typeof window !== 'undefined' ? window : null);
