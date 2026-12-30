@@ -208,10 +208,14 @@ async function runAgainst(kind, pwsh, mock, appPort) {
     check(`${tag}: backup rejects non-Apex data, non-gzip, wrong type and other websites`, junk.status === 400 && notGz.status === 400 && wrongType.status === 415 && evilOrigin.status === 403);
     const dl = await fetch(`${base}/data/backups/${b1.name}`);
     check(`${tag}: backups are never served`, dl.status === 404);
-    for (let i = 0; i < 15; i++) { await postBackup(gz({ app: 'APEX VELO LAB', i })); await new Promise(r => setTimeout(r, 1010)); }
+    // 14 older backups are already there; names count whole seconds, so the next real one waits for a new second.
+    const old = Array.from({ length: 14 }, (_, i) => `apex_velo_backup_2001-01-${String(i + 1).padStart(2, '0')}_000000.json.gz`);
+    old.forEach(n => fs.writeFileSync(path.join(dir, 'data', 'backups', n), gz({ app: 'APEX VELO LAB' })));
+    await new Promise(r => setTimeout(r, 1010));
+    const b2 = await (await postBackup(gz({ app: 'APEX VELO LAB', i: 2 }))).json();
     const names = fs.readdirSync(path.join(dir, 'data', 'backups'));
     const st = await (await fetch(`${base}/api/backup`)).json();
-    check(`${tag}: keeps the newest 14 backups, no temp files left`, names.filter(n => /\.json\.gz$/.test(n)).length === 14 && !names.some(n => /\.tmp$/.test(n)) && st.count === 14 && st.latest && st.latest.name === names.filter(n => /\.json\.gz$/.test(n)).sort().pop(), `${names.length} files`);
+    check(`${tag}: keeps the newest 14 backups, no temp files left`, names.filter(n => /\.json\.gz$/.test(n)).length === 14 && names.includes(b1.name) && names.includes(b2.name) && b1.name !== b2.name && !names.includes(old[0]) && !names.includes(old[1]) && names.includes(old[2]) && !names.some(n => /\.tmp$/.test(n)) && st.count === 14 && st.latest && st.latest.name === names.filter(n => /\.json\.gz$/.test(n)).sort().pop(), `${names.length} files`);
     check(`${tag}: backups never contact Strava`, mock.log.length === logBeforeBackups);
     results.backupStatusKeys = Object.keys(st).sort().join(',');
 
@@ -259,7 +263,7 @@ async function runAgainst(kind, pwsh, mock, appPort) {
     const ext = Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal);
     const isPrivate = (ip) => /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
     if (ext && !isPrivate(ext.address)) {
-      const outside = await fetch(`http://${ext.address}:${appPort}/api/strava/status`, { headers: { Host: `localhost:${appPort}` } }).catch(() => null);
+      const outside = await new Promise(r => { http.get({ host: ext.address, port: appPort, path: '/api/strava/status', headers: { Host: `localhost:${appPort}` } }, rs => { rs.resume(); r({ status: rs.statusCode }); }).on('error', () => r(null)); }); // fetch() drops Host
       if (outside) check(`${tag}: a client outside the home network is refused even with Host: localhost`, outside.status === 403, `status ${outside.status} from ${ext.address}`);
       else console.log(`SKIP: ${tag} does not listen on ${ext.address} (localhost only) - nothing outside can connect`);
     } else console.log('SKIP: no non-private network address on this machine to test the client check from');

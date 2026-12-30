@@ -516,8 +516,9 @@ The mixins extend `VeloApp.prototype` with `Object.assign` and load after `app.j
 
 Run `npm test` for Node checks. For browser checks, install optional development dependencies with `npm install`; install bundled Chromium with `npx playwright install chromium` if needed. Windows uses installed Edge by default.
 
-- `npm run test:browser`: fresh installation, preservation of existing profiles/rides/health data, local archive loading and demo isolation.
-- `npm run test:suite`: the comprehensive browser suite with generated synthetic fixtures and isolated storage. No personal archive or expected failing checks.
+- `npm run test:browser`: every browser test, four at a time (about a minute). `npm run test:browser -- plan` runs the ones with "plan" in the name; `APEX_TEST_WORKERS` changes how many run at once.
+- `npm run test:all`: the Node checks and every browser test.
+- `npm run test:suite`: only the in-app suite, with generated synthetic fixtures and isolated storage. No personal archive or expected failing checks.
 - `npm run check:share`: scan tracked release contents for common private files and credentials. Historical commits need a separate review.
 
 See [development setup](LOCAL-SETUP.md#development-checks). The checks simulate sensors and services; they do not certify physical hardware or third-party account permissions.

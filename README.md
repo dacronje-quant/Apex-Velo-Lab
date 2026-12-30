@@ -126,7 +126,7 @@ Everything here is optional. Without an API key the app builds workouts and trai
 
 ## Development
 
-`npm test` runs the Node checks with Node 24+. For browser checks: `npm install`, then `npm run test:storage`, `npm run test:browser` and `npm run test:suite`. `npm run check:share` scans the tracked files for secrets and private data before a release. See [development checks](docs/LOCAL-SETUP.md#development-checks) and [SQLite verification](docs/SQLITE-VERIFICATION.md).
+`npm test` runs the Node checks with Node 24+. For browser checks: `npm install`, then `npm run test:browser`, or `npm run test:all` for everything. `npm run check:share` scans the tracked files for secrets and private data before a release. See [development checks](docs/LOCAL-SETUP.md#development-checks) and [SQLite verification](docs/SQLITE-VERIFICATION.md).
 
 ## Licence
 

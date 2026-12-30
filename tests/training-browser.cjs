@@ -39,7 +39,7 @@ const plan = (page) => page.evaluate(() => app.trainingState());
 const add = (page, rec) => page.evaluate(async (r) => { app.completedWorkouts = [r, ...app.completedWorkouts]; await app.saveHistory(); await VeloStorage.flush(); }, rec);
 
 (async () => {
-  const server = await fixture(), browser = await chromium.launch();
+  const server = await fixture(), browser = await chromium.launch(require('./browser-options.cjs'));
   try {
     const page = await open(browser, server.base, { width: 1440, height: 1000 });
     await page.evaluate(async (rides) => { app.completedWorkouts = rides; await app.saveHistory(); await VeloStorage.flush(); }, history());

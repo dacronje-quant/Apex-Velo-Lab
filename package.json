@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node server.js --open",
     "test": "node scripts/run-tests.cjs",
-    "test:browser": "node tests/public-local-browser.cjs",
+    "test:browser": "node scripts/run-browser-tests.cjs",
+    "test:all": "node scripts/run-tests.cjs && node scripts/run-browser-tests.cjs",
     "test:suite": "node tests/erg-browser.cjs --suite",
     "test:storage": "node --test tests/sqlite-store.test.js tests/sqlite-api.test.js && node tests/sqlite-browser.cjs",
     "check:share": "node scripts/check-share.cjs"

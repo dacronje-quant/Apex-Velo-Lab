@@ -50,8 +50,26 @@ class VeloTraining {
 
   // ------------------------------------------------------------------ dates --
   // Days are plain YYYY-MM-DD keys; noon UTC keeps the arithmetic clear of clock changes.
-  static ms(day) { return Date.parse(`${day}T12:00:00Z`); }
-  static addDays(day, n) { return new Date(VeloTraining.ms(day) + n * 86400000).toISOString().slice(0, 10); }
+  // Placing a week compares the same few days thousands of times, so each is read and written out once.
+  static _ms = new Map();
+  static _days = new Map();
+  static ms(day) {
+    let t = VeloTraining._ms.get(day);
+    if (t !== undefined) return t;
+    t = Date.parse(`${day}T12:00:00Z`);
+    if (VeloTraining._ms.size > 20000) VeloTraining._ms.clear();
+    VeloTraining._ms.set(day, t);
+    return t;
+  }
+  static addDays(day, n) {
+    const t = VeloTraining.ms(day) + n * 86400000;
+    let out = VeloTraining._days.get(t);
+    if (out !== undefined) return out;
+    out = new Date(t).toISOString().slice(0, 10);
+    if (VeloTraining._days.size > 20000) VeloTraining._days.clear();
+    VeloTraining._days.set(t, out);
+    return out;
+  }
   static diff(a, b) { return Math.round((VeloTraining.ms(b) - VeloTraining.ms(a)) / 86400000); }
   static dow(day) { return (new Date(VeloTraining.ms(day)).getUTCDay() + 6) % 7; }
   static mondayOf(day) { return VeloTraining.addDays(day, -VeloTraining.dow(day)); }
