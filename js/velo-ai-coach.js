@@ -197,7 +197,7 @@ class VeloAiCoach {
   // ---------------------------------------------------------------- context --
   getPhysiologicalContext(targetFocus = 'auto', durationMin = 45, goal = 'ftp', notes = '', lookbackDays = this.lookbackDays) {
     const profile = this.app.activeProfile || { name: 'Rider', ftp: 185, weightKg: 75, maxHr: 175 };
-    const all = this.app.completedWorkouts || [];
+    const all = this.app.countedWorkouts ? this.app.countedWorkouts() : this.app.completedWorkouts || [];
     // Strength sessions add fatigue (per the app's toggle) but are not rides.
     const pmc = this.app.analytics.calculatePmcHistory(all, 0, this.app.pmcOpts ? this.app.pmcOpts() : {});
     const workouts = all.filter(w => VeloMetrics.isCycling(w));
@@ -508,7 +508,7 @@ class VeloAiCoach {
   insightAdvice(ctx, focus) {
     const ins = ctx.insight || {};
     const out = [];
-    const faded = ins.lastHard && ins.lastHard.diag.some(l => /faded|under target|drift/.test(l));
+    const faded = ins.lastHard && ins.lastHard.diag.some(l => /faded|under target|heart rate rose/.test(l));
     if (faded && ['vo2max', 'threshold', 'sweetspot'].includes(focus)) out.push('You faded towards the end of your last hard ride. Start steadily and eat before you run low on energy.');
     const d = ins.drift || [];
     if (d.length >= 2) {

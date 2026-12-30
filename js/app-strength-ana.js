@@ -151,6 +151,7 @@
           },
           options: {
             responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+            interaction: { mode: 'index', intersect: false },
             onClick: (evt, els) => { if (els && els.length) this.showStrengthWeekSessions(els[0].index); },
             onHover: (evt, els) => { if (evt?.native?.target) evt.native.target.style.cursor = els?.length ? 'pointer' : 'default'; },
             scales: {
@@ -209,32 +210,17 @@
           },
           options: {
             responsive: true, maintainAspectRatio: false, animation: { duration: 280 },
-            interaction: { mode: 'nearest', intersect: true },
+            interaction: { mode: 'nearest', axis: 'x', intersect: false },
             onClick: (evt, els) => {
               if (!els || !els.length || !this._strLiftPoints) return;
-              const hit = els.find(e => e.datasetIndex === 1) || els[0];
+              const hit = els.find(e => e.datasetIndex === 1);
+              if (!hit || !this.chartOpens(evt, this.strLiftChart, hit)) return;
               const pt = this._strLiftPoints[hit.index];
               if (pt && pt.workoutId) this.showRideSummaryById(pt.workoutId);
             },
             onHover: (evt, els) => { if (evt?.native?.target) evt.native.target.style.cursor = els?.length ? 'pointer' : 'default'; },
             scales: {
-              x: {
-                type: 'linear',
-                grid: { display: false },
-                border: { display: false },
-                ticks: {
-                  color: theme.INK.muted,
-                  maxTicksLimit: 7,
-                  maxRotation: 0,
-                  callback: (val) => {
-                    const d = new Date(val);
-                    if (isNaN(d)) return '';
-                    return this.progWeeks === 0
-                      ? d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' })
-                      : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-                  }
-                }
-              },
+              x: theme.timeAxis ? theme.timeAxis({ grid: { display: false } }) : { type: 'linear' },
               y: theme.axis({ grace: '10%', ticks: { color: theme.INK.muted, maxTicksLimit: 6, callback: compactTick }, title: { display: true, text: 'kg', color: theme.INK.muted } })
             },
             plugins: {
@@ -242,8 +228,9 @@
               tooltip: {
                 filter: (item) => item.datasetIndex !== 2,
                 callbacks: {
+                  footer: () => this.chartOpensHint('the workout'),
                   title: (items) => {
-                    const item = items && items[0];
+                    const item = items && items.find(i => i.datasetIndex === 1);
                     const pt = item && this._strLiftPoints && this._strLiftPoints[item.dataIndex];
                     if (!pt) return '';
                     const d = new Date(pt.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
@@ -435,14 +422,16 @@
       const title = this.strSelectedLift;
       document.querySelectorAll('#strLiftPills .preset-pill').forEach(b => b.classList.toggle('active', b.dataset.lift === title));
 
-      const pts = S().exerciseProgression(all, title, days);
+      // A session without an estimated 1RM has no dot, so every series keeps the same index per session.
+      const every = S().exerciseProgression(all, title, days);
+      const pts = every.filter(p => p.e1rmKg > 0 && Number.isFinite(Date.parse(p.date)));
       this._strLiftPoints = pts;
 
       const chip = document.getElementById('strLiftChip');
       if (chip) {
         const bestE1 = pts.reduce((m, p) => Math.max(m, p.e1rmKg || 0), 0);
-        const bestW = pts.reduce((m, p) => Math.max(m, p.bestWeightKg || 0), 0);
-        chip.textContent = bestE1 > 0 ? `Best e1RM ${bestE1} kg · top ${bestW} kg (${pts.length} sessions)` : `${pts.length} session${pts.length === 1 ? '' : 's'}`;
+        const bestW = every.reduce((m, p) => Math.max(m, p.bestWeightKg || 0), 0);
+        chip.textContent = bestE1 > 0 ? `Best e1RM ${bestE1} kg · top ${bestW} kg (${every.length} sessions)` : `${every.length} session${every.length === 1 ? '' : 's'}`;
       }
       if (!this.strLiftChart) return;
 

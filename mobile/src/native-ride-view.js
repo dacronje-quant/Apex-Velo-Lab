@@ -470,14 +470,14 @@ export class RideView {
     return !fresh.pedals && !fresh.trainer && (Number(this.text('valHeartRate')) || 0) > 0;
   }
 
-  /** Live Pw:HR decoupling of this ride so far (js/velo-insight.js; it needs 20 steady minutes with HR). */
+  /** Live heart-rate drift so far (js/velo-insight.js): 20 steady minutes after the warm-up, or matching efforts of an interval ride. */
   hrDrift() {
     const app = this.app, I = this.win.VeloInsight;
     if (!app || !I || !Array.isArray(app.recordedSamples)) return '--';
     const now = Math.floor(Date.now() / 5000);
     if (this._driftAt === now) return this._drift;
     this._driftAt = now;
-    const d = I.decoupling(app.recordedSamples);
+    const d = I.hrDrift(app.recordedSamples);
     this._drift = d.status === 'ok' ? `${d.pct > 0 ? '+' : ''}${Number(d.pct).toFixed(1)}%` : d.status === 'no-hr' ? 'no HR' : d.status === 'too-short' ? 'after 20 min' : 'not steady';
     return this._drift;
   }

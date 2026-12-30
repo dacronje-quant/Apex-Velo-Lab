@@ -499,6 +499,7 @@ main { padding: 18px clamp(12px, 2vw, 28px) 48px; max-width: 1760px; margin: 0 a
 .lg-hr, .lg-atl { background: #ff5c86; }
 .lg-tss { background: rgba(148, 163, 184, 0.55); height: 8px; width: 8px; }
 .lg-pr { background: #9b7bff; }
+.lg-alltime { background: #e4e9ff; }
 
 /* Polar & balance */
 .polar-container { display: flex; flex-direction: column; gap: 12px; }
@@ -584,6 +585,11 @@ main { padding: 18px clamp(12px, 2vw, 28px) 48px; max-width: 1760px; margin: 0 a
 .strength-lifts-sub { font-size: 11px; color: var(--text-3); margin-top: 2px; }
 .str-lift-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; margin-bottom: 12px; }
 .str-lift-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.str-lift-pills .preset-pill { min-height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-full); background: rgba(255, 255, 255, 0.05); color: var(--text-2); font: 600 12px var(--font-sans); cursor: pointer; }
+.str-lift-pills .preset-pill:hover { color: var(--text-1); background: rgba(255, 255, 255, 0.1); }
+.str-lift-pills .preset-pill.active { color: var(--text-1); background: rgba(255, 92, 134, 0.2); border-color: rgba(255, 92, 134, 0.6); }
+.ride-sel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 32px; margin-top: 8px; font-size: 12.5px; color: var(--text-2); }
+.ride-sel b { color: var(--text-1); }
 .str-lift-bar .input-field { width: auto; min-width: 220px; max-width: 100%; }
 .row-active td { background: rgba(124, 200, 255, 0.06); }
 .sortable-th { cursor: pointer; user-select: none; }
@@ -635,8 +641,6 @@ main { padding: 18px clamp(12px, 2vw, 28px) 48px; max-width: 1760px; margin: 0 a
 .record-row small { color: var(--text-3); text-align: right; }
 button.record-row:hover { background: rgba(148, 163, 184, 0.06); border-color: var(--line); }
 
-.mmp-scrub { margin-top: 10px; }
-.mmp-scrub input[type="range"] { width: 100%; accent-color: var(--violet); }
 .mmp-scrub-readout { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .scrub-cell { display: flex; flex-direction: column; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-sunk); border: 1px solid var(--line); }
 .scrub-cell span { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
@@ -937,7 +941,7 @@ body.zen-mode { overflow: hidden; }
 .zen-countdown-hero { font-size: clamp(48px, 7vh, 72px); font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 .zen-countdown-sub { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-3); margin: 4px 0 10px; }
 .zen-progress-track { width: 100%; height: 6px; border-radius: 3px; background: var(--bg-3); overflow: hidden; }
-.zen-progress-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #4aa8ff, var(--cyan)); transition: width 1s linear; }
+.zen-progress-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #4aa8ff, var(--cyan)); }
 .zen-secondary-strip { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 12px; width: min(900px, 94vw); }
 .zen-sec-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 12px; min-height: 136px; border-radius: var(--radius-lg); background: rgba(15, 23, 42, 0.7); border: 1px solid var(--line); overflow: hidden; transition: border-color .4s, background .4s; }
 .zen-sec-tile .lbl { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-3); position: relative; }
@@ -1356,7 +1360,7 @@ details.menu > summary::-webkit-details-marker { display: none; }
 .tile .tile-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin: 4px 0 2px; }
 .tile .tile-val { font-size: 26px; font-weight: 800; color: var(--text-1); line-height: 1.1; white-space: nowrap; }
 .tile .tile-val small { font-size: 12px; font-weight: 600; color: var(--text-3); margin-left: 3px; }
-.tile .spark { width: 44%; max-width: 120px; height: 30px; flex: none; }
+.tile .spark { flex: 0 1 44%; min-width: 0; max-width: 120px; height: 30px; }
 .tile .tile-delta { font-size: 12px; font-weight: 600; }
 .tile-delta.good, .pp-delta.good { color: var(--lime); }
 .tile-delta.bad, .pp-delta.bad { color: var(--amber); }
@@ -1471,15 +1475,15 @@ details.menu > summary::-webkit-details-marker { display: none; }
 .lg-ftp { background: repeating-linear-gradient(90deg, rgba(148, 163, 184, 0.75) 0 5px, transparent 5px 8px); }
 .lg-session { background: #e11d48; }
 
-.pdc-card .mmp-scrub input[type="range"] { accent-color: #4aa8ff; }
 .mmp-scrub-readout { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
 .scrub-cell { position: relative; min-width: 0; }
 .scrub-cell[data-series]::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; }
 .scrub-cell[data-series="range"]::before { background: #4aa8ff; }
-.scrub-cell[data-series="all"]::before { background: #7c3aed; }
+.scrub-cell[data-series="all"]::before { background: #e4e9ff; }
 .scrub-cell[data-series="prev"]::before { background: #64748b; }
 .scrub-cell[data-series="model"]::before { background: #d97706; }
 .scrub-cell[data-series="live"]::before { background: #e11d48; }
+.scrub-cell b.neg { color: var(--rose); }
 .scrub-cell small { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; min-height: 16px; }
 .scrub-cell .link-btn { font-size: 11px; }
 .scrub-empty { grid-column: 1 / -1; font-size: 12.5px; color: var(--text-2); padding: 10px 12px; border-radius: var(--radius-sm); border: 1px dashed var(--line-strong); }
@@ -1574,7 +1578,7 @@ details.menu > summary::-webkit-details-marker { display: none; }
 .wbal-unit { font-size: 13px; color: var(--text-3); font-weight: 600; }
 .wbal-pct { margin-left: auto; font-size: 15px; font-weight: 700; color: var(--text-2); }
 .wbal-track { position: relative; height: 12px; margin: 10px 0 8px; border-radius: 6px; background: rgba(148, 163, 184, 0.1); overflow: hidden; }
-.wbal-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 6px; background: linear-gradient(90deg, #7c3aed, #a78bfa); transition: width .6s var(--ease), background .3s; }
+.wbal-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 6px; background: linear-gradient(90deg, #7c3aed, #a78bfa); transition: background .3s; }
 .wbal-fill[data-level="mid"] { background: linear-gradient(90deg, #b45309, #fbbf24); }
 .wbal-fill[data-level="low"] { background: linear-gradient(90deg, #be123c, #fb7185); }
 .wbal-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--text-2); line-height: 1.45; }
@@ -1762,7 +1766,7 @@ main { max-width: 1640px; padding-top: 22px; }
 .ss-now .interval-name { font-size: 26px; line-height: 1.15; white-space: normal; overflow: visible; margin: 0; text-wrap: balance; }
 .ss-now .countdown { font-size: 92px; font-weight: 300; line-height: 0.95; letter-spacing: -0.06em; }
 .ss-step-progress { height: 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
-.ss-step-progress i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--zone-a), var(--zone-b)); box-shadow: 0 0 14px var(--zone-a); transition: width .9s linear; }
+.ss-step-progress i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--zone-a), var(--zone-b)); box-shadow: 0 0 14px var(--zone-a); }
 .ss-next { display: flex; align-items: center; gap: 10px; padding: 13px 15px; border-radius: 18px; background: rgba(255, 255, 255, 0.05); font-size: 14px; }
 .ss-next-lbl { font-size: 11px; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase; color: rgba(241, 244, 255, 0.64); }
 .ss-next b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1823,14 +1827,13 @@ main { max-width: 1640px; padding-top: 22px; }
 .wbal-card > :not(.ss-liquid) { position: relative; z-index: 1; }
 .ss-right .wbal-card .wbal-foot { margin-top: auto; }
 .ss-liquid { position: absolute; left: 0; right: 0; bottom: 0; height: 0; z-index: 0; pointer-events: none;
-  background: linear-gradient(180deg, rgba(140, 220, 255, 0.3), rgba(70, 105, 255, 0.12)); transition: height .9s var(--ease), background .4s; }
+  background: linear-gradient(180deg, rgba(140, 220, 255, 0.3), rgba(70, 105, 255, 0.12)); transition: background .4s; }
 .ss-liquid[data-level="mid"] { background: linear-gradient(180deg, rgba(255, 190, 74, 0.3), rgba(255, 138, 61, 0.1)); }
 .ss-liquid[data-level="low"] { background: linear-gradient(180deg, rgba(255, 107, 138, 0.32), rgba(255, 46, 99, 0.1)); }
-.ss-wave { position: absolute; left: 0; top: -11px; width: 200%; height: 12px; animation: ssWave 4s linear infinite; }
+.ss-wave { position: absolute; left: 0; top: -11px; width: 200%; height: 12px; }
 .ss-wave path { fill: rgba(140, 220, 255, 0.3); transition: fill .4s; }
 .ss-liquid[data-level="mid"] .ss-wave path { fill: rgba(255, 190, 74, 0.3); }
 .ss-liquid[data-level="low"] .ss-wave path { fill: rgba(255, 107, 138, 0.32); }
-@keyframes ssWave { to { transform: translateX(-50%); } }
 .wbal-value { font-size: 42px; font-weight: 500; letter-spacing: -0.05em; }
 .wbal-track { height: 6px; background: rgba(255, 255, 255, 0.08); }
 
@@ -1927,23 +1930,14 @@ body.focus-mode .ss-hero #valInstantPower { font-size: clamp(100px, 9vw, 150px);
    for the numbers people read at a glance. Visual only.
    ========================================================================== */
 
-/* The zone light drifts very slowly, like air moving over the bike */
-/* The pools of light move, not the layer: the layer stays exactly screen-sized, so it can never
-   make the page scrollable (iOS Safari counts oversized fixed layers as scrollable area). */
-@property --ss-dx { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
-@property --ss-dy { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+/* The zone light. It stands still: moving it repainted the whole screen on every frame, on every page. The layer stays
+   exactly screen-sized, so it can never make the page scrollable (iOS Safari counts oversized fixed layers). */
 body::before {
   inset: 0;
   background:
-    radial-gradient(1100px 760px at calc(4% + var(--ss-dx)) calc(-14% + var(--ss-dy)), color-mix(in srgb, var(--zone-a) 52%, transparent), transparent 70%),
-    radial-gradient(980px 760px at calc(104% - var(--ss-dx)) calc(6% + var(--ss-dy)), color-mix(in srgb, var(--zone-b) 38%, transparent), transparent 70%),
-    radial-gradient(1200px 800px at calc(40% + var(--ss-dx)) calc(120% - var(--ss-dy)), rgba(61, 99, 255, 0.26), transparent 70%);
-  animation: ssDrift 46s ease-in-out infinite alternate;
-}
-@keyframes ssDrift {
-  0% { --ss-dx: 0%; --ss-dy: 0%; }
-  50% { --ss-dx: 6%; --ss-dy: 5%; }
-  100% { --ss-dx: -4%; --ss-dy: 9%; }
+    radial-gradient(1100px 760px at 4% -14%, color-mix(in srgb, var(--zone-a) 52%, transparent), transparent 70%),
+    radial-gradient(980px 760px at 104% 6%, color-mix(in srgb, var(--zone-b) 38%, transparent), transparent 70%),
+    radial-gradient(1200px 800px at 40% 120%, rgba(61, 99, 255, 0.26), transparent 70%);
 }
 
 /* Page entrance */

@@ -63,6 +63,19 @@
       return cache.get(key);
     },
 
+    /** Drift of any ride: { kind: 'steady' | 'intervals', ... } or { status, why }. The 5% bands belong to 'steady' only. */
+    rideDrift(r) {
+      const steady = this.rideDecoupling(r);
+      if (steady.status !== 'not-steady') return VeloInsight.driftOf(steady, null);
+      const cache = this._ivDriftCache || (this._ivDriftCache = new Map());
+      const key = `${r.id}|${VeloRideSummary.count(r)}`;
+      if (!cache.has(key)) {
+        const s = !VeloInsight.hasSamples(r) && VeloRideSummary.get(r);
+        cache.set(key, s ? s.ivDrift : VeloInsight.intervalDrift(r.samples));
+      }
+      return VeloInsight.driftOf(steady, cache.get(key));
+    },
+
     /** VeloInsight.intervalRows of a ride at this FTP, from its samples or its summary. */
     rideIntervalRows(r, ftp) {
       const s = !VeloInsight.hasSamples(r) && VeloRideSummary.get(r);
@@ -101,7 +114,7 @@
       const mix = (s) => { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } };
       for (const r of this.completedWorkouts || []) {
         if (!r) continue;
-        mix(String(r.id)); mix(String(r.date)); mix(String(VeloRideSummary.count(r))); mix(String(r.ftpAtRide || ''));
+        mix(String(r.id)); mix(String(r.date)); mix(String(VeloRideSummary.count(r))); mix(String(r.ftpAtRide || '')); mix(String((r.strava && r.strava.activityId) || r.stravaActivityId || ''));
       }
       return `${(this.completedWorkouts || []).length}:${h >>> 0}`;
     },

@@ -265,11 +265,11 @@
     return { n, r: sxy / Math.sqrt(sxx * syy), slope, intercept: my - slope * mx };
   }
 
-  /** "Weak", "moderate" or "strong" link in words; under |r| 0.1 (or too few days) there is none to speak of. */
+  /** "Weak", "moderate" or "strong" link in words; under |r| 0.1, or within chance for this many days (2/sqrt n), there is none to speak of. */
   function linkWords(c) {
     if (!c) return { strength: 'none', text: 'Not enough days with both values yet.' };
     const a = Math.abs(c.r);
-    const strength = c.n < 10 ? 'unclear' : a < 0.1 ? 'none' : a < 0.3 ? 'weak' : a < 0.5 ? 'moderate' : 'strong';
+    const strength = c.n < 10 ? 'unclear' : a < Math.max(0.1, 2 / Math.sqrt(c.n)) ? 'none' : a < 0.3 ? 'weak' : a < 0.5 ? 'moderate' : 'strong';
     return { strength, dir: c.r > 0 ? 'up' : 'down' };
   }
 
