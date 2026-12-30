@@ -715,14 +715,22 @@ class VeloStravaSync {
       if (was && was !== now) errs.push(`app ride ${r.id} would lose its Strava link`);
       if (!was && now !== linkIds.get(r.id)) errs.push(`app ride ${r.id} got an unexpected link`);
     });
-    const seen = new Map();
-    const appLinked = new Set(after.filter(S.isAppNative).map(S.linkOf).filter(Boolean));
-    after.filter(S.isStravaRecord).forEach(r => {
-      const sid = String(r.stravaActivityId);
-      if (seen.has(sid)) errs.push(`Strava activity ${sid} imported twice`);
-      seen.set(sid, r);
-      if (appLinked.has(sid)) errs.push(`Strava activity ${sid} is both imported and linked to a ride`);
-    });
+    // A sync must not make doubles. Ones that were there before (a merged backup or phone sync can bring them) and that
+    // this sync leaves alone are no reason to refuse it: a sync whose range covers them removes the imported copy.
+    const doubles = (list) => {
+      const twice = new Set(), both = new Set(), seen = new Set();
+      const appLinked = new Set(list.filter(S.isAppNative).map(S.linkOf).filter(Boolean));
+      list.filter(S.isStravaRecord).forEach(r => {
+        const sid = String(r.stravaActivityId);
+        if (seen.has(sid)) twice.add(sid);
+        seen.add(sid);
+        if (appLinked.has(sid)) both.add(sid);
+      });
+      return { twice, both };
+    };
+    const had = doubles(before), has = doubles(after);
+    has.twice.forEach(sid => { if (!had.twice.has(sid)) errs.push(`Strava activity ${sid} imported twice`); });
+    has.both.forEach(sid => { if (!had.both.has(sid)) errs.push(`Strava activity ${sid} is both imported and linked to a ride`); });
     before.filter(S.isStravaRecord).forEach(r => {
       if (!S.inRange(r.date, plan.range) && afterById.get(r.id) !== r) errs.push(`record ${r.id} outside the range would change`);
     });

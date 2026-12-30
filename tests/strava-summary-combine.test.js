@@ -90,3 +90,31 @@ test('Strava streams fill absent local recordings while existing samples always 
   assert.equal(retry.hasChanges, false);
   assert.deepEqual(json(S.streamCandidates(retry)), ['123']);
 });
+
+test('doubles from before the sync do not block it, new ones do, and a range that covers them removes the import', () => {
+  const imported = S.toRecord(activity, {});
+  const today = { ...activity, id: '999', name: 'New ride', start_date: '2026-12-28T17:46:27Z', start_date_local: undefined };
+  const later = S.rangeFor({ mode: 'custom', from: '2026-12-20', to: '2026-12-30' });
+  const history = [ride, imported]; // the same session twice: linked on the recorded ride and imported
+
+  const p = S.plan({ history, activities: [today], range: later });
+  assert.equal(p.new.length, 1);
+  const next = S.nextState(history, p).history;
+  assert.equal(next.length, 3);
+  assert.ok(next.includes(ride) && next.includes(imported));
+  assert.deepEqual(json(S.validate(history, next, p)), []);
+
+  // The sync itself may still never make one.
+  const only = S.plan({ history: [ride], activities: [today], range: later });
+  const wrong = [...S.nextState([ride], only).history, imported];
+  assert.ok(S.validate([ride], wrong, only).some(e => /both imported and linked/.test(e)));
+  const again = [...next, { ...p.new[0].record, id: 'strava_999_copy' }];
+  assert.ok(S.validate(history, again, p).some(e => /imported twice/.test(e)));
+
+  // In range: the recorded ride stays, its imported copy goes.
+  const covering = S.plan({ history, activities: [activity], range });
+  const cleaned = S.nextState(history, covering);
+  assert.deepEqual(json(cleaned.del), [imported.id]);
+  assert.deepEqual(json(cleaned.history.map(r => r.id)), ['hf']);
+  assert.deepEqual(json(S.validate(history, cleaned.history, covering)), []);
+});
