@@ -1606,6 +1606,15 @@ FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed o
       await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
       assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sport}, ${sky}, ${r}: readable`);
     }
+    // Each day has its own hills: the long headline of an event stays readable whether or not they stand before the sun.
+    if (sport === 'event') for (const sky of ['dawn', 'day', 'dusk', 'night']) {
+      await page.evaluate((k) => { ApexNative.scene.choice = k; ApexNative.shell.go('train/my'); scrollTo(0, 0); }, sky);
+      await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      for (let day = 0; day < 24; day++) {
+        await page.evaluate((n) => { const scene = ApexNative.scene; scene.refresh(true); scene.spec.seed = n * 37 + 1; scene.paint(); }, day);
+        assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `event, ${sky}, landscape ${day}: readable`);
+      }
+    }
     if (sport === 'lift') {
       // The coach, without an AI key: a few plain words become a change that waits for a yes.
       await page.evaluate(() => ApexNative.shell.go('train/my'));

@@ -190,7 +190,8 @@ function flag(c, x, y, color, ink) {
  *  forest   [{ x (share of the width), h (px), color }]: one tree each
  *  flagAt   share of the width: a small flag on the front ridge
  *  shade    [{ x, y, w, h, large }]: small text stands here, so the landscape is softly darker behind it (4.5:1 for white)
- *  headline 0..1: how much of that shade goes behind large text too (3:1), where a page's headline stands low or in the middle
+ *  headline 0..1: how much of that shade goes behind large text too (3:1), where a page's headline stands low or in the middle;
+ *           1 is a headline that can stand on the sun itself, which needs the same dark under every sky
  *  scrim    0..1: how much the sky is darkened behind text on the left
  */
 export function drawScene(c, w, h, { sky = 'night', seed = 1, horizon = h, tall = 60, near, mid, span = [0, 1], sun = null, figure = null, figures = null, forest = null, flagAt = null, shade = [], headline = 0, scrim = 0 } = {}) {
@@ -249,7 +250,7 @@ export function drawScene(c, w, h, { sky = 'night', seed = 1, horizon = h, tall 
   c.fillStyle = ground; c.fillRect(0, horizon - tall * .3, w, tall * .3 + 2);
   c.fillStyle = S.ink; c.fillRect(0, horizon, w, h - horizon + 2);
   for (const t of shade) {
-    const rx = t.w * .74 + 14, ry = t.h * (t.large ? .72 : 1.1) + 16, dim = S.shade * (t.large ? headline : 1);
+    const rx = t.w * .74 + 14, ry = t.h * (t.large ? .72 : 1.1) + 16, dim = t.large && headline === 1 ? Math.max(S.shade, .56) : S.shade * (t.large ? headline : 1);
     if (!dim) continue;
     c.save(); c.translate(t.x + t.w / 2, t.y + t.h / 2); c.scale(1, ry / rx);
     const k = c.createRadialGradient(0, 0, 0, 0, 0, rx);
