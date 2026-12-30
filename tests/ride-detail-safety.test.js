@@ -40,7 +40,7 @@ test('the app starts with every ride, without samples but with what the analytic
   assert.equal(state.summariesPending, 0);
   const { sampleSummary, ...a } = state.rides[0];
   assert.deepEqual(a, noSamples(ride('a')));
-  assert.equal(sampleSummary.v, 1); assert.ok(sampleSummary.curve[0] > 200); assert.deepEqual(sampleSummary.ch, ['power', 'hr', 'cadence']);
+  assert.equal(sampleSummary.v, 2); assert.ok(sampleSummary.curve[0] > 200); assert.deepEqual(sampleSummary.ch, ['power', 'hr', 'cadence']);
   assert.equal(state.rides[1].sampleSummary.v, 0, 'three samples are too few for a summary');
   assert.deepEqual(s.rideDetail(['a', 'x', 'b']).rides, [{ id: 'a', samples: samples(1500) }, { id: 'b', samples: samples(3) }]);
 });

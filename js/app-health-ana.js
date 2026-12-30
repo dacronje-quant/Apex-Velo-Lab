@@ -199,8 +199,7 @@
     },
 
     healthTimeAxis(range, extra = {}) {
-      const { INK, axis } = VeloApp.CHART;
-      return axis({ type: 'linear', min: range.x0, max: range.x1, ticks: { color: INK.muted, maxTicksLimit: 7, callback: (v) => new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }, ...extra });
+      return VeloApp.CHART.timeAxis({ min: range.x0, max: range.x1, ...extra });
     },
 
     /** Legend chips above a chart; each toggles every dataset of its metric. */

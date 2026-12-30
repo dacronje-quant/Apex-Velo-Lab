@@ -135,6 +135,39 @@ class VeloDedupe {
 
   static recordedHere(r) { return r.source === 'APEX VELO Cockpit' || r.source === 'recorded'; }
 
+  /** Strava activity a record is (imported from) or is linked to, or ''. */
+  static stravaIdOf(r) { return r ? String((r.strava && r.strava.activityId) || r.stravaActivityId || '') : ''; }
+
+  /**
+   * Copies that totals leave out: records linked to a Strava activity that a better record already stands
+   * for (a HealthFit file and the Strava import of one ride, say). Kept is the one recorded in this app,
+   * else the one with second-by-second power, else the one with more channels, else the one with a
+   * true UTC start (a HealthFit file stores local time as UTC), else the longer one. Two rides recorded here are never copies. Nothing is removed: History still lists every record.
+   */
+  static linkedCopies(rides) {
+    const best = new Map(), out = new Set();
+    const utc = (r) => r.source !== 'HealthFit FIT' && r.localAsUtc !== true;
+    // Second-by-second power, in memory or in the ride's summary: a summary-only import never replaces it.
+    const stream = (r) => VeloDedupe.hasPower(r) && ((Array.isArray(r.samples) && r.samples.length >= 5) || Number(r.sampleSummary && r.sampleSummary.n) >= 5);
+    const better = (a, b) => (VeloDedupe.recordedHere(a) - VeloDedupe.recordedHere(b)) || (stream(a) - stream(b)) || (VeloDedupe.hasPower(a) - VeloDedupe.hasPower(b))
+      || (VeloDedupe.channelCount(a) - VeloDedupe.channelCount(b)) || (utc(a) - utc(b)) || VeloDedupe.compareQuality(a, b);
+    for (const r of rides || []) {
+      const id = VeloDedupe.stravaIdOf(r);
+      if (!id) continue;
+      const key = `${VeloDedupe.familyOf(r)}|${id}`, kept = best.get(key);
+      if (!kept) { best.set(key, r); continue; }
+      if (VeloDedupe.recordedHere(r) && VeloDedupe.recordedHere(kept)) continue; // two rides recorded here are two rides
+      if (better(r, kept) > 0) { out.add(kept); best.set(key, r); } else out.add(r);
+    }
+    return out;
+  }
+
+  /** The records with every linked activity counted once (the same array when there are no copies). */
+  static countOnce(rides) {
+    const copies = VeloDedupe.linkedCopies(rides);
+    return copies.size ? rides.filter(r => !copies.has(r)) : (rides || []);
+  }
+
   /** Activity family of a stored or imported record: activityType (imports, Strava sync), else its sport. */
   static familyOf(r) {
     if (r.activityType) return r.activityType === 'ride' ? 'ride' : r.activityType;

@@ -172,7 +172,9 @@
       requestAnimationFrame(() => {
         this.anaChartsIn(panel).forEach(c => {
           c.resize();
-          if (animate && c.options.animation !== false) { c.reset(); c.update(); }
+          if (c.$stale) c.update('none'); // its data came while it was hidden (js/app-chart-kit.js)
+          // Still waiting = inside a closed fold: never drawn, so there is nothing to replay.
+          if (animate && !c.$stale && c.options.animation !== false) { c.reset(); c.update(); }
         });
       });
 

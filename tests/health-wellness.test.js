@@ -108,7 +108,8 @@ check('correlation: Pearson r and the fitted line; words for its strength', () =
   assert.ok(Math.abs(c.r - 1) < 1e-12); assert.strictEqual(c.slope, 2); assert.strictEqual(c.intercept, 1);
   assert.strictEqual(W.correlate([{ x: 1, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }]), null, 'no spread in x');
   assert.strictEqual(W.linkWords({ r: -0.6, n: 40 }).strength, 'strong');
-  assert.strictEqual(W.linkWords({ r: 0.2, n: 40 }).strength, 'weak');
+  assert.strictEqual(W.linkWords({ r: 0.2, n: 200 }).strength, 'weak');
+  assert.strictEqual(W.linkWords({ r: -0.1, n: 168 }).strength, 'none', 'within chance for 168 days');
   assert.strictEqual(W.linkWords({ r: 0.9, n: 5 }).strength, 'unclear');
 });
 

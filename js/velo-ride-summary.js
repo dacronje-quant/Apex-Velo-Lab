@@ -9,14 +9,14 @@
  * On the PC the server makes them (scripts/ride-summaries.cjs) and keeps them beside the rides, never in them.
  */
 class VeloRideSummary {
-  static VERSION = 1;
+  static VERSION = 2; // 2: heart-rate drift from the steady part, and over matching efforts
 
   /** The summary of a ride with samples (5 or more), else null. */
   static of(ride) {
     const samples = ride && ride.samples;
     if (!Array.isArray(samples) || samples.length < 5) return null;
     const prep = VeloPower.prepare(samples);
-    const hist = new Map();
+    const series = VeloInsight.driftSeries(samples), hist = new Map();
     for (let i = 0; i < prep.n; i++) hist.set(prep.power[i], (hist.get(prep.power[i]) || 0) + 1);
     return {
       v: VeloRideSummary.VERSION,
@@ -24,7 +24,8 @@ class VeloRideSummary {
       pn: prep.n,
       curve: VeloPower.mmp(prep),
       power: [...hist].sort((a, b) => a[0] - b[0]),
-      decoupling: VeloInsight.decoupling(samples),
+      decoupling: VeloInsight.decoupling(samples, series),
+      ivDrift: VeloInsight.intervalDrift(samples, series),
       ef: typeof VeloTrends !== 'undefined' ? VeloTrends.efOf(ride) : null,
       efFtp: Number(ride.ftpAtRide) || 0,
       ftp: VeloInsight.ftpEvidenceBase(samples),

@@ -6,7 +6,7 @@
  * PowerMatch, the cockpit HUD, Zen mode and the single 60 fps render loop.
  *
  * Feature areas live in prototype mixins loaded after this file:
- *   app-analytics.js  - Chart.js charts, PMC explorer, MMP, progression dashboard
+ *   app-analytics.js  - Chart.js charts, PMC explorer, progression dashboard (power curve: app-pdc.js)
  *   app-ana-studio.js - Analytics modules: dock, panels, drill-down, insights, zoom / expand
  *   app-history.js    - history table, ride review, exports, imports, calendar
  *   app-coach.js      - AI coach UI and the workout-architect preview
@@ -125,6 +125,7 @@ class VeloApp {
     if (this.initDevicesUi) this.initDevicesUi();
     this.initCharts();
     if (this.initStrengthAnalytics) this.initStrengthAnalytics();
+    if (this.initRunWalk) this.initRunWalk();
     this.initKeyboardShortcuts();
     this.initCalendarEvents();
     this.initAiCoachUi();
@@ -255,7 +256,7 @@ class VeloApp {
     const wasOpen = m.classList.contains('open');
     m.classList.remove('open');
     if (id === 'hardwareModal' && this.closeDevicesFocus) this.closeDevicesFocus();
-    if (id === 'rideSummaryModal') this.destroyScrubChart();
+    if (id === 'rideSummaryModal') { this._reviewToken = (this._reviewToken || 0) + 1; this.destroyScrubChart(); } // a review still loading stays closed
     if (id === 'stravaSyncModal' && this.releaseSyncDetail && !this._syncBusy) this.releaseSyncDetail();
     if (this._modalStack) {
       const idx = this._modalStack.findIndex(x => x.id === id);
@@ -2184,6 +2185,7 @@ class VeloApp {
     let progress = cur ? before + Math.max(0, cur.duration - this.intervalSecondsRemaining) : total;
     if (this.isPlaying && cur) progress += this.clock.subSecondProgress(); // sub-second interpolation -> smooth motion
     const x = Math.min(w - 1, Math.max(1, (progress / total) * w));
+    this._trackGap = Math.min(500, (total * 500) / (w * dpr)); // ms the playhead needs for half a screen pixel
 
     // Ridden part of the profile in full colour: the bright layer, clipped at the playhead.
     const layer = this.trackCache.canvas;
@@ -2416,12 +2418,12 @@ class VeloApp {
   // ------------------------------------------------------- render loop --
   /** One rAF loop for the playhead and the diagnostics drawer. Idles when hidden. */
   start60FpsLoop() {
-    let lastPanel = 0;
+    let lastPanel = 0, lastTrack = 0;
     const loop = (time) => {
       this.animFrameId = requestAnimationFrame(loop);
       if (document.hidden) return;
 
-      if (this.activeTab === 'cockpit' && !this.isZenMode && this.isPlaying) this.drawIntervalTrack(false);
+      if (this.activeTab === 'cockpit' && !this.isZenMode && this.isPlaying && time - lastTrack >= (this._trackGap || 0)) { lastTrack = time; this.drawIntervalTrack(false); }
       if (time - lastPanel > 500) {
         lastPanel = time;
         if (this.$('hardwareModal')?.classList.contains('open')) this.updateHardwarePanel();
@@ -2823,8 +2825,11 @@ class VeloApp {
     });
   }
 
-  /** Cycling records only (non-cycling Strava activities stay out of power/fitness analytics). */
-  cyclingRides() { return (this.completedWorkouts || []).filter(r => VeloMetrics.isCycling(r)); }
+  /** Every activity once: an activity stored both as a file and as its Strava import counts one time. */
+  countedWorkouts() { return VeloDedupe.countOnce(this.completedWorkouts || []); }
+
+  /** Cycling records only (non-cycling Strava activities stay out of power/fitness analytics), each ride once. */
+  cyclingRides() { return this.countedWorkouts().filter(r => VeloMetrics.isCycling(r)); }
 
   /** PMC options (strength load toggles); defaults when the Strava sync module is absent. */
   pmcOpts() { return this.pmcOptions ? this.pmcOptions() : {}; }

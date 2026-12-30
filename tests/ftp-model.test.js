@@ -34,7 +34,7 @@ test('power vs heart rate read at threshold: the workout-implied FTP', () => {
 
 test('ineligible workouts say why', () => {
   assert.match(F.hrPowerEstimate(P.prepare(ride({ hrOf: () => 140 })), 165, 220).reason, /barely changed|did not rise/);
-  assert.match(F.hrPowerEstimate(P.prepare(ride({ steps: [150, 160] })), 165, 220).reason, /steady minutes/);
+  assert.match(F.hrPowerEstimate(P.prepare(ride({ steps: [150, 160] })), 165, 220).reason, /12 needed/);
   assert.match(F.hrPowerEstimate(P.prepare(ride({ hrOf: (w) => 40 + 0.3 * w })), 175, 220).reason, /under threshold/);
 });
 
@@ -73,4 +73,23 @@ test('build: five histories, B carries the workout-implied FTP and a 90% range',
   assert.ok(s.C.length > 3 && s.Cfloor.length > 0);
   assert.equal(out.stats.hrRides, 10);
   assert.equal(F.build({ rides: [], ftpAt: () => 200, now }).series.B.length, 0);
+});
+
+test('intervals give a reading, and a pause counts as rest', () => {
+  const on = Array.from({ length: 80 }, (_, i) => (i % 2 ? 130 : 270));
+  const s = [];
+  let hr = 95, t = 0;
+  for (const base of [0.7, 0.8, 0.9, 1]) for (const w of on.slice(0, 32)) for (let i = 0; i < 25; i++, t++) {
+    hr += (60 + 0.45 * w * base - hr) / 90;
+    s.push({ time: t, power: w * base, hr });
+  }
+  const est = F.hrPowerEstimate(P.prepare(s), 150, 200);
+  assert.equal(est.ok, true, est.reason);
+  assert.ok(Math.abs(est.implied - 200) < 12, `implied ${est.implied}`);
+
+  const solid = Array.from({ length: 900 }, (_, i) => ({ time: i, power: 200, hr: 150 }));
+  const after = Array.from({ length: 900 }, (_, i) => ({ time: 2700 + i, power: 200, hr: 150 }));
+  const blocks = F.hrPowerBlocks(P.prepare([...solid, ...after])).blocks.map(b => b[0]);
+  assert.ok(blocks.some(v => v < 150), `load falls over the pause: ${blocks}`);
+
 });

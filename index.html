@@ -48,6 +48,7 @@
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/ftp-history.css">
   <link rel="stylesheet" href="css/analytics-studio.css">
+  <link rel="stylesheet" href="css/plan-calendar.css">
 </head>
 <body>
 
@@ -749,6 +750,9 @@
         <button type="button" class="ana-mod" role="tab" id="anaTab-strength" data-panel="strength" aria-controls="ana-panel-strength" aria-selected="false" tabindex="-1">
           <svg class="ic"><use href="#i-dumbbell"/></svg><span class="ana-mod-name">Strength</span>
         </button>
+        <button type="button" class="ana-mod" role="tab" id="anaTab-runwalk" data-panel="runwalk" aria-controls="ana-panel-runwalk" aria-selected="false" tabindex="-1">
+          <svg class="ic"><use href="#i-footsteps"/></svg><span class="ana-mod-name">Run / Walk</span>
+        </button>
       </nav>
 
       <div class="ana-stage" id="anaStage">
@@ -868,7 +872,8 @@
             <div class="card ana-w-6" id="anaCardDrift" data-expandable>
               <div class="card-title"><span data-term="decoupling">Aerobic decoupling (Pw:HR)</span><span class="chip chip-ghost num" id="driftTrendLabel">--</span></div>
               <div class="chart-box" style="height:240px;"><canvas id="driftTrendCanvas"></canvas></div>
-              <p class="footnote" id="driftTrendNote">Each point is a steady ride (Zone 2, tempo, sweet spot) with heart rate: how much power per heartbeat dropped from the first to the second half. 3.5% or less = base consolidated, under 5% = coupled; a falling trend at the same power means your aerobic base is improving.</p>
+              <div class="ana-legend" data-chart="driftChart" role="group" aria-label="Drift chart series"><button type="button" class="lg-toggle" data-ds="0" aria-pressed="true"><i class="lg" style="background:#3ddc97"></i>Steady rides</button><button type="button" class="lg-toggle" data-ds="2" aria-pressed="true"><i class="lg" style="background:#9b7bff"></i>Interval rides</button></div>
+              <p class="footnote" id="driftTrendNote"><b>Steady rides</b> (dots): how much power per heartbeat dropped from the first to the second half of the steady part; warm-up and cool-down are left out. 3.5% or less = base consolidated, under 5% = coupled. <b>Interval rides</b> (diamonds): how much heart rate rose at the same power from the first to the last matching effort. 2-6% is usual there, and the 5% line does not apply.</p>
             </div>
           </div>
             </div>
@@ -885,7 +890,7 @@
                 <div class="pdc-tools">
                   <span class="legend-inline ana-legend" id="pdcLegend" data-chart="mmpChart">
                     <button type="button" class="lg-toggle" data-ds="0" aria-pressed="true"><i class="lg lg-range"></i><span id="pdcRangeLegend">This period</span></button>
-                    <button type="button" class="lg-toggle" data-ds="1" aria-pressed="true"><i class="lg lg-pr"></i>All-time best</button>
+                    <button type="button" class="lg-toggle" data-ds="1" aria-pressed="true"><i class="lg lg-alltime"></i>All-time best</button>
                     <button type="button" class="lg-toggle" data-ds="2" aria-pressed="true" id="pdcPrevLegendWrap"><i class="lg lg-prev"></i>Previous period</button>
                     <button type="button" class="lg-toggle" data-ds="3" aria-pressed="true"><i class="lg lg-model"></i>CP model</button>
                     <button type="button" class="lg-toggle" data-ds="4" aria-pressed="true" id="pdcLiveLegendWrap" hidden><i class="lg lg-session"></i>This session</button>
@@ -896,11 +901,15 @@
                   </div>
                 </div>
               </div>
-              <div class="chart-box" style="height:300px;"><canvas id="mmpChartCanvas" aria-label="Power duration curve: best average power for every duration from 1 second to 4 hours"></canvas></div>
-              <div class="mmp-scrub">
-                <input type="range" id="mmpScrubSlider" min="0" max="26" step="1" value="19" aria-label="Duration to inspect">
-                <div class="mmp-scrub-readout" id="mmpScrubReadout" aria-live="polite"></div>
+              <div class="pdc-stage">
+                <div class="pdc-bands" id="pdcBands" role="group" aria-label="Zoom in on one kind of effort"></div>
+                <div class="chart-box pdc-plot"><canvas id="mmpChartCanvas" tabindex="0" role="slider" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="26" aria-valuenow="19" aria-label="Power duration curve: best average power for every duration from 1 second to 4 hours. Arrow keys change the duration, Enter opens the ride."></canvas></div>
+                <div class="pdc-strip-wrap" id="pdcStripWrap" hidden>
+                  <div class="pdc-strip" id="pdcStrip" role="group" aria-label="The ride that set each part of the curve"></div>
+                  <p class="pdc-strip-key"><span>Which ride set each part &middot; brighter = more recent <i class="pdc-key-pr"></i>all-time best <i class="pdc-key-ride"></i>that ride's whole curve</span><span id="pdcHint">Move along the curve to read it, click to hold a duration.</span></p>
+                </div>
               </div>
+              <div class="mmp-scrub-readout" id="mmpScrubReadout"></div>
               <details class="table-view" id="pdcTableWrap"><summary>Show the curve as a table</summary><div class="table-scroll" id="pdcTable"></div></details>
             </div>
             <div class="card" id="anaCardProfile">
@@ -951,7 +960,7 @@
             <p class="footnote">The shaded range shows model uncertainty, not validated FTP confidence. Your training setting changes only when you choose to update it.</p>
             <details class="table-view" id="ftpMetricsDetails"><summary>Supporting calculations &amp; history</summary>
               <p class="footnote">Power Curve and Bayesian Power Curve model one-hour power. Workout Capacity Floor is a conditional CP floor; Workout Capacity Model is a prior-dependent diagnostic. Easy efforts are not maximal tests, so these checks are not standalone FTP recommendations.</p>
-              <p class="footnote" id="ftpMetricsMethod">In the app: <b>Power Curve</b> = critical power of the 90-day power curve (0.95 × best 20 min when it cannot be modelled), weekly. <b>Bayesian Power Curve</b> = that through a Kalman filter (about 0.5% drift a week). <b>Power + Heart Rate</b> = for each ride, power against heart rate over steady minutes read at your threshold heart rate (the dots), filtered the same way with its 90% range. <b>Workout Capacity Floor</b> = what a ride proves (60 min, 0.97 × 45 min, 0.93 × 20 min). <b>Workout Capacity Model</b> = the strongest recent floor, aged after two weeks and leaning back to your FTP in use when there is none. Tick a series above the chart to draw it.</p>
+              <p class="footnote" id="ftpMetricsMethod">In the app: <b>Power Curve</b> = critical power of the 90-day power curve (0.95 × best 20 min when it cannot be modelled), weekly. <b>Bayesian Power Curve</b> = that through a Kalman filter (about 0.5% drift a week). <b>Power + Heart Rate</b> = for each ride, power (averaged over about 90 s, as heart rate follows it) against heart rate, read at your threshold heart rate (the dots), filtered with its range, which is wider while your threshold heart rate is assumed. <b>Workout Capacity Floor</b> = what a ride proves (60 min, 0.97 × 45 min, 0.93 × 20 min). <b>Workout Capacity Model</b> = the strongest recent floor, aged after two weeks and leaning back to your FTP in use when there is none. Tick a series above the chart to draw it.</p>
               <button type="button" class="btn btn-sm" id="btnImportFtpMetrics">Import calculation history</button>
               <input type="file" id="ftpMetricsFile" accept=".json,application/json" hidden>
               <div class="table-scroll ftp-metrics-table"><table class="data-table"><thead><tr><th>Date</th><th>Metric</th><th>Watts</th><th>Range</th><th>Evidence</th></tr></thead><tbody id="ftpMetricsTable"></tbody></table></div>
@@ -1094,7 +1103,7 @@
               <select id="strLiftSelect" class="input-field" aria-label="Select exercise"></select>
             </div>
             <div class="chart-box" style="height:270px;"><canvas id="strLiftCanvas" aria-label="Exercise e1RM, top weight and volume progression"></canvas></div>
-            <p class="footnote">Solid pink = Epley estimated 1RM (kg, sets &le; 15 reps); dashed amber = heaviest set; blue bars = session volume. Click any point to open the workout.</p>
+            <p class="footnote">Blue dots = estimated 1RM of each session (Epley, kg, sets &le; 15 reps); pink line = average of the last 5 sessions; dashed amber = best of the period. Sessions without a set of 15 reps or fewer have no dot. Click a dot to open the workout.</p>
           </div>
           <div class="ana-grid" id="strAnaSplitRow">
             <div class="card ana-w-6" id="anaCardStrMuscle">
@@ -1127,6 +1136,63 @@
               </div>
             </div>
           </details>
+        </div>
+
+        <!-- RUN / WALK (distance, pace, heart rate and records of runs, walks and hikes: js/app-run-walk.js) -->
+        <div class="ana-panel" id="ana-panel-runwalk" data-panel="runwalk" role="tabpanel" aria-labelledby="anaTab-runwalk" tabindex="-1" hidden>
+          <div class="ana-panel-head"><h3 class="ana-section" id="ana-runwalk">Run / Walk</h3><p>How far, how fast and how hard - and is it getting easier?</p></div>
+          <div class="card" id="rwEmpty" hidden>
+            <div class="cp-empty"><svg class="ic ic-lg"><use href="#i-footsteps"/></svg><div><b>No runs or walks yet</b><p>Record them with your watch or phone, then use <b>History &rarr; Import &amp; Sync &rarr; Sync from Strava</b>. Runs, walks and hikes show up here.</p></div></div>
+          </div>
+          <div id="rwBody">
+            <div class="rw-filter">
+              <div class="segmented" role="group" aria-label="Show">
+                <button type="button" class="preset-pill active" data-rw="rwKind" data-v="all" aria-pressed="true">Both</button>
+                <button type="button" class="preset-pill" data-rw="rwKind" data-v="run" aria-pressed="false">Running</button>
+                <button type="button" class="preset-pill" data-rw="rwKind" data-v="walk" aria-pressed="false">Walking</button>
+              </div>
+            </div>
+            <div class="kpi-grid" id="rwKpis"></div>
+            <div class="card" id="anaCardRwWeekly" data-expandable>
+              <div class="card-title">
+                <span id="rwWeeklyTitle">Weekly distance (km)</span>
+                <div class="segmented segmented-sm" role="group" aria-label="Weekly measure">
+                  <button type="button" class="preset-pill active" data-rw="rwWeek" data-v="km" aria-pressed="true">Distance</button>
+                  <button type="button" class="preset-pill" data-rw="rwWeek" data-v="hours" aria-pressed="false">Time</button>
+                  <button type="button" class="preset-pill" data-rw="rwWeek" data-v="sessions" aria-pressed="false">Sessions</button>
+                </div>
+              </div>
+              <div class="chart-box" style="height:250px;"><canvas id="rwWeeklyCanvas" role="img" aria-label="Running and walking per week"></canvas></div>
+              <div class="week-rides" id="rwWeekSessions"></div>
+              <p class="footnote"><span id="rwThisWeek"></span> Click a bar to list its sessions.</p>
+            </div>
+            <div class="card" id="anaCardRwTrend" data-expandable>
+              <div class="card-title">
+                <span id="rwTrendTitle">Pace per session</span>
+                <div class="segmented segmented-sm" role="group" aria-label="Trend measure">
+                  <button type="button" class="preset-pill active" data-rw="rwTrend" data-v="pace" aria-pressed="true">Pace</button>
+                  <button type="button" class="preset-pill" data-rw="rwTrend" data-v="hr" aria-pressed="false">Heart rate</button>
+                  <button type="button" class="preset-pill" data-rw="rwTrend" data-v="perBeat" aria-pressed="false">Per heartbeat</button>
+                </div>
+              </div>
+              <div class="chart-box" style="height:250px;"><canvas id="rwTrendCanvas" role="img" aria-label="Pace or heart rate of each run and walk"></canvas></div>
+              <p class="footnote" id="rwTrendNote"></p>
+            </div>
+            <div class="card" id="anaCardRwRecords">
+              <div class="card-title"><span>Records<span class="plain">All time - tap one to open the session</span></span><svg class="ic ana-title-ic"><use href="#i-trophy"/></svg></div>
+              <div class="records-list" id="rwRecords"></div>
+              <p class="footnote">Paces are the average of a whole session. The 5 km time is an estimate from your best run so far (Riegel's formula).</p>
+            </div>
+            <div class="card" id="anaCardRwSessions">
+              <div class="card-title"><span>Sessions<span class="plain">Runs, walks and hikes in this period</span></span></div>
+              <div class="table-scroll">
+                <table class="data-table strength-table">
+                  <thead><tr><th>Date</th><th>Session</th><th>Distance</th><th>Time</th><th>Pace</th><th>Avg HR</th><th>m per beat</th><th>kcal</th></tr></thead>
+                  <tbody id="rwTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1358,6 +1424,23 @@
               <label class="toggle"><input type="checkbox" id="chkHevySkipStravaStrength" checked><span class="toggle-ui"></span><span>Skip Strava strength sessions (use Hevy instead)</span></label>
             </div>
           </div>
+
+          <div class="card health-sync-card" id="healthSyncCard">
+            <div class="card-title">
+              <span class="strava-sync-title"><svg class="ic"><use href="#i-moon"/></svg>Sync health &amp; sleep</span>
+              <span class="chip chip-ghost chip-xs">Apple Health</span>
+            </div>
+            <p class="field-help">Sleep, HRV and resting heart rate from your Apple Watch. The iPhone sends them through <b>Health Auto Export</b> and the app collects them every 10 minutes; this collects them now. For data still on the iPhone or for older days, run <b>Manual export</b> there first, then sync here.</p>
+            <div class="settings-kv" id="healthSyncStatus"><span class="dim">Checking the local server...</span></div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary" id="btnHealthSync"><svg class="ic"><use href="#i-refresh"/></svg>Sync health &amp; sleep</button>
+              <button type="button" class="btn btn-ghost" id="btnHealthSyncSetup">Set up</button>
+            </div>
+            <div class="strava-sync-meta">
+              <span class="strava-sync-progress" id="healthSyncProgress"></span>
+              <span class="dim" id="healthSyncResult" role="status"></span>
+            </div>
+          </div>
         </div>
 
         <div class="card import-card" id="importSyncCard">
@@ -1471,6 +1554,7 @@
             <span class="hint" id="calRecoveryHint">period averages from Apple Health</span>
           </div>
         </div>
+        <div id="calPlan" hidden></div>
         <div id="calendarContentArea"><div class="calendar-grid" id="calendarGrid"></div></div>
       </div>
     </section>
@@ -1518,7 +1602,7 @@
             <dt>Relative ride effort <span>(IF)</span></dt><dd><small>Intensity Factor</small>Compares the ride's overall effort power with your sustainable power. It helps compare easy and hard rides for you.</dd>
             <dt>Pacing variation <span>(VI)</span></dt><dd><small>Variability Index</small>Compares overall effort power with average power. A higher value suggests a ride with more changes in effort.</dd>
             <dt>Power for heart effort <span>(EF)</span></dt><dd><small>Efficiency Factor</small>Compares power with heart rate. It can help you track similar steady rides; heat, tiredness and missing sensor data can affect it.</dd>
-            <dt>Heart-rate drift <span>(Pw:HR / decoupling)</span></dt><dd><small>Power-to-heart-rate relationship</small>Checks whether your heart needs to work harder for the same cycling effort later in a steady ride. Heat, drinks, food and fatigue can all play a part.</dd>
+            <dt>Heart-rate drift <span>(Pw:HR / decoupling)</span></dt><dd><small>Power-to-heart-rate relationship</small>Checks whether your heart needs to work harder for the same cycling effort later in the ride: over the steady part of a steady ride, or between matching efforts of an interval ride. Heat, drinks, food and fatigue can all play a part.</dd>
             <dt>Best sustained power <span>(MMP)</span></dt><dd><small>Mean Maximal Power</small>Your best average power over different effort lengths. This is the power curve: short efforts show bursts, longer efforts show staying power.</dd>
             <dt>Personal best <span>(PR)</span></dt><dd><small>Personal Record</small>Your best recorded result for a particular effort. It is a comparison with your own history.</dd>
             <dt>Hard-effort capacity <span>(VO2 max)</span></dt><dd><small>Maximum oxygen uptake</small>How much oxygen your body can use during very hard exercise. Workouts with this name aim to improve your ability to ride hard; the workout itself does not measure this value.</dd>
@@ -2038,6 +2122,7 @@
   <script src="js/velo-wellness.js"></script>
   <script src="js/velo-trends.js"></script>
   <script src="js/velo-strength-ana.js"></script>
+  <script src="js/velo-run-walk.js"></script>
   <script src="js/velo-power.js"></script>
   <script src="js/velo-ftp-history.js"></script>
   <script src="js/velo-ftp-model.js"></script>
@@ -2045,17 +2130,21 @@
   <script src="js/velo-ask.js"></script>
   <script src="js/velo-training.js"></script>
   <script src="js/velo-year-plan.js"></script>
+  <script src="js/velo-plan-track.js"></script>
   <script src="js/velo-plan-coach.js"></script>
   <script src="js/velo-lift-coach.js"></script>
   <script src="js/velo-coach-chat.js"></script>
   <script src="js/app.js"></script>
   <script src="js/app-analytics.js"></script>
+  <script src="js/app-chart-kit.js"></script>
+  <script src="js/app-pdc.js"></script>
   <script src="js/app-power.js"></script>
   <script src="js/app-ride-analysis.js"></script>
   <script src="js/app-ask.js"></script>
   <script src="js/app-dashboard.js"></script>
   <script src="js/app-health-ana.js"></script>
   <script src="js/app-strength-ana.js"></script>
+  <script src="js/app-run-walk.js"></script>
   <script src="js/app-ana-studio.js"></script>
   <script src="js/app-ana-plus.js"></script>
   <script src="js/app-ftp-history.js"></script>
@@ -2068,6 +2157,7 @@
   <script src="js/app-block.js"></script>
   <script src="js/app-training.js"></script>
   <script src="js/app-year-plan.js"></script>
+  <script src="js/app-plan-calendar.js"></script>
   <script src="js/app-lift-coach.js"></script>
   <script src="js/app-strava.js"></script>
   <script src="js/app-strava-sync.js"></script>

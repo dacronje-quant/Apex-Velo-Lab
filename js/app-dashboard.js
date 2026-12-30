@@ -29,8 +29,8 @@
     initDashboardCharts() {
       const { VIZ, INK, axis } = VeloApp.CHART || {};
       if (typeof Chart === 'undefined' || !VIZ) return;
-      const timeAxis = () => axis({ type: 'linear', ticks: { color: INK.muted, maxTicksLimit: 8, callback: (v) => new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) } });
-      const tip = (fmt) => ({ callbacks: { title: (items) => new Date(items[0].parsed.x).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), label: fmt } });
+      const timeAxis = () => VeloApp.CHART.timeAxis();
+      const tip = (fmt) => ({ callbacks: { title: (items) => new Date(items[0].parsed.x).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), label: fmt, footer: (items) => (items[0] && items[0].raw && items[0].raw.id ? this.chartOpensHint() : '') } });
       const legend = { display: true, position: 'top', align: 'end', labels: { color: INK.secondary, boxWidth: 10, boxHeight: 10, usePointStyle: true, padding: 12 } };
       // Lanes: two measures with different units share the time axis but never one plot (no dual axis).
       const lane = (weight, extra = {}) => axis({ stack: 'lanes', stackWeight: weight, offset: true, position: 'left', ...extra });
@@ -40,11 +40,11 @@
           type: 'scatter',
           data: { datasets: [
             { label: 'Ride EF', data: [], pointRadius: 3.5, pointHoverRadius: 6, backgroundColor: 'rgba(8,145,178,0.55)', borderColor: VIZ.cyan },
-            { label: '30-day average', type: 'line', data: [], borderColor: VIZ.lime, borderWidth: 2.2, tension: 0.3, pointRadius: 0, spanGaps: true }
+            { label: '30-day average', type: 'line', reach: 6, data: [], borderColor: VIZ.lime, borderWidth: 2.2, tension: 0.3, pointRadius: 0, spanGaps: true }
           ] },
           options: {
-            responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
-            onClick: (evt, els) => { const d = els && els[0] && els[0].datasetIndex === 0 ? this.efChart.data.datasets[0].data[els[0].index] : null; if (d && d.id) this.showRideSummaryById(d.id); },
+            responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, interaction: VeloApp.CHART.dayTip,
+            onClick: (evt, els) => { const d = els && els[0] && els[0].datasetIndex === 0 ? this.efChart.data.datasets[0].data[els[0].index] : null; if (d && d.id && this.chartOpens(evt, this.efChart, els[0])) this.showRideSummaryById(d.id); },
             scales: { x: timeAxis(), y: axis({ title: { display: true, text: 'W per bpm', color: INK.muted } }) },
             plugins: { tooltip: tip((c) => c.datasetIndex === 0 ? ` EF ${c.raw.y.toFixed(2)} - ${c.raw.np} W @ ${c.raw.hr} bpm - ${c.raw.title || ''}` : ` 30-day avg ${c.parsed.y.toFixed(2)}`) }
           }
@@ -71,11 +71,11 @@
           type: 'scatter',
           data: { datasets: [
             { label: 'Ride', data: [], pointRadius: 3.5, pointHoverRadius: 6, backgroundColor: 'rgba(124,58,237,0.5)', borderColor: VIZ.violet },
-            { label: '10-ride average', type: 'line', data: [], borderColor: VIZ.violet, borderWidth: 2, tension: 0.3, pointRadius: 0, spanGaps: true }
+            { label: '10-ride average', type: 'line', reach: 1, data: [], borderColor: VIZ.violet, borderWidth: 2, tension: 0.3, pointRadius: 0, spanGaps: true }
           ] },
           options: {
-            responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
-            onClick: (evt, els) => { const d = els && els[0] && els[0].datasetIndex === 0 ? this.balanceChart.data.datasets[0].data[els[0].index] : null; if (d && d.id) this.showRideSummaryById(d.id); },
+            responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, interaction: VeloApp.CHART.dayTip,
+            onClick: (evt, els) => { const d = els && els[0] && els[0].datasetIndex === 0 ? this.balanceChart.data.datasets[0].data[els[0].index] : null; if (d && d.id && this.chartOpens(evt, this.balanceChart, els[0])) this.showRideSummaryById(d.id); },
             scales: { x: timeAxis(), y: axis({ suggestedMin: 46, suggestedMax: 54, title: { display: true, text: 'Left leg %', color: INK.muted } }) },
             plugins: { legend, tooltip: tip((c) => c.datasetIndex === 0 ? ` L ${c.raw.y.toFixed(1)}% / R ${(100 - c.raw.y).toFixed(1)}% - ${c.raw.title || ''}` : ` 10-ride avg L ${c.parsed.y.toFixed(1)}%`) }
           },
@@ -331,7 +331,7 @@
         </div>
         <div class="sub-title cp-pace-title"><span>Above CP: how long W&prime; lasts${VeloGlossary.html('pace')}</span><span class="hint">from full</span></div>
         <div class="cp-pace">${pace.map(x => `<div class="cp-pace-cell"><span class="num">${Math.round(x.f * 100)}% CP</span><b class="num">${x.watts} W</b><small class="num">${this.fmtTime(x.sec)}</small></div>`).join('')}</div>
-        <p class="footnote">${vsFtp !== null && vsFtp > 5 ? 'CP is well above your FTP - your FTP may be set low. ' : vsFtp !== null && vsFtp < -5 ? 'CP is under your FTP: the last 90 days may lack all-out efforts, or your FTP is set high. ' : ''}${m.lowW ? 'Few all-out short efforts in this window, so W′ is probably underestimated. ' : ''}FTP usually sits at 95-100% of CP. Model: work-time fit of your 3-20 min bests (submaximal efforts down-weighted), Pmax from the short end.</p>`;
+        <p class="footnote">${m.capped ? 'You have no all-out effort of 12-20 min in the last 90 days, so CP and W′ are cautious estimates here. One hard 12-20 min effort makes them measurements. ' : ''}${vsFtp !== null && vsFtp > 5 ? 'CP is well above your FTP - your FTP may be set low. ' : vsFtp !== null && vsFtp < -5 ? 'CP is under your FTP: the last 90 days may lack all-out efforts, or your FTP is set high. ' : ''}${m.lowW ? 'Few all-out short efforts in this window, so W′ is probably underestimated. ' : ''}FTP usually sits at 95-100% of CP. Model: work-time fit of your 3-20 min bests (submaximal efforts down-weighted), Pmax from the short end.</p>`;
     },
 
     /** Time in power zones over the page range, the 3-zone split and the polarization index. */

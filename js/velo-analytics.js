@@ -104,6 +104,8 @@ class VeloAnalytics {
     const inCtl = opts.strengthInCtl === true;
     const empty = { labels: [], dateKeys: [], ctlData: [], atlData: [], tsbData: [], tssData: [], currentCtl: 0, currentAtl: 0, currentTsb: 0 };
     if (!workouts || workouts.length === 0) return empty;
+    // A ride stored twice (HealthFit file + Strava import) loads the legs once.
+    if (typeof VeloDedupe !== 'undefined') workouts = VeloDedupe.countOnce(workouts);
 
     const dailyTss = new Map();      // cycling TSS
     const dailyStrength = new Map(); // strength load

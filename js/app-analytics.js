@@ -1,7 +1,7 @@
 /**
- * APEX VELO // LAB - Analytics mixin: Chart.js charts, PMC explorer, power-duration
- * curve with scrub tool, monthly peak NP and the weekly progression charts. The module dock,
- * drill-down, legend toggles, drag-zoom and expanded charts live in app-ana-studio.js.
+ * APEX VELO // LAB - Analytics mixin: Chart.js charts, PMC explorer, monthly peak NP and the weekly
+ * progression charts. The power duration curve lives in app-pdc.js; the module dock, drill-down,
+ * legend toggles, drag-zoom and expanded charts in app-ana-studio.js.
  */
 (function () {
   // Categorical series colours for the Slipstream night surface (distinct hues, >=3:1 contrast).
@@ -19,8 +19,16 @@
       Object.assign(Chart.defaults.plugins.tooltip, {
         backgroundColor: 'rgba(12, 16, 34, 0.94)', borderColor: 'rgba(255,255,255,0.14)', borderWidth: 1,
         titleColor: INK.primary, bodyColor: INK.secondary, padding: 12, cornerRadius: 14, boxPadding: 4,
+        multiKeyBackground: 'transparent', footerColor: INK.muted, footerFont: { weight: '500' },
         titleFont: { weight: '600' }, bodyFont: { family: "'JetBrains Mono', ui-monospace, monospace", size: 11 }
       });
+      // The swatch is the line's own colour, also where the area under it is nearly transparent.
+      Chart.defaults.plugins.tooltip.callbacks.labelColor = (c) => {
+        const solid = (v) => (typeof v === 'string' && !/^(transparent|#0b1220)$/i.test(v) ? v : null);
+        const o = (c.element && c.element.options) || {}, bar = c.dataset.type === 'bar' || (!c.dataset.type && c.chart.config.type === 'bar');
+        const color = bar ? solid(o.backgroundColor) || solid(c.dataset.hoverBackgroundColor) || INK.secondary : solid(c.dataset.borderColor) || solid(o.backgroundColor) || INK.secondary;
+        return { borderColor: color, backgroundColor: color, borderRadius: 2 };
+      };
       Chart.defaults.elements.line.borderWidth = 2;
       Chart.defaults.elements.point.radius = 0;
       Chart.defaults.elements.point.hoverRadius = 4;
@@ -34,8 +42,8 @@
     id: 'formBands',
     beforeDatasetsDraw(chart) {
       const y = chart.scales.y;
-      const area = chart.chartArea;
-      if (!y || !area) return;
+      const area = y && chart.chartArea && { left: chart.chartArea.left, right: chart.chartArea.right, top: y.top, bottom: y.bottom };
+      if (!area) return;
       const bands = [
         { from: 5, to: 60, color: 'rgba(34,197,94,0.06)' },
         { from: -10, to: 5, color: 'rgba(148,163,184,0.04)' },
@@ -55,11 +63,6 @@
   };
 
   const DAY = 86400000;
-  /** Labelled durations on the power duration curve's log axis. */
-  const PDC_TICKS = [1, 5, 15, 30, 60, 120, 300, 600, 1200, 3600, 7200, 14400];
-  const PDC_TICKS_NARROW = [1, 10, 60, 300, 1200, 3600, 14400];
-  /** Durations the CP model curve is drawn at (log-spaced, 1 s to 1 h). */
-  const PDC_MODEL_X = [...new Set(Array.from({ length: 61 }, (_, i) => Math.round(Math.pow(3600, i / 60))))];
 
   VeloApp.CHART = { VIZ, INK, axis };
 
@@ -109,7 +112,6 @@
         this.progMetric = p.dataset.metric;
         this.renderProgression();
       }));
-      this.on(document.getElementById('mmpScrubSlider'), 'input', (e) => this.renderMmpScrub(parseInt(e.target.value, 10)));
       const delegateRide = (e) => {
         const el = e.target.closest('[data-ride]');
         if (el) this.showRideSummaryById(el.dataset.ride);
@@ -118,19 +120,7 @@
       this.on(document.getElementById('progRecords'), 'click', delegateRide);
       this.on(document.getElementById('mmpScrubReadout'), 'click', delegateRide);
       this.on(document.getElementById('cpModelBody'), 'click', delegateRide);
-      // Power duration curve: watts or W/kg (remembered in this browser).
-      try { this.pdcUnit = localStorage.getItem('apex_pdc_unit') === 'wkg' ? 'wkg' : 'w'; } catch (e) { this.pdcUnit = 'w'; }
-      const unitPills = document.querySelectorAll('#pdcUnitPills .pdc-unit');
-      const syncUnits = () => unitPills.forEach(x => { const on = x.dataset.unit === this.pdcUnit; x.classList.toggle('active', on); x.setAttribute('aria-checked', String(on)); });
-      syncUnits();
-      unitPills.forEach(p => this.on(p, 'click', () => {
-        this.pdcUnit = p.dataset.unit === 'wkg' ? 'wkg' : 'w';
-        try { localStorage.setItem('apex_pdc_unit', this.pdcUnit); } catch (e) { /* storage blocked */ }
-        syncUnits();
-        this.updateMmpChart();
-      }));
-      const tableWrap = document.getElementById('pdcTableWrap');
-      if (tableWrap) this.on(tableWrap, 'toggle', () => { if (tableWrap.open) document.getElementById('pdcTable').innerHTML = this.pdcTableHtml(); });
+      this.initPdcControls();
       this.initAnalyticsNav();
       this.refreshAnalytics();
     },
@@ -148,6 +138,7 @@
       this.updateMmpChart();
       if (this.updateDriftChart) this.updateDriftChart();
       if (this.renderStrengthAnalytics) this.renderStrengthAnalytics();
+      if (this.renderRunWalk) this.renderRunWalk();
       if (this.renderDashboard) this.renderDashboard();
     },
 
@@ -160,6 +151,7 @@
       this.updateMmpChart();
       this.renderProgression();
       if (this.renderStrengthAnalytics) this.renderStrengthAnalytics();
+      if (this.renderRunWalk) this.renderRunWalk();
       if (this.renderDashboard) this.renderDashboard();
       this.updateHeroStats && this.updateHeroStats();
       if (this.renderLiveWbal && !this.isPlaying) this.renderLiveWbal();
@@ -178,7 +170,7 @@
         chart.data.labels.shift();
         chart.data.datasets.forEach(ds => ds.data.shift());
       }
-      if (this.activeTab === 'cockpit' && !this.isZenMode) chart.update('none');
+      if (this.activeTab === 'cockpit' && !this.isZenMode && !document.hidden) chart.update('none');
     },
 
     // ------------------------------------------------------------------ PMC --
@@ -195,10 +187,10 @@
         data: {
           labels: [],
           datasets: [
-            { label: 'CTL', data: [], borderColor: VIZ.cyan, backgroundColor: 'rgba(8,145,178,0.12)', fill: 'origin', tension: 0.3, order: 1 },
-            { label: 'ATL', data: [], borderColor: VIZ.rose, tension: 0.3, order: 2 },
-            { label: 'TSB', data: [], borderColor: VIZ.amber, borderDash: [5, 3], tension: 0.3, order: 3 },
-            { label: 'Daily TSS', type: 'bar', data: [], backgroundColor: 'rgba(148,163,184,0.28)', hoverBackgroundColor: 'rgba(148,163,184,0.5)', borderRadius: 2, barPercentage: 0.9, categoryPercentage: 1, order: 4 }
+            { label: 'Fitness (CTL)', data: [], borderColor: VIZ.cyan, backgroundColor: 'rgba(8,145,178,0.12)', fill: 'origin', tension: 0.3, order: 1, yAxisID: 'y' },
+            { label: 'Strain (ATL)', data: [], borderColor: VIZ.rose, tension: 0.3, order: 2, yAxisID: 'y' },
+            { label: 'Freshness (TSB)', data: [], borderColor: VIZ.amber, borderDash: [5, 3], tension: 0.3, order: 3, yAxisID: 'y' },
+            { label: 'Daily TSS', type: 'bar', data: [], backgroundColor: 'rgba(148,163,184,0.28)', hoverBackgroundColor: 'rgba(148,163,184,0.5)', borderRadius: 2, barPercentage: 0.9, categoryPercentage: 1, order: 4, yAxisID: 'yT' }
           ]
         },
         options: {
@@ -206,7 +198,9 @@
           interaction: { mode: 'index', intersect: false },
           scales: {
             x: axis({ ticks: { color: INK.muted, maxTicksLimit: 10, maxRotation: 0, autoSkip: true } }),
-            y: axis({ title: { display: true, text: 'Load (TSS/day)', color: INK.muted } })
+            // Daily TSS in its own lane under the lines: on a shared axis one big day squashes them.
+            yT: axis({ stack: 'pmc', stackWeight: 1.2, offset: true, beginAtZero: true, ticks: { color: INK.muted, maxTicksLimit: 4 }, title: { display: true, text: 'TSS', color: INK.muted } }),
+            y: axis({ stack: 'pmc', stackWeight: 4, offset: true, title: { display: true, text: 'Load (TSS/day)', color: INK.muted } })
           },
           plugins: {
             tooltip: {
@@ -215,9 +209,9 @@
                   const k = this._pmcKeys ? this._pmcKeys[items[0].dataIndex] : null;
                   return k ? new Date(k + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : items[0].label;
                 },
-                label: (c) => ` ${c.dataset.label}: ${c.dataset.label === 'Daily TSS' ? c.parsed.y : (c.parsed.y > 0 && c.dataset.label === 'TSB' ? '+' : '') + c.parsed.y}`,
+                label: (c) => ` ${c.dataset.label}: ${c.dataset.label === 'Daily TSS' ? c.parsed.y : (c.parsed.y > 0 && c.datasetIndex === 2 ? '+' : '') + c.parsed.y}`,
                 footer: (items) => {
-                  const tsb = items.find(i => i.dataset.label === 'TSB');
+                  const tsb = items.find(i => i.datasetIndex === 2);
                   return tsb ? `Form: ${VeloMetrics.formZone(tsb.parsed.y).label}` : '';
                 }
               }
@@ -281,186 +275,6 @@
       return VeloMetrics.mmpCurve(this.recordedSamples);
     },
 
-    /** Everything the power duration curve shows, on VeloPower.GRID (envelopes are memoised). */
-    pdcData(now = Date.now()) {
-      const G = VeloPower.GRID;
-      const start = this.anaRangeStart ? this.anaRangeStart(now) : now - 182 * DAY;
-      const days = this.anaRangeDays ? this.anaRangeDays() : 182;
-      const range = this.powerEnvelope(start, now);
-      const prev = days ? this.powerEnvelope(start - (now - start), start) : null;
-      const all = this.powerEnvelope(-Infinity, Infinity);
-      // All-time includes the HealthFit archive bests (from before the app) at its 9 durations.
-      const allTime = { watts: all.watts.slice(), ids: all.ids.slice(), times: all.times.slice(), archive: new Array(G.length).fill(false) };
-      const arch = this.archiveMmp();
-      if (arch) {
-        VeloMetrics.MMP_DURATIONS.forEach((d, i) => {
-          const g = VeloPower.gridIndex(d), v = Number(arch[i]);
-          if (v > 0 && (allTime.watts[g] === null || v > allTime.watts[g])) { allTime.watts[g] = v; allTime.ids[g] = null; allTime.times[g] = null; allTime.archive[g] = true; }
-        });
-      }
-      const rec = this.recordedSamples || [];
-      let live = null;
-      if (rec.length >= 5) {
-        if (!this._pdcLive || this._pdcLive.n !== rec.length || this._pdcLive.first !== rec[0]) this._pdcLive = { n: rec.length, first: rec[0], curve: VeloPower.mmp(VeloPower.prepare(rec)) };
-        live = this._pdcLive.curve;
-      }
-      return { start, now, days, range, prev, allTime, live, model: this.powerModelAt(now) };
-    },
-
-    initMmpChart() {
-      const ctx = document.getElementById('mmpChartCanvas')?.getContext('2d');
-      if (!ctx) return;
-      const self = this;
-      // Crosshair at the inspected duration, with a ringed marker on every curve that has a value there.
-      const crosshair = {
-        id: 'pdcCrosshair',
-        afterDatasetsDraw(chart) {
-          const sec = self._pdcSel, area = chart.chartArea;
-          if (!sec || !area) return;
-          const x = chart.scales.x.getPixelForValue(sec);
-          if (!(x >= area.left - 1 && x <= area.right + 1)) return;
-          const c = chart.ctx;
-          c.save();
-          c.strokeStyle = 'rgba(230, 237, 247, 0.32)'; c.lineWidth = 1;
-          c.beginPath(); c.moveTo(x, area.top); c.lineTo(x, area.bottom); c.stroke();
-          chart.data.datasets.forEach((ds, i) => {
-            if (!chart.isDatasetVisible(i) || ds.pdcRole === 'model') return;
-            const pt = ds.data.find(q => q.x === sec);
-            if (!pt) return;
-            c.beginPath(); c.arc(x, chart.scales.y.getPixelForValue(pt.y), 4.5, 0, Math.PI * 2);
-            c.fillStyle = ds.borderColor; c.fill(); c.lineWidth = 2; c.strokeStyle = '#0b1220'; c.stroke();
-          });
-          c.restore();
-        }
-      };
-      const rangeFill = (c) => {
-        const area = c.chart.chartArea;
-        if (!area) return 'rgba(8,145,178,0.12)';
-        const g = c.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
-        g.addColorStop(0, 'rgba(8,145,178,0.30)'); g.addColorStop(1, 'rgba(8,145,178,0.02)');
-        return g;
-      };
-      this.mmpChart = new Chart(ctx, {
-        type: 'line',
-        data: { datasets: [
-          { label: 'This period', pdcRole: 'range', data: [], borderColor: VIZ.cyan, backgroundColor: rangeFill, fill: 'start', borderWidth: 3.2, tension: 0.25, order: 2 },
-          { label: 'All-time best', pdcRole: 'all', data: [], borderColor: VIZ.violet, borderWidth: 1.6, tension: 0.25, order: 1 },
-          { label: 'Previous period', pdcRole: 'prev', data: [], borderColor: VIZ.grey, borderWidth: 1.5, borderDash: [4, 4], tension: 0.25, order: 3 },
-          { label: 'CP model', pdcRole: 'model', data: [], borderColor: VIZ.amber, borderWidth: 1.5, borderDash: [7, 4], tension: 0, order: 4 },
-          { label: 'This session', pdcRole: 'live', data: [], borderColor: VIZ.rose, borderWidth: 2, tension: 0.25, order: 0 }
-        ] },
-        options: {
-          responsive: true, maintainAspectRatio: false, animation: { duration: 250 }, normalized: true,
-          events: ['mousemove', 'click', 'touchstart', 'touchmove'],
-          onHover: (evt, els, chart) => this.pdcPointer(evt, chart),
-          onClick: (evt, els, chart) => this.pdcPointer(evt, chart),
-          scales: {
-            x: axis({
-              type: 'logarithmic', min: 1, max: 3600,
-              afterBuildTicks: (ax) => { ax.ticks = (ax.width < 520 ? PDC_TICKS_NARROW : PDC_TICKS).filter(v => v >= ax.min && v <= ax.max).map(v => ({ value: v })); },
-              ticks: { color: INK.muted, autoSkip: false, maxRotation: 0, padding: 6, callback: (v) => VeloPower.durLabel(v) }
-            }),
-            y: axis({ grace: '5%', title: { display: true, text: 'W', color: INK.muted } })
-          },
-          plugins: { tooltip: { enabled: false } }
-        },
-        plugins: [crosshair]
-      });
-      this.updateMmpChart();
-    },
-
-    /** Pointer over the curve: inspect the nearest grid duration (log distance). */
-    pdcPointer(evt, chart) {
-      if (!evt || !chart || !chart.chartArea || evt.x < chart.chartArea.left || evt.x > chart.chartArea.right) return;
-      const sec = chart.scales.x.getValueForPixel(evt.x);
-      if (!(sec > 0)) return;
-      const G = VeloPower.GRID;
-      let best = 0;
-      G.forEach((t, i) => { if (Math.abs(Math.log(t / sec)) < Math.abs(Math.log(G[best] / sec))) best = i; });
-      const slider = document.getElementById('mmpScrubSlider');
-      if (slider && Number(slider.value) !== best) { slider.value = best; this.renderMmpScrub(best); }
-    },
-
-    updateMmpChart() {
-      if (!this.mmpChart) return;
-      const d = this.pdcData();
-      this._pdc = d;
-      const G = VeloPower.GRID;
-      const kg = this.pdcUnit === 'wkg' ? Number(this.activeProfile.weightKg) || 0 : 0;
-      const conv = (v) => (kg > 0 ? Math.round((v / kg) * 100) / 100 : v);
-      const pts = (arr) => (arr ? G.map((t, i) => (arr[i] > 0 ? { x: t, y: conv(arr[i]) } : null)).filter(Boolean) : []);
-      const ds = this.mmpChart.data.datasets;
-      ds[0].data = pts(d.range.watts);
-      ds[1].data = pts(d.allTime.watts);
-      ds[2].data = pts(d.prev && d.prev.watts);
-      ds[3].data = d.model && d.model.ok ? PDC_MODEL_X.map(t => ({ x: t, y: conv(Math.round(VeloPower.model(t, d.model))) })) : [];
-      ds[4].data = pts(d.live);
-      const longest = (arr) => { let L = 0; (arr || []).forEach((v, i) => { if (v > 0) L = G[i]; }); return L; };
-      this.mmpChart.options.scales.x.max = Math.max(600, longest(d.range.watts), longest(d.allTime.watts), longest(d.live));
-      this.mmpChart.options.scales.y.title.text = kg ? 'W/kg' : 'W';
-      this.mmpChart.update();
-      const label = { 42: 'Last 6 weeks', 91: 'Last 3 months', 182: 'Last 6 months', 365: 'Last year' }[d.days] || (d.days ? `Last ${d.days} days` : 'All rides');
-      this.setText('pdcRangeLegend', label);
-      const prevWrap = document.getElementById('pdcPrevLegendWrap');
-      if (prevWrap) prevWrap.hidden = !ds[2].data.length;
-      const liveWrap = document.getElementById('pdcLiveLegendWrap');
-      if (liveWrap) liveWrap.hidden = !ds[4].data.length;
-      const slider = document.getElementById('mmpScrubSlider');
-      if (slider) slider.max = String(G.length - 1);
-      this.renderMmpScrub(slider ? parseInt(slider.value, 10) : VeloPower.gridIndex(1200));
-      const tableWrap = document.getElementById('pdcTableWrap');
-      if (tableWrap && tableWrap.open) document.getElementById('pdcTable').innerHTML = this.pdcTableHtml();
-      if (this.renderCpModelCard) this.renderCpModelCard(d);
-    },
-
-    /** Readout for one duration: this period, all-time, previous period, the model and this session. */
-    renderMmpScrub(idx) {
-      const el = document.getElementById('mmpScrubReadout');
-      if (!el || !this.mmpChart) return;
-      const G = VeloPower.GRID;
-      const i = Math.max(0, Math.min(G.length - 1, Number.isFinite(idx) ? idx : VeloPower.gridIndex(1200)));
-      const sec = G[i];
-      this._pdcSel = sec;
-      const d = this._pdc || this.pdcData();
-      const kg = Number(this.activeProfile.weightKg) || 0;
-      const w = (v) => (v > 0 ? `${v} W` : '--');
-      const wkg = (v) => (v > 0 && kg > 0 ? `${(v / kg).toFixed(2)} W/kg` : '');
-      const when = (t) => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' }) : '');
-      const ride = (id, t) => (id ? `<button type="button" class="link-btn" data-ride="${VeloApp.esc(id)}" title="Open this ride">${when(t)}</button>` : '');
-      const r = d.range.watts[i], a = d.allTime.watts[i], p = d.prev ? d.prev.watts[i] : null, live = d.live ? d.live[i] : null;
-      const m = d.model && d.model.ok && sec <= 3600 ? Math.round(VeloPower.model(sec, d.model)) : null;
-      const delta = r > 0 && p > 0 ? r - p : null;
-      const pctOf = (v, base) => (v > 0 && base > 0 ? Math.round((v / base) * 100) : null);
-      const livePct = pctOf(live, a);
-      const cells = [
-        `<div class="scrub-cell"><span>Duration</span><b class="num">${VeloPower.durLabel(sec)}</b><small>${sec >= 60 ? `${sec} s` : 'sprint range'}</small></div>`,
-        `<div class="scrub-cell" data-series="range"><span>This period</span><b class="num">${w(r)}</b><small class="num">${wkg(r)} ${ride(d.range.ids[i], d.range.times[i])}</small></div>`,
-        `<div class="scrub-cell" data-series="all"><span>All-time best</span><b class="num">${w(a)}</b><small class="num">${wkg(a)} ${d.allTime.archive[i] ? 'HealthFit archive' : ride(d.allTime.ids[i], d.allTime.times[i])}</small></div>`,
-        d.prev ? `<div class="scrub-cell" data-series="prev"><span>vs previous period</span><b class="num ${delta > 0 ? 'pos' : ''}">${delta === null ? '--' : `${delta > 0 ? '+' : ''}${delta} W`}</b><small class="num">${delta === null ? (p > 0 ? 'nothing this period' : 'no rides before') : `${p} W before (${delta >= 0 ? '+' : ''}${Math.round((delta / p) * 100)}%)`}</small></div>` : '',
-        `<div class="scrub-cell" data-series="model"><span>CP model</span><b class="num">${m ? `${m} W` : '--'}</b><small class="num">${m && r > 0 ? `this period ${pctOf(r, m)}% of model` : d.model && d.model.ok ? 'model covers 1 s - 1 h' : 'no model yet'}</small></div>`,
-        live > 0 || (this.recordedSamples || []).length >= 5 ? `<div class="scrub-cell" data-series="live"><span>This session</span><b class="num ${livePct !== null && livePct >= 100 ? 'pos' : ''}">${w(live)}</b><small class="num">${live > 0 ? (livePct !== null ? `${livePct}% of PR${livePct >= 100 ? ' - New PR' : ''}` : wkg(live)) : `ride longer than ${VeloPower.durLabel(sec)}`}</small></div>` : ''
-      ];
-      el.innerHTML = cells.join('');
-      if (!d.range.watts.some(v => v > 0) && !d.allTime.watts.some(v => v > 0)) {
-        el.insertAdjacentHTML('beforeend', '<div class="scrub-empty">No rides with second-by-second power yet. Ride with your power meter, or import FIT / TCX files with power, and your curve appears here.</div>');
-      }
-      this.mmpChart.draw();
-    },
-
-    /** Table view of the curve (accessible twin of the chart). */
-    pdcTableHtml() {
-      const d = this._pdc;
-      if (!d) return '';
-      const G = VeloPower.GRID;
-      const m = d.model && d.model.ok ? d.model : null;
-      const rows = G.map((t, i) => {
-        const r = d.range.watts[i], a = d.allTime.watts[i], p = d.prev ? d.prev.watts[i] : null;
-        if (!(r > 0) && !(a > 0)) return '';
-        return `<tr><td>${VeloPower.durLabel(t)}</td><td class="num">${r > 0 ? r : '--'}</td><td class="num">${a > 0 ? a : '--'}</td>${d.prev ? `<td class="num">${p > 0 ? p : '--'}</td>` : ''}<td class="num">${m && t <= 3600 ? Math.round(VeloPower.model(t, m)) : '--'}</td></tr>`;
-      }).join('');
-      return `<table class="data-table pdc-table"><thead><tr><th>Duration</th><th>This period (W)</th><th>All-time (W)</th>${d.prev ? '<th>Previous (W)</th>' : ''}<th>Model (W)</th></tr></thead><tbody>${rows}</tbody></table>`;
-    },
-
     // ------------------------------------------------------ monthly peak NP --
     /**
      * Per month: peak NP (bars), the FTP in use at month end (from the FTP stored with each ride and
@@ -520,7 +334,7 @@
           ]
         },
         options: {
-          responsive: true, maintainAspectRatio: false,
+          responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
           scales: { x: axis({ grid: { display: false } }), y: axis({ suggestedMin: 100, title: { display: true, text: 'W', color: INK.muted } }) },
           plugins: {
             legend: { display: true, labels: { color: INK.secondary, boxWidth: 10, usePointStyle: true } },
@@ -588,7 +402,8 @@
           data: { datasets: [{ label: 'Rides', data: [], pointRadius: 5, pointHoverRadius: 8, pointBackgroundColor: [], pointBorderColor: '#0b1220', pointBorderWidth: 1.5 }] },
           options: {
             responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
-            onClick: (evt, els) => { if (els && els.length) { const p = this._progScatter[els[0].index]; if (p) this.showRideSummaryById(p.id); } },
+            interaction: { mode: 'nearest', intersect: false },
+            onClick: (evt, els) => { const p = els && els.length ? this._progScatter[els[0].index] : null; if (p && this.chartOpens(evt, this.progScatterChart, els[0], 40)) this.showRideSummaryById(p.id); },
             onHover: (evt, els) => { if (evt && evt.native && evt.native.target) evt.native.target.style.cursor = els && els.length ? 'pointer' : 'default'; },
             scales: {
               x: axis({ title: { display: true, text: 'Duration (min)', color: INK.muted }, beginAtZero: true }),
@@ -596,7 +411,8 @@
             },
             plugins: { tooltip: { callbacks: {
               title: (items) => { const p = this._progScatter[items[0].dataIndex]; return p ? p.title : ''; },
-              label: (c) => { const p = this._progScatter[c.dataIndex]; return p ? [` ${new Date(p.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`, ` ${p.x} min - NP ${p.y} W`, ` TSS ${p.tss}${p.ifac ? ` - IF ${p.ifac.toFixed(2)}` : ''}`] : ''; }
+              label: (c) => { const p = this._progScatter[c.dataIndex]; return p ? [` ${new Date(p.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`, ` ${p.x} min - NP ${p.y} W`, ` TSS ${p.tss}${p.ifac ? ` - IF ${p.ifac.toFixed(2)}` : ''}`] : ''; },
+              footer: () => this.chartOpensHint()
             } } }
           }
         });
@@ -725,7 +541,7 @@
         this.progScatterChart.update();
       }
       const wr = document.getElementById('progWeekRides');
-      if (wr && !wr.dataset.week) wr.innerHTML = '';
+      if (wr && !weeks.some(w => w.key === wr.dataset.week)) { wr.innerHTML = ''; delete wr.dataset.week; }
     },
 
     showWeekRides(index) {

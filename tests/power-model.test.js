@@ -80,6 +80,15 @@ test('submaximal points are down-weighted (upper-envelope fit)', () => {
   assert.ok(m.used < m.points);
 });
 
+test('without an all-out long effort W\' is held at 120 s of CP and the model says so', () => {
+  const m = P.fitModel(curveOf(t => (t >= 180 ? 160 + 35000 / t : morton(t, 160, 35000, 800))));
+  assert.equal(m.ok, true);
+  assert.equal(m.capped, true);
+  assert.ok(m.cp > 165 && m.cp <= (160 + 35000 / 1200) * 1.03, `cp ${m.cp}`);
+  assert.ok(Math.abs(m.w - m.cp * 120) <= 120);
+  assert.equal(P.fitModel(curveOf(t => (t >= 180 ? 250 + 20000 / t : morton(t, 250, 20000, 900)))).capped, false);
+});
+
 test('no model without a 12-min effort or with a flat curve', () => {
   const short = P.GRID.map(t => (t <= 600 ? Math.round(morton(t, 250, 20000, 900)) : null));
   assert.equal(P.fitModel(short).ok, false);

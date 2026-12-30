@@ -128,12 +128,13 @@
     rideInsightHtml(record) {
       if (!VeloMetrics.isCycling(record) || !VeloInsight.hasSamples(record)) return '';
       const medals = this.rideMedals(record);
-      const dec = this.rideDecoupling(record);
+      const dec = this.rideDrift(record);
       const sug = this.ftpSuggestionFor(record);
       const decHtml = dec.status === 'ok'
-        ? `<span class="chip decoupling decoupling-${dec.level} decoupling-${dec.tier}" title="Power per heartbeat, first vs second half of ${dec.minutes} min after the warm-up. 3.5% or less = base consolidated, under 5% = coupled, 5-8% = mild drift, over 8% = decoupled.">Heart-rate drift (Pw:HR) ${dec.pct}% &middot; ${esc(dec.label)}</span>`
-        : dec.status === 'not-steady' ? '<span class="chip chip-ghost" title="Decoupling is measured on steady rides (Z2, tempo, sweet spot)">Heart-rate drift (Pw:HR): not a steady ride - not measured</span>'
-          : '';
+        ? `<span class="chip decoupling decoupling-${dec.level} decoupling-${dec.tier}" title="${esc(dec.kind === 'intervals'
+          ? `Heart rate at the same power, ${dec.skipped ? 'second' : 'first'} against last of ${dec.reps + dec.skipped} matching efforts of ${this.fmtTime(dec.sec)}. Under 2% = held, 2-6% = the usual rise, over 6% = strong. These are rules of thumb for intervals, not the 5% line for steady rides.`
+          : `Power per heartbeat, first against second half of the steady ${dec.minutes} min from ${this.fmtTime(dec.from)}. 3.5% or less = base consolidated, under 5% = coupled, 5-8% = mild drift, over 8% = decoupled.`)}">Heart-rate drift${dec.kind === 'intervals' ? ' over intervals' : ' (Pw:HR)'} ${dec.pct}% &middot; ${dec.hr1} to ${dec.hr2} bpm at ${dec.kind === 'intervals' ? dec.watts : Math.round((dec.w1 + dec.w2) / 2)} W &middot; ${esc(dec.label)}</span>`
+        : dec.why ? `<span class="chip chip-ghost">Heart-rate drift not measured: ${esc(dec.why)}</span>` : '';
       const ftpHtml = sug ? `
         <div class="ftp-suggest" id="ftpSuggestBanner" role="status">
           <div class="fs-main">
@@ -166,9 +167,16 @@
       this.cyclingRides().filter(VeloRideSummary.has).map(r => ({ r, t: Date.parse(r.date) })).filter(e => Number.isFinite(e.t))
         .sort((a, b) => a.t - b.t).forEach(({ r, t }) => {
         const d = this.rideDecoupling(r);
-        if (d.status === 'ok') pts.push({ id: r.id, t, date: r.date, title: r.title, pct: d.pct, level: d.level, minutes: d.minutes, np: r.np || r.avgWatts || null });
+        if (d.status === 'ok') pts.push({ id: r.id, t, date: r.date, title: r.title, pct: d.pct, level: d.level, minutes: d.minutes, hr1: d.hr1, hr2: d.hr2, watts: Math.round((d.w1 + d.w2) / 2), np: r.np || r.avgWatts || null });
         });
       return pts.slice(-limit);
+    },
+
+    /** Heart-rate rise over the matching efforts of every interval ride, oldest first (its own measure, not Pw:HR). */
+    intervalDriftData(limit = 400) {
+      return this.cyclingRides().filter(VeloRideSummary.has).map(r => ({ r, t: Date.parse(r.date), d: this.rideDrift(r) }))
+        .filter(e => Number.isFinite(e.t) && e.d.kind === 'intervals').sort((a, b) => a.t - b.t).slice(-limit)
+        .map(({ r, t, d }) => ({ id: r.id, t, date: r.date, title: r.title, ...d }));
     },
 
     initDriftChart() {
@@ -180,22 +188,30 @@
       this.driftChart = new Chart(cv.getContext('2d'), {
         type: 'line',
         data: { datasets: [
-          { label: 'Pw:HR drift %', data: [], borderColor: 'rgba(148,163,184,0.5)', borderWidth: 1.5, tension: 0.25, pointRadius: 5, pointHoverRadius: 7, pointBackgroundColor: [], pointBorderColor: [] },
-          { label: '5% (coupled below)', data: [], borderColor: 'rgba(101,163,13,0.7)', borderDash: [6, 5], borderWidth: 1, pointRadius: 0 }
+          { label: 'Pw:HR drift %', data: [], borderColor: 'rgba(148,163,184,0.5)', showLine: false, pointRadius: 5, pointHoverRadius: 7, pointBackgroundColor: [], pointBorderColor: [] },
+          { label: '5% (coupled below)', data: [], aside: true, borderColor: 'rgba(101,163,13,0.7)', borderDash: [6, 5], borderWidth: 1, pointRadius: 0 },
+          { label: 'Interval rides', data: [], showLine: false, pointStyle: 'rectRot', pointRadius: 5, pointHoverRadius: 7, borderColor: '#9b7bff', pointBackgroundColor: 'rgba(155,123,255,0.35)', pointBorderColor: '#9b7bff', pointBorderWidth: 1.5 }
         ] },
         options: {
           responsive: true, maintainAspectRatio: false,
-          onClick: (e, els) => { const el = els && els[0]; if (el && el.datasetIndex === 0 && this._driftPts && this._driftPts[el.index]) this.showRideSummaryById(this._driftPts[el.index].id); },
+          interaction: VeloApp.CHART.dayTip,
+          onClick: (e, els) => { const el = els && els[0], p = el && this.driftPointAt(el.datasetIndex, el.index); if (p && this.chartOpens(e, this.driftChart, el)) this.showRideSummaryById(p.id); },
           scales: {
             // A time axis: rides sit at their dates, so gaps between them are real gaps.
-            x: { type: 'linear', ticks: { color: ink, maxRotation: 0, maxTicksLimit: 8, callback: (v) => new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }, grid: { display: false } },
+            x: VeloApp.CHART.timeAxis({ grid: { display: false } }),
             y: { suggestedMin: 0, suggestedMax: 10, ticks: { color: ink, callback: (v) => `${v}%` }, grid: { color: grid } }
           },
           plugins: {
             legend: { display: false },
             tooltip: { callbacks: {
-              title: (items) => { const p = this._driftPts && this._driftPts[items[0].dataIndex]; return p ? `${p.title} - ${new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })}` : ''; },
-              label: (c) => { if (c.datasetIndex !== 0) return ' 5% line'; const p = this._driftPts[c.dataIndex]; return ` Drift ${p.pct}% over ${p.minutes} min${p.np ? ` at ${p.np} W` : ''} - click to open`; }
+              title: (items) => { const p = items.length && this.driftPointAt(items[0].datasetIndex, items[0].dataIndex); return p ? `${p.title} - ${new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })}` : ''; },
+              label: (c) => {
+                const p = this.driftPointAt(c.datasetIndex, c.dataIndex);
+                if (!p) return '';
+                return c.datasetIndex === 2 ? [` Intervals: ${p.pct}%, ${p.hr1} to ${p.hr2} bpm at ${p.watts} W`, ` ${p.reps + p.skipped} matching efforts - ${p.label}`]
+                  : [` Steady: ${p.pct}%, ${p.hr1} to ${p.hr2} bpm at ${p.watts} W`, ` ${p.minutes} steady minutes`];
+              },
+              footer: () => this.chartOpensHint()
             } }
           }
         }
@@ -204,26 +220,32 @@
       this.updateDriftChart();
     },
 
+    /** The ride behind a dot of the drift chart. */
+    driftPointAt(set, i) { return ((set === 0 ? this._driftPts : set === 2 ? this._driftIv : null) || [])[i] || null; },
+
     updateDriftChart() {
       if (!this.driftChart) return;
       // The page range applies here as on the other time charts.
       const now = Date.now(), start = this.anaRangeStart ? this.anaRangeStart(now) : now - 182 * 86400000;
       const pts = this.driftTrendData().filter(p => p.t >= start && p.t <= now);
+      const iv = this.intervalDriftData().filter(p => p.t >= start && p.t <= now);
       this._driftPts = pts;
+      this._driftIv = iv;
       const ds = this.driftChart.data.datasets;
       ds[0].data = pts.map(p => ({ x: p.t, y: p.pct }));
       ds[0].pointBackgroundColor = pts.map(p => this._driftColor[p.level]);
       ds[0].pointBorderColor = pts.map(p => this._driftColor[p.level]);
       ds[1].data = [{ x: start, y: 5 }, { x: now, y: 5 }];
+      ds[2].data = iv.map(p => ({ x: p.t, y: p.pct }));
       this.driftChart.options.scales.x.min = start;
       this.driftChart.options.scales.x.max = now;
       this.driftChart.update();
       const label = document.getElementById('driftTrendLabel');
       if (label) {
-        if (!pts.length) label.textContent = 'no steady rides with HR yet';
+        if (!pts.length) label.textContent = iv.length ? `${iv.length} interval ride${iv.length === 1 ? '' : 's'}` : 'no rides to measure yet';
         else {
           const recent = pts.slice(-5), avg = recent.reduce((a, p) => a + p.pct, 0) / recent.length;
-          label.textContent = `last ${recent.length}: avg ${avg.toFixed(1)}%`;
+          label.textContent = `last ${recent.length} steady: avg ${avg.toFixed(1)}%`;
         }
       }
     },
@@ -246,7 +268,7 @@
       for (const r of rides) {
         const rows = this.rideIntervalRows(r, r.ftpAtRide || this.activeProfile.ftp);
         if (!rows.some(x => x.work)) continue;
-        const diag = VeloInsight.offlineBreakdown(rows).slice(0, 4);
+        const diag = VeloInsight.offlineBreakdown(rows, this.rideDrift(r)).slice(0, 4);
         out.lastHard = { id: r.id, date: day(r), title: r.title, diag, ai: r.aiBreakdown && r.aiBreakdown.text ? r.aiBreakdown.text.replace(/\s+/g, ' ').slice(0, 320) : null };
         out.lines.push(`Last hard session ${day(r)} "${r.title}": ${diag.join(' ')}`);
         if (out.lastHard.ai) out.lines.push(`Coach notes on it: ${out.lastHard.ai}`);
@@ -290,7 +312,7 @@
       const ftp = record.ftpAtRide || this.activeProfile.ftp;
       const rows = VeloInsight.intervalRows(record.samples, ftp);
       if (rows.length < 2 || !rows.some(r => r.work)) return '';
-      const lines = VeloInsight.offlineBreakdown(rows);
+      const lines = VeloInsight.offlineBreakdown(rows, this.rideDrift(record));
       const ai = record.aiBreakdown;
       const coach = this.aiCoach;
       const live = !!(coach && coach.isLive);

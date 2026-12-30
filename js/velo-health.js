@@ -489,13 +489,27 @@
     return { rhr: r !== null ? Math.round(r) : null, hrv: h !== null ? Math.round(h) : null, sleepH: s !== null ? round1(s) : null };
   }
 
+  /**
+   * What the last `span` days hold: days with sleep, HRV and resting HR, and the newest day with any of them.
+   * A missing `today` is not counted as a gap: last night usually arrives during the morning.
+   */
+  function coverage(days, today, span = 56) {
+    const map = byDay(days);
+    const has = (r) => !!r && ['sleepH', 'hrv', 'rhr'].some(f => Number.isFinite(r[f]));
+    const last = has(map[today]) ? today : addDays(today, -1);
+    const from = addDays(last, -(span - 1));
+    const count = (f) => inRange(map, from, last, f).length;
+    const latest = (days || []).filter(r => has(r) && r.day <= today).reduce((a, r) => (!a || r.day > a.day ? r : a), null);
+    return { from, to: last, span, sleep: count('sleepH'), hrv: count('hrv'), rhr: count('rhr'), latest };
+  }
+
   function fmtH(h) {
     if (h === null || h === undefined || !Number.isFinite(h)) return '--';
     const m = Math.round(h * 60);
     return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
   }
 
-  const VeloHealth = { parsePayload, merge, summarizeDay, fitNight, fitSummary, daily, sleepSegments, compact, readiness, dayFlags, periodAverages, baselines, emptyStore, fmtH, addDays, MIN_NIGHTS };
+  const VeloHealth = { parsePayload, merge, summarizeDay, fitNight, fitSummary, daily, sleepSegments, compact, readiness, dayFlags, periodAverages, coverage, baselines, emptyStore, fmtH, addDays, MIN_NIGHTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = VeloHealth;
   if (root) root.VeloHealth = VeloHealth;
 })(typeof window !== 'undefined' ? window : null);

@@ -1387,7 +1387,7 @@
             const step = (sec, target, fc, fh) => { for (let i = 0; i < sec; i++) S.push({ time: S.length + 1, timestamp: t0 + S.length * 1000, target, power: target, cadence: fc(i, sec), hr: fh(i, sec) }); };
             step(300, 110, () => 88, () => 120);
             for (let k = 0; k < 4; k++) {
-              step(300, 185, (i, n) => (k === 3 ? Math.round(92 - 10 * i / n) : 92), (i, n) => (k === 3 ? Math.round(150 + 14 * i / n) : 150 + k));
+              step(k === 3 ? 900 : 300, 185, (i, n) => (k === 3 ? Math.round(92 - 10 * i / n) : 92), (i, n) => (k === 3 ? Math.round(150 + 14 * i / n) : 150 + k));
               step(120, 100, () => 85, () => 125);
             }
             const rows = I.intervalRows(S, 185);

@@ -80,8 +80,8 @@
       }));
       this.ftpMetricsChart = new Chart(canvas, { type: 'line', data: { datasets: [] }, plugins: [bandPlugin], options: {
         responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
-        interaction: { mode: 'nearest', intersect: false },
-        scales: { x: axis({ type: 'linear', ticks: { maxTicksLimit: 7, maxRotation: 0, callback: v => new Date(v).toLocaleDateString('en-GB', { month: 'short', day: 'numeric' }) } }),
+        interaction: VeloApp.CHART.dayTip,
+        scales: { x: VeloApp.CHART.timeAxis(),
           y: axis({ title: { display: true, text: 'Watts', color: INK.muted } }) },
         plugins: { legend: { display: false }, ftpBand: { enabled: true }, tooltip: {
           callbacks: { title: items => { const p = items[0]?.raw; return p ? VeloFtpHistory.formatDate(p.x, p.dateOnly, { day: 'numeric', month: 'short', year: 'numeric' }) + (p.dateOnly ? ' · date only' : '') : ''; },

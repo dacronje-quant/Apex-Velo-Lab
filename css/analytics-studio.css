@@ -189,6 +189,40 @@
   box-shadow: 0 8px 20px -10px var(--zone-a); animation: anaRise .3s var(--ease) backwards;
 }
 
+/* -------------------------------------------------- power duration curve */
+.pdc-stage { --pad-l: var(--pdc-l, 38px); --pad-r: var(--pdc-r, 12px); }
+.pdc-plot { height: 320px; }
+.pdc-plot canvas { cursor: crosshair; border-radius: 12px; outline-offset: 2px; }
+.pdc-bands { display: flex; gap: 2px; margin: 0 var(--pad-r) 2px var(--pad-l); }
+.pdc-band {
+  min-width: 0; height: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0; border-radius: 9px; background: rgba(255, 255, 255, 0.035); color: var(--text-3); font-size: 11.5px; font-weight: 600;
+  transition: background .2s, color .2s; container-type: inline-size;
+}
+.pdc-band-short { display: none; }
+@container (max-width: 62px) { .pdc-band-name { display: none; } .pdc-band-short { display: block; } }
+@media (pointer: coarse) { .pdc-band { min-height: 44px; } }
+html.apex-native .pdc-band { min-height: 44px; }
+.pdc-band > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdc-band:hover, .pdc-band.is-on { color: var(--text-1); background: rgba(124, 200, 255, 0.13); }
+.pdc-bands.is-zoomed .pdc-band { color: var(--text-1); background: rgba(124, 200, 255, 0.16); }
+.pdc-strip-wrap { margin-top: 6px; }
+.pdc-strip { position: relative; height: 26px; margin: 0 var(--pad-r) 0 var(--pad-l); }
+.pdc-seg {
+  position: absolute; top: 0; bottom: 0; min-width: 3px; padding: 0 5px; overflow: hidden; border: 0; border-radius: 7px;
+  color: var(--text-1); font-size: 11px; font-weight: 600; background: rgba(74, 168, 255, calc(.1 + .42 * var(--fresh, 1)));
+  background-clip: padding-box; box-shadow: inset 0 0 0 1px rgba(9, 13, 28, 0.9); transition: box-shadow .15s, filter .15s; container-type: inline-size;
+}
+.pdc-seg > span { display: block; overflow: hidden; white-space: nowrap; }
+@container (max-width: 36px) { .pdc-seg > span { display: none; } }
+.pdc-seg.is-pr::after { content: ''; position: absolute; left: 3px; right: 3px; bottom: 1px; height: 2px; border-radius: 2px; background: var(--amber); }
+.pdc-seg:hover, .pdc-seg.is-on { filter: brightness(1.25); box-shadow: inset 0 0 0 1.5px rgba(228, 233, 255, 0.85); }
+.pdc-strip-key { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 16px; margin: 6px var(--pad-r) 0 var(--pad-l); font-size: 11.5px; color: var(--text-3); }
+.pdc-key-pr { display: inline-block; width: 12px; height: 2px; margin: 0 4px 3px 10px; border-radius: 2px; background: var(--amber); }
+.pdc-key-ride { display: inline-block; width: 14px; height: 0; margin: 0 4px 3px 10px; border-top: 2px dotted var(--cyan); }
+.pdc-card .mmp-scrub-readout { margin-top: 12px; }
+@media (max-width: 560px) { .pdc-plot { height: 270px; } .pdc-band { font-size: 10.5px; padding: 0 3px; } .pdc-strip { height: 30px; } #pdcHint { display: none; } }
+
 /* -------------------------------------------------------------- expand */
 [data-expandable] > .card-title { padding-right: 42px; }
 .ana-expand-btn {
@@ -234,7 +268,10 @@ html.ana-zoom-lock { overflow: hidden; }
 }
 
 /* ---------------------------------------------------------------- health (js/app-health-ana.js) */
-#ana-panel-health > .card { margin-bottom: var(--gap); }
+#ana-panel-health > .card, #rwBody > .card { margin-bottom: var(--gap); }
+.rw-filter { display: flex; margin-bottom: 14px; }
+#rwTableBody tr { cursor: pointer; }
+#rwTableBody .act-run { background: rgba(251, 146, 60, 0.12); border-color: rgba(251, 146, 60, 0.35); color: #fdba74; }
 .hl-tiles { margin: 0 0 var(--gap); grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .hl-tile[data-hl-color="rose"] { color: var(--rose); }
 .hl-tile[data-hl-color="amber"] { color: var(--amber); }

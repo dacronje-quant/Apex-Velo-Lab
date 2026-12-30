@@ -410,7 +410,7 @@ function handleGetWellness(db, args = {}) {
     SELECT w.day, w.rhr, w.sleep_hr, w.rhr_src, w.hrv, w.hrv_kind, w.hrv_src, w.hrv_rmssd, w.hrv_sdnn,
       w.sleep_h, w.deep_h, w.rem_h, w.core_h, w.awake_h, w.bed_min, w.wake_min,
       w.sleep_score, w.icu_readiness, w.baevsky, w.resp, w.spo2, w.weight_kg, w.bp_sys, w.bp_dia, w.glucose, w.kcal_in, w.source,
-      COALESCE((SELECT ROUND(SUM(COALESCE(r.tss, 0)), 1) FROM ride_metrics r WHERE r.local_day = w.day AND r.activity_type = 'ride'), 0) AS cycling_tss,
+      COALESCE((SELECT ROUND(SUM(COALESCE(r.tss, 0)), 1) FROM ride_metrics r WHERE r.local_day = w.day AND r.activity_type = 'ride' AND r.ride_id NOT IN (SELECT ride_id FROM ride_copies)), 0) AS cycling_tss,
       COALESCE((SELECT ROUND(SUM(COALESCE(r.strength_tss, 0)), 1) FROM ride_metrics r WHERE r.local_day = w.day AND r.activity_type = 'strength'), 0) AS strength_tss,
       COALESCE((SELECT MAX(r.heavy_legs) FROM ride_metrics r WHERE r.local_day = w.day AND r.activity_type = 'strength'), 0) AS heavy_legs
     FROM wellness_index w

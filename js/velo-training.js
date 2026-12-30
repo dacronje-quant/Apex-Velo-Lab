@@ -78,7 +78,7 @@ class VeloTraining {
     };
   }
 
-  static emptyState() { return { v: 1, startedAt: null, optAt: 0, options: VeloTraining.normaliseOptions(), weeks: {}, log: {}, rpe: {}, keep: {}, dismissed: {}, custom: {}, follow: null, adj: {}, review: null }; }
+  static emptyState() { return { v: 1, startedAt: null, optAt: 0, options: VeloTraining.normaliseOptions(), weeks: {}, log: {}, rpe: {}, keep: {}, dismissed: {}, custom: {}, follow: null, moves: {}, adj: {}, review: null }; }
 
   static parse(raw) {
     let s = null;
@@ -89,7 +89,8 @@ class VeloTraining {
       v: 1, startedAt: VeloTraining.isDay(s.startedAt) ? s.startedAt : null, optAt: VeloTraining.num(s.optAt), options: VeloTraining.normaliseOptions(obj(s.options)),
       weeks: obj(s.weeks), log: obj(s.log), rpe: obj(s.rpe), keep: obj(s.keep), dismissed: obj(s.dismissed), custom: obj(s.custom),
       // Following a plan of the rider's own: which one and since when, weights they agreed to change, the coach's last review.
-      follow: s.follow && typeof s.follow === 'object' && s.follow.id && VeloTraining.isDay(s.follow.from) ? { id: String(s.follow.id), from: s.follow.from, auto: s.follow.auto !== false } : null,
+      follow: s.follow && typeof s.follow === 'object' && s.follow.id && VeloTraining.isDay(s.follow.from) ? { id: String(s.follow.id), from: s.follow.from, auto: s.follow.auto !== false, ...(s.follow.adjust === true ? { adjust: true } : {}) } : null,
+      moves: obj(s.moves), // changes made by themselves (js/velo-plan-track.js), when `follow.adjust` is on
       adj: obj(s.adj), review: s.review && typeof s.review === 'object' && Array.isArray(s.review.changes) ? s.review : null
     };
   }
@@ -107,6 +108,8 @@ class VeloTraining {
     if (!s.follow) delete s.follow; // without a plan of the rider's own the saved text stays as it always was
     if (!s.review) delete s.review;
     if (!Object.keys(s.adj || {}).length) delete s.adj;
+    s.moves = Object.fromEntries(Object.entries(s.moves || {}).filter(([, m]) => m && m.day >= T.addDays(today, -28)).sort((a, b) => T.num(a[1].at) - T.num(b[1].at)).slice(-20));
+    if (!Object.keys(s.moves).length) delete s.moves;
     return s;
   }
 
@@ -594,8 +597,8 @@ class VeloTraining {
     // My Training started by a plan file ends with it; one the rider had before goes on.
     const mine = state.startedAt && !(state.follow && state.startedAt >= state.follow.from);
     const next = {
-      ...state, optAt: now, weeks, plan: plan || null, follow: plan ? { id: plan.id, from, auto: same ? state.follow.auto : true } : null, startedAt: mine ? state.startedAt : from,
-      adj: same ? state.adj : {}, review: same ? state.review : null
+      ...state, optAt: now, weeks, plan: plan || null, follow: plan ? { id: plan.id, from, auto: same ? state.follow.auto : true, ...(same && state.follow.adjust ? { adjust: true } : {}) } : null, startedAt: mine ? state.startedAt : from,
+      moves: {}, adj: same ? state.adj : {}, review: same ? state.review : null
     };
     const out = T.ensureWeek(next, env);
     if (out.weeks[monday]) out.weeks[monday].at = now;

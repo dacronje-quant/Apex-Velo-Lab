@@ -419,7 +419,7 @@
     const value = JSON.stringify({
       v: 1, startedAt: plan.startedAt || null, optAt: Number(plan.optAt) || 0, options: plan.options,
       weeks: byAt('weeks'), log: byAt('log'), rpe: both('rpe'), keep: both('keep'), dismissed: both('dismissed'), custom: byAt('custom'),
-      ...(plan.follow || older.follow || newer.follow ? { follow: plan.follow || null } : {}), ...(older.adj || newer.adj ? { adj: byAt('adj') } : {}), ...(review ? { review } : {})
+      ...(plan.follow || older.follow || newer.follow ? { follow: plan.follow || null } : {}), ...(older.moves || newer.moves ? { moves: byAt('moves') } : {}), ...(older.adj || newer.adj ? { adj: byAt('adj') } : {}), ...(review ? { review } : {})
     });
     return { value, updatedAt };
   }

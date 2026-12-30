@@ -204,10 +204,13 @@ class VeloPower {
    *    under the 20-min best on real curves, where a free 3-parameter fit overshoots.
    *  - Pmax is then fitted (Morton's 3-parameter form, CP and W' fixed) to the bests up to 2 min,
    *    so the model curve P(t) = CP + W'/(t + W'/(Pmax - CP)) also follows the short end.
-   * Returns { ok: true, cp, w (J), pmax, rmsePct, points, used, lowW } or { ok: false, reason }:
+   *  - W' is held to MAX_W_PER_CP seconds of CP (`capped`): CP is then a cautious estimate.
+   * Returns { ok: true, capped, cp, w (J), pmax, rmsePct, points, used, lowW } or { ok: false, reason }:
    *   'no-data' - no curve; 'coverage' - no effort of 12 min or more, or nothing of 1 min or less;
    *   'fit' - the curve does not look like a power-duration curve (implausible parameters or error).
    */
+  static MAX_W_PER_CP = 120;
+
   static fitModel(curve, { grid = VeloPower.GRID } = {}) {
     if (!curve || !curve.some(v => v > 0)) return { ok: false, reason: 'no-data' };
     const val = (sec) => { const i = grid.indexOf(sec); return i >= 0 && curve[i] > 0 ? curve[i] : null; };
@@ -218,7 +221,13 @@ class VeloPower {
     }
     const lin = VeloPower.fitCp2(curve, grid, { envelope: true });
     if (!lin) return { ok: false, reason: 'fit', points: mid.length };
-    const { cp, w } = lin;
+    let { cp, w } = lin, capped = false;
+    if (w / cp > VeloPower.MAX_W_PER_CP) {
+      // No all-out long effort in the window: the fit explains it with an oversized W' and a CP that is too low.
+      // CP is then read from every best with that W', and stays at the 20-min best at most.
+      cp = Math.min(Math.max(...mid.map(t => (val(t) * t) / (t + VeloPower.MAX_W_PER_CP))), (val(1200) || Infinity) * 1.02);
+      w = cp * VeloPower.MAX_W_PER_CP; capped = true;
+    }
     const f = ([pmax]) => {
       if (!(pmax > cp * 1.2 && pmax < 5000)) return 1e9;
       let s = 0;
@@ -227,15 +236,15 @@ class VeloPower {
     };
     const top = val(short[0]);
     const pmax = VeloPower.nelderMead(f, [Math.max(top, cp * 1.5)], [top * 0.1], { maxIter: 200 }).x[0];
-    // Goodness of fit of CP and W': relative error of the work-time fit over the maximal 3-20 min bests.
-    const used = mid.filter(t => (val(t) - (cp + w / t)) / val(t) >= -0.05);
-    const rmse = Math.sqrt(used.reduce((a, t) => a + ((cp + w / t - val(t)) / val(t)) ** 2, 0) / Math.max(1, used.length));
+    // Goodness of fit (of the free fit, also when W' is held): relative error of the work-time fit over the maximal 3-20 min bests.
+    const used = mid.filter(t => (val(t) - (lin.cp + lin.w / t)) / val(t) >= -0.05);
+    const rmse = Math.sqrt(used.reduce((a, t) => a + ((lin.cp + lin.w / t - val(t)) / val(t)) ** 2, 0) / Math.max(1, used.length));
     const p20 = val(1200);
     const plausible = cp >= 40 && cp <= 700 && w >= 1000 && w <= 80000 && pmax > cp * 1.2 && (p20 === null || cp <= p20 * 1.02);
     if (!plausible || rmse > 0.08 || used.length < 3) return { ok: false, reason: 'fit', points: mid.length, rmsePct: Math.round(rmse * 1000) / 10 };
     const p5 = val(300);
     return {
-      ok: true, cp: Math.round(cp), w: Math.round(w), pmax: Math.round(pmax),
+      ok: true, capped, cp: Math.round(cp), w: Math.round(w), pmax: Math.round(pmax),
       rmsePct: Math.round(rmse * 1000) / 10, points: mid.length, used: used.length,
       // A tiny W' usually means the window had no all-out short efforts, not a real W' that small.
       lowW: w < 6000 || (p5 !== null && p5 < cp * 1.08)
