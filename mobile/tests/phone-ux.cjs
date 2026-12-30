@@ -563,6 +563,12 @@ FLOWS.push(['ride: the default screen fits every phone under its system bars, up
     await page.waitForSelector('[data-av-item="tile:gear"]:not([hidden])');
     await page.waitForTimeout(600);
     await screenshot(page, `ride-gear-${width}`);
+    // The words in the sun stay in the sun.
+    const spill = await page.evaluate(() => {
+      const sun = document.querySelector('.av-power-sun').getBoundingClientRect(), cx = sun.left + sun.width / 2, cy = sun.top + sun.height / 2, unit = document.getElementById('avRideUnit').getBoundingClientRect();
+      return Math.max(...[unit.left, unit.right].map((x) => Math.hypot(x - cx, unit.bottom - 2 - cy))) - sun.width / 2;
+    });
+    assert.ok(spill <= 0, `${at}: the power zone runs ${Math.round(spill)} px out of its circle`);
     const m = await page.evaluate(() => {
       const box = (n) => n.getBoundingClientRect(), shown = (n) => n.getClientRects().length;
       return { over: document.documentElement.scrollHeight - innerHeight, top: Math.min(...[...document.querySelectorAll('.av-ride-top > *')].map((n) => box(n).top)),

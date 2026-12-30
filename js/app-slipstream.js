@@ -53,6 +53,8 @@
     if (!arc || !band) return;
     const target = num($('valTargetPower'));
     const power = num($('valInstantPower'));
+    const hero = $('valInstantPower')?.parentElement, digits = String(Math.round(power)).length;
+    if (hero && hero.dataset.digits !== String(digits)) hero.dataset.digits = digits;
     const max = target > 0 ? target / TARGET_AT : 400;
     const frac = Math.max(0, Math.min(1, power / max));
     arc.style.strokeDasharray = `${(frac * RING_ARC).toFixed(1)} ${RING_C.toFixed(1)}`;

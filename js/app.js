@@ -2483,6 +2483,8 @@ class VeloApp {
       if (b === btn) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     document.querySelectorAll('.tab-view').forEach(v => v.classList.toggle('active', v.id === 'view-' + tabKey));
+    // Another page opens at its top, not where the last one was scrolled to. (The Android shell scrolls by itself.)
+    if (this.activeTab !== tabKey && !document.documentElement.classList.contains('apex-native')) window.scrollTo({ top: 0, behavior: 'instant' });
     this.activeTab = tabKey;
     this.handleTabSwitched(tabKey);
   }

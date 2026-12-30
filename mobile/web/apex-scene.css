@@ -263,6 +263,10 @@ body[data-av-route="ride/live"] { transition: --zone-a 1.2s ease, --zone-b 1.2s 
 .apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .av-tile { padding: 5px 14px; }
 .apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .av-tile-val { font-size: 29px; }
 .apex-native .av-ride:not([data-fit="0"], [data-fit="1"]) .av-power-sun .av-ride-unit { font-size: 11px; }
+.apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .av-power-sun .av-ride-unit[data-short] { font-size: 0; }
+.apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .av-power-sun .av-ride-unit[data-short]::after { content: attr(data-short); font-size: 12px; }
+.apex-native .av-ride:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .av-power-sun .av-power-view { padding: 0 4px; border-color: transparent; font-size: 11px; }
+@media (max-width: 370px) { .apex-native .av-ride-step { padding: 0 10px; font-size: 13px; } }
 
 /* Lying on its side: the sun beside the clock, the graph and tiles to the right. */
 @media (orientation: landscape) and (max-height: 520px) {

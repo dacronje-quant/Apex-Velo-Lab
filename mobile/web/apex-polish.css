@@ -362,7 +362,7 @@ body[data-av-prog] .ftp-metrics-controls label { padding: 0 14px; border-radius:
 .apex-native .av-plan-rail #aiCoachInsights .insight small { font-size: 13px; color: var(--text-2); }
 
 /* Coach: a flat message box on the page's own colour. */
-.apex-native .coach-composer::before { background: linear-gradient(to top, var(--bg-1), transparent) !important; }
+.apex-native .coach-composer::before { background: linear-gradient(to top, var(--bg-1), transparent) !important; -webkit-mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
 .apex-native .coach-composer:focus-within { box-shadow: none; }
 .apex-native .coach-welcome h3 { font-weight: 700; letter-spacing: -.02em; }
 .apex-native .coach-composer :is(.segmented, .coach-intents) { border: 0; background: var(--bg-1); border-radius: 18px; }

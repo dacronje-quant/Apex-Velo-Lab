@@ -193,9 +193,9 @@
 .pdc-stage { --pad-l: var(--pdc-l, 38px); --pad-r: var(--pdc-r, 12px); }
 .pdc-plot { height: 320px; }
 .pdc-plot canvas { cursor: crosshair; border-radius: 12px; outline-offset: 2px; }
-.pdc-bands { display: flex; gap: 2px; margin: 0 var(--pad-r) 2px var(--pad-l); }
+.pdc-bands { display: flex; overflow: hidden; gap: 2px; margin: 0 var(--pad-r) 2px var(--pad-l); }
 .pdc-band {
-  min-width: 0; height: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 32px; height: 28px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border: 0; border-radius: 9px; background: rgba(255, 255, 255, 0.035); color: var(--text-3); font-size: 11.5px; font-weight: 600;
   transition: background .2s, color .2s; container-type: inline-size;
 }
@@ -272,7 +272,8 @@ html.ana-zoom-lock { overflow: hidden; }
 .rw-filter { display: flex; margin-bottom: 14px; }
 #rwTableBody tr { cursor: pointer; }
 #rwTableBody .act-run { background: rgba(251, 146, 60, 0.12); border-color: rgba(251, 146, 60, 0.35); color: #fdba74; }
-.hl-tiles { margin: 0 0 var(--gap); grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.hl-tiles { margin: 0 0 var(--gap); grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+@media (min-width: 561px) and (max-width: 1250px) { .hl-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .hl-tile[data-hl-color="rose"] { color: var(--rose); }
 .hl-tile[data-hl-color="amber"] { color: var(--amber); }
 .hl-tile[data-hl-color="violet"] { color: var(--violet); }

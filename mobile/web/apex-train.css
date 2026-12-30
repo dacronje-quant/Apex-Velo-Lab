@@ -90,6 +90,8 @@ body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-head
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-composer { position: fixed; left: 10px; right: 10px; bottom: calc(94px + env(safe-area-inset-bottom, 0px)); z-index: 65;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--bg-2); border: 1px solid var(--line);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+/* The chat does not show through the gap between the box and the tab bar. */
+body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-composer::after { content: ''; position: absolute; left: -10px; right: -10px; top: calc(100% + 1px); height: 13px; background: var(--bg-1); pointer-events: none; }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-composer > .coach-intents { grid-column: 1; grid-row: 1; }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-composer > :is(.coach-notice, .coach-tray, .coach-input-row) { grid-column: 1 / -1; }
 body:is([data-av-tab="train"], [data-av-tab="coach"]) #view-ai-coach .coach-intent { padding: 4px 6px; font-size: 14px; border-radius: 13px; }

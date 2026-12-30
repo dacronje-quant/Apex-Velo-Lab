@@ -21,7 +21,7 @@
     return h > 0 ? `${h}h ${String(rem).padStart(2, '0')}m` : `${rem}m`;
   };
   /** Rows shown at first, and added by "Show more": fewer on a phone, where every row is a card. */
-  const pageSize = () => (window.matchMedia && window.matchMedia('(max-width: 700px)').matches ? 15 : 50);
+  const pageSize = () => (window.matchMedia && window.matchMedia('(max-width: 860px)').matches ? 15 : 50);
   /** Arrow and aria-sort on a sortable column header. */
   const markSortedHeader = (th, sorted, dir) => {
     th.classList.toggle('sorted-th', sorted);
