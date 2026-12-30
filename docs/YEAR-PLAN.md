@@ -43,7 +43,15 @@ Events are never shortened or eased. The daily check-in can still ease or cancel
 | Ride instead of run | You reported pain. |
 | Everything the coach proposes | See below. |
 
-Later weeks stay as written, so events keep their dates.
+The first four are made without asking when **Adjust my plan by itself** is on (Calendar or My Training; off to begin with). Each change is listed with its reason and an **Undo**, and is taken back when the missed session turns up late from a watch. The coach's proposals always wait for **Accept**.
+
+The file never changes and events keep their dates. Later weeks in the Calendar show how the rules for runs, long rides and intervals would play out from here, with what the plan said next to it.
+
+## In the Calendar
+
+- **Week, month, year**: sessions and time done of those due so far, by sport, what was missed or left out, and the next tests and events with whether you are on track for them.
+- **Days**: a tick under an activity names the session it stands for. A click on a planned session opens it in My Training.
+- **Year**: a bar per week, planned and done.
 
 ## The coach
 
@@ -113,6 +121,8 @@ A file with mistakes is refused, with the week and session of each. `tests/sampl
 
 | File | What it does |
 |---|---|
+| `js/velo-plan-track.js` | Planned against done, the weeks ahead, goals, and the changes made by themselves (pure) |
+| `js/app-plan-calendar.js`, `css/plan-calendar.css` | The plan in the Calendar |
 | `js/velo-year-plan.js` | Reads the file, gives its weeks to `js/velo-training.js`, and holds the rules above (pure) |
 | `js/velo-plan-coach.js` | The prompt, the check of every proposal, the review without an AI (pure) |
 | `js/app-year-plan.js` | The page: file, year ridge, coach card, weekly review, coach chat (mixin) |
@@ -120,4 +130,4 @@ A file with mistakes is refused, with the week and session of each. `tests/sampl
 
 The plan is kept in the setting `apex_year_plan_v1`. What you follow, the accepted changes and the last review are part of `apex_training_v1` (`follow`, `adj`, `review`, and `as` on a week).
 
-Tests: `tests/year-plan.test.js`, `tests/plan-coach.test.js`, `tests/year-plan-browser.cjs`, and the "dated plan" flow of `mobile/tests/phone-ux.cjs`.
+Tests: `tests/year-plan.test.js`, `tests/plan-track.test.js`, `tests/plan-calendar-browser.cjs`, `tests/plan-coach.test.js`, `tests/year-plan-browser.cjs`, and the "dated plan" flow of `mobile/tests/phone-ux.cjs`.

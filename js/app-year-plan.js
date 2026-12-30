@@ -96,7 +96,7 @@
         this.showToast(`${list.length} changes made.`, 'success');
       } else if (act === 'review-stop') { if (this._reviewAbort) this._reviewAbort.abort('stop'); }
       else if (act === 'review') this.askPlanCoach(document.getElementById('trCoachWords')?.value || '');
-      else return false;
+      else return this.onPlanCalendarClick ? this.onPlanCalendarClick(act, b, { state, env }) : false;
       return true;
     },
 
@@ -260,7 +260,7 @@
           <p class="hint">${show.start > env.today ? `It starts on ${day(show.start)}. ${state.startedAt && !now ? 'Until then your plan here goes on.' : ''}` : 'It starts today, in the middle of the plan.'} Weights, runs and long rides then follow what you really do.</p>
           <div class="btn-row"><button type="button" class="btn btn-primary" data-tr="plan-use">${icon('check')}Use this plan</button>${this._planPreview ? '<button type="button" class="btn" data-tr="plan-cancel">Cancel</button>' : `${pick('Load another file')}${stored ? '<button type="button" class="btn btn-ghost" data-tr="plan-remove">Remove</button>' : ''}`}</div>`;
       else if (now) body = `<h3 class="card-title">You follow "${esc(now.title)}"</h3>${facts(now)}
-          <label class="tr-switch"><input type="checkbox" data-tr="plan-auto"${state.follow.auto !== false ? ' checked' : ''}><span><b>Weekly review by the AI coach</b><small>Once a week, after your week has ended. It uses your own AI key. You decide on every change it proposes.</small></span></label>
+          <label class="tr-switch"><input type="checkbox" data-tr="plan-auto"${state.follow.auto !== false ? ' checked' : ''}><span><b>Weekly review by the AI coach</b><small>Once a week, after your week has ended. It uses your own AI key. You decide on every change it proposes.</small></span></label>${this.planAdjustSwitch ? this.planAdjustSwitch(state) : ''}
           <div class="btn-row">${pick('Load a newer file')}<button type="button" class="btn btn-ghost" data-tr="plan-stop">Stop following it</button></div>`;
       else body = `<h3 class="card-title">Do you have a plan of your own?</h3><p class="field-help">Load it as a plan file. My Training then follows its weeks, and the coach adjusts them to what you really do. It stays on your own devices.</p><div class="btn-row">${pick('Load a plan file')}</div>`;
       return `<section class="card tr-card tr-planfile" id="trPlanFile">${body}${error}${input}</section>`;
@@ -272,11 +272,12 @@
       const list = T().suggestions(state, env), busy = !!this._reviewAbort, live = this.aiCoach && this.aiCoach.isLive;
       const points = (r.points || []).slice(0, 5);
       const did = rules.changes.map((c) => `<li><b>${esc(c.title)}</b>${c.was && c.was.title !== c.title ? ` instead of ${esc(Y().lower(c.was.title))}` : c.was && c.was.min !== c.min ? ` ${esc(Y().hm(c.min))} instead of ${esc(Y().hm(c.was.min))}` : ''}<small>${esc(c.why)}</small></li>`).join('');
+      const moved = this.planMovesHtml ? this.planMovesHtml(state, env) : '';
       const left = fresh && kept.left && kept.left.length ? `<details class="tr-why"><summary>Not used (${kept.left.length})</summary><ul>${kept.left.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
       return `<section class="card tr-card tr-coach tr-o3" id="trCoach"><div class="tr-head"><div><h3 class="card-title">Your coach</h3><span class="tr-meta">${busy ? 'Looking at your last weeks…' : fresh && kept.by ? `${esc(kept.by)}, ${day(VeloMetrics.localDateKey(new Date(kept.at)), { weekday: 'long' })}` : 'From what you did and your plan'}</span></div>${busy ? '<button type="button" class="btn btn-sm" data-tr="review-stop">Stop</button>' : ''}</div>
         <p class="tr-say">${esc(r.summary)}</p>
         ${points.length ? `<ul class="tr-points">${points.map((p) => `<li class="${esc(p.tone)}">${esc(p.text)}</li>`).join('')}</ul>` : ''}
-        ${did ? `<h4 class="tr-sub">Already adjusted this week</h4><ul class="tr-did">${did}</ul>` : ''}
+        ${did || moved ? `<h4 class="tr-sub">Already adjusted this week</h4>${did ? `<ul class="tr-did">${did}</ul>` : ''}${moved}` : ''}
         ${list.length ? `<h4 class="tr-sub">Your call${list.filter((s) => s.type !== 'end').length > 1 ? '<button type="button" class="btn btn-sm" data-tr="accept-all">Accept all</button>' : ''}</h4>${list.map((s) => this.trainingSuggestionHtml(s)).join('')}` : ''}${left}
         <form class="tr-ask" id="trCoachForm"><label for="trCoachWords">Something changed?</label><div class="tr-askrow"><input type="text" class="input-field" id="trCoachWords" maxlength="${MAX_WORDS}" autocomplete="off" placeholder="${live ? 'e.g. away next week, only a hotel gym' : 'e.g. away next week, or a sore knee'}" value="${esc(this._reviewWords || '')}"${busy ? ' disabled' : ''}><button type="submit" class="btn btn-primary"${busy ? ' disabled' : ''}>${icon('sparkles')}${busy ? 'Thinking…' : 'Update my plan'}</button></div></form>
         ${this._reviewError ? `<p class="tr-reason" role="alert">${esc(this._reviewError)}</p>` : ''}</section>`;

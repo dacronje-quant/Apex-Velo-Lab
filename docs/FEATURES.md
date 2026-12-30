@@ -377,7 +377,7 @@ One **time range for the whole page** (6 weeks, 3 months, 6 months, 1 year, All)
 - **Interval diagnosis.** For every hard step (88 % FTP and up, numbered *Interval 1, 2...*): on target or not, cadence fade and heart-rate rise from the first to the last third of the step - computed offline, free. **Ask the AI coach** sends only that step table (no raw data) to your AI coach at **low** effort (the cheapest level, whatever the coach card is set to) and saves the answer with the ride, so reopening it costs nothing.
 - **Pedal balance.** Only measured L/R balance is shown (cockpit, phone, Analytics). The Assioma pedals over Bluetooth do not send torque effectiveness, pedal smoothness or force per crank angle, so the app shows none of those (the old Biomech tab and its simulated charts are gone; the pedal polar view lives on the phone, labelled MODEL).
 - **Exports.** FIT (binary, CRC-checked, per-second records including L/R balance), TCX (with TPX extensions) and CSV (with a named header, which the importer reads back). Rides that have only summary data export only a summary.
-- **Calendar.** Rides are bucketed by local date. It shows YTD monthly bars and all-time totals. With Apple Health set up, every day shows a **recovery strip** - a readiness-coloured bar and resting HR (♥), HRV (∿) and sleep (☾), each coloured against your own normal (hover for the details) - and the week / month / year shows average resting HR, HRV and sleep with the change vs the previous period. Future days show only the plan; days without data show nothing.
+- **Calendar.** Rides are bucketed by local date. It shows YTD monthly bars and all-time totals. With Apple Health set up, every day shows a **recovery strip** - a readiness-coloured bar and resting HR (♥), HRV (∿) and sleep (☾), each coloured against your own normal (hover for the details) - and the week / month / year shows average resting HR, HRV and sleep with the change vs the previous period. Future days show only the plan; days without data show nothing. A dated plan of your own is tracked here, planned against done, and can adjust itself: see [YEAR-PLAN.md](YEAR-PLAN.md#in-the-calendar).
 
 ## Architecture
 
@@ -439,6 +439,7 @@ js/
   app-coach.js        AI engine settings and switchers, the coach's live numbers, evidence list, markdown renderer (mixin)
   app-block.js        Training plan options, the plan beside the chat and planned sessions on the calendar (mixin)
   app-training.js     My Training page, check-in, planned sessions on the calendar, the plan for the coach (mixin)
+  app-plan-calendar.js  the dated plan in the Calendar: planned and done, goals, changes with undo (mixin)
   app-year-plan.js    My Training with a dated plan: file, year ridge, coach card, weekly review, coach chat (mixin)
   app-strava.js       Send to Strava: upload, status per ride, workout image (mixin)
   velo-dedupe.js      Fuzzy duplicate detection (start, overlap, duration, distance, energy)

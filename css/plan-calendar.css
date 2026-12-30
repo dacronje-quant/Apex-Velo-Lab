@@ -1,0 +1,136 @@
+/* The rider's own dated plan in the Calendar (js/app-plan-calendar.js): the card above the days, the cards of the plan
+   and the sign under what was done, the month on a phone, and the weeks of the year. */
+#calPlan { margin: var(--gap) 0; }
+.pc-panel { padding: 20px 22px; }
+.pc-soon { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+.pc-soon .tr-meta { margin: 4px 0 0; }
+.pc-stats { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px 32px; margin-top: 16px; }
+.pc-stat > span { display: block; color: var(--text-2); font-size: 13px; }
+.pc-stat b { display: block; margin: 2px 0 1px; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+.pc-stat b small { color: var(--text-2); font-size: 16px; font-weight: 500; }
+.pc-stat > small { display: block; min-height: 18px; color: var(--text-2); font-size: 13px; line-height: 1.4; }
+.pc-stat .pc-meter { margin-top: 9px; }
+.pc-meter { display: block; position: relative; height: 8px; border-radius: 99px; background: color-mix(in srgb, var(--c) 20%, transparent); overflow: hidden; }
+.pc-meter::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--w); border-radius: 99px; background: var(--c); }
+.pc-sports { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pc-sports li { display: grid; grid-template-columns: 18px 62px minmax(0, 1fr) 62px; align-items: center; gap: 10px; font-size: 13.5px; }
+.pc-sports .ic { width: 16px; height: 16px; color: var(--text-2); }
+.pc-sports b { font-weight: 600; text-align: right; }
+.pc-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px 32px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.pc-col { min-width: 0; }
+.pc-col h4 { margin: 0 0 6px; font-size: 14.5px; font-weight: 600; }
+.pc-col > h4:not(:first-child) { margin-top: 18px; }
+.pc-col > .hint { margin: 0; }
+.pc-goals, .pc-list { margin: 0; padding: 0; list-style: none; }
+.pc-goals li, .pc-list li { padding: 9px 0; border-top: 1px solid var(--line); }
+.pc-goals li:first-child, .pc-list li:first-child { border-top: 0; padding-top: 4px; }
+.pc-goals button, .pc-list li > button:first-child { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; width: 100%; padding: 0; border: 0; background: none; color: var(--text-1); font: inherit; font-size: 14.5px; text-align: left; cursor: pointer; }
+.pc-goals button b, .pc-list b { font-weight: 600; }
+.pc-goals button:hover b, .pc-list li > button:first-child:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.pc-goals button span { color: var(--text-2); font-size: 13px; }
+.pc-goals small, .pc-list small { display: block; margin-top: 2px; color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.pc-goals em { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; color: var(--text-1); font-style: normal; font-weight: 600; }
+.pc-goals em .ic { width: 14px; height: 14px; }
+.pc-goals em.good .ic { color: var(--lime); }
+.pc-goals em.watch .ic { color: var(--amber); }
+.pc-moves li { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.pc-moves .btn { flex: none; }
+.pc-panel .tr-sg { margin-top: 8px; }
+
+/* Sessions in the days */
+.calendar-day-col, #calendarGrid { scroll-margin-top: calc(var(--header-h) + 12px); }
+.pc-card.planned { border-color: color-mix(in srgb, var(--zc) 45%, transparent); }
+.pc-card .crc-title { white-space: normal; }
+.pc-card.mini .crc-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; }
+.pc-card .crc-row { align-items: flex-start; }
+.pc-card .crc-row .ic { margin-top: 2px; }
+.pc-card s { color: var(--text-3); }
+.pc-card.changed .crc-meta { color: var(--text-1); }
+.pc-card.goal { border-style: solid; border-color: color-mix(in srgb, var(--amber) 60%, transparent); background: var(--amber-soft); }
+.pc-card.goal .ic { color: var(--amber); }
+.pc-goal { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; color: var(--text-1); font-size: 11.5px; font-weight: 700; }
+.pc-card.planned.missed { opacity: 1; border-style: dashed; border-color: color-mix(in srgb, var(--rose) 45%, transparent); background: none; }
+.pc-card.missed .crc-title, .pc-card.skipped .crc-title { color: var(--text-2); font-weight: 600; }
+.pc-card.missed .crc-meta { color: var(--rose); }
+.pc-card.planned.skipped { border-color: var(--line-strong); }
+.pc-card.skipped .crc-title { text-decoration: line-through; }
+.pc-line { display: block; margin-top: 3px; color: var(--text-2); font-size: 12px; line-height: 1.35; }
+.pc-why { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 11.5px; line-height: 1.4; }
+.pc-tick { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin-top: 5px; color: var(--text-2); font-size: 11.5px; line-height: 1.3; }
+.pc-tick .ic { flex: none; width: 13px; height: 13px; color: var(--lime); }
+.pc-tick span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-tick small { flex-basis: 100%; padding-left: 18px; }
+.mini .pc-tick { margin-top: 2px; font-size: 11px; }
+
+/* The month */
+.cal-cell-head { align-items: center; gap: 6px; }
+.cal-daynum { margin: -4px 0 -4px -4px; padding: 4px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.cal-daynum:hover { background: rgba(255, 255, 255, 0.12); }
+.cal-wk { margin-right: auto; color: var(--text-3); font-size: 11px; font-weight: 600; }
+.pc-dots { display: none; }
+
+/* The year */
+.pc-month-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 13px; }
+.pc-month-row span, .pc-month small { color: var(--text-2); }
+.pc-month-row b { font-weight: 600; }
+.pc-month small { display: block; margin-top: 7px; font-size: 12.5px; line-height: 1.4; }
+.pw { margin-bottom: var(--gap); }
+.pw-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 14px; color: var(--text-2); font-size: 13px; }
+.pw-key span { display: inline-flex; align-items: center; gap: 7px; }
+.pw-key i { width: 11px; height: 11px; border-radius: 3px; background: var(--cyan); }
+.pw-key .plan { background: color-mix(in srgb, var(--cyan) 26%, transparent); }
+.pw-key .goal { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+.pw-plot { position: relative; height: 200px; padding: 16px 0 0 34px; }
+.pw-grid { position: absolute; inset: 16px 0 0 0; }
+.pw-grid span { position: absolute; left: 0; right: 0; height: 0; color: var(--text-3); font-size: 11.5px; line-height: 0; }
+.pw-grid span::after { content: ''; position: absolute; left: 34px; right: 0; top: 0; border-top: 1px solid var(--line); }
+.pw-bars { position: relative; display: flex; height: 100%; }
+.pw-bars input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; touch-action: pan-y; }
+.pw-bars:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: 4px; border-radius: 6px; }
+.pw-bar { position: relative; flex: 1 1 0; min-width: 0; }
+.pw-bar::before, .pw-bar::after { content: ''; position: absolute; left: 50%; bottom: 0; width: min(24px, calc(100% - 2px)); height: var(--p); border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--cyan) 26%, transparent); transform: translateX(-50%); }
+.pw-bar::after { height: var(--d); background: var(--cyan); }
+.pw-bar.on::before { background: color-mix(in srgb, var(--cyan) 46%, transparent); }
+.pw-bar.on::after { background: color-mix(in srgb, var(--cyan) 72%, #fff); }
+.pw-bar u { position: absolute; left: 50%; bottom: calc(max(var(--p), var(--d)) + 5px); width: 8px; height: 8px; border-radius: 50%; background: var(--amber); transform: translateX(-50%); }
+.pw-months { position: relative; height: 22px; margin-left: 34px; color: var(--text-2); font-size: 12px; }
+.pw-months span { position: absolute; top: 5px; }
+.pw-now { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 92px; margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); }
+.pw-now b { margin-right: 10px; font-size: 17px; }
+.pw-now strong, .pw-now small { display: block; margin-top: 2px; font-size: 14px; }
+.pw-now strong { font-weight: 600; }
+.pw-now small { color: var(--text-2); }
+.pw-now .btn { flex: none; }
+.pw .tr-why summary { line-height: 40px; }
+.pw-table td, .pw-table th { white-space: nowrap; }
+.pw .table-scroll { max-height: 420px; overflow: auto; }
+
+@media (max-width: 860px) {
+  .pc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pc-sports { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  /* The days come first on a phone. */
+  .calendar-container:has(> #calPlan[data-unit="week"], > #calPlan[data-unit="month"]) { display: flex; flex-direction: column; }
+  #calPlan[data-unit="week"], #calPlan[data-unit="month"] { order: 1; }
+  .pc-panel { padding: 16px; }
+  .pc-stats { gap: 18px; }
+  .pc-stat b { font-size: 22px; }
+  .pc-cols { grid-template-columns: minmax(0, 1fr); }
+  .pc-panel .tr-head .btn, .pc-soon .btn, .pc-moves .btn, .pw-now .btn { min-height: 44px; }
+  .pc-goals button, .pc-list li > button:first-child { min-height: 40px; align-content: center; }
+  .cal-month-matrix, .cal-weekdays { gap: 3px; }
+  .cal-month-card { padding: 12px 8px; }
+  .cal-cell { min-height: 82px; padding: 5px 3px; border-radius: 12px; }
+  .cal-cell-head { justify-content: space-between; }
+  .cal-daynum { min-width: 28px; min-height: 28px; margin: -3px 0; padding: 2px 4px; text-align: left; }
+  .cal-wk, .cal-month-matrix .cal-cell-tss { display: none; }
+  .pc-dots { display: flex; flex-wrap: wrap; gap: 3px; }
+  .pc-dot { display: grid; place-items: center; width: 19px; height: 19px; border: 1px dashed color-mix(in srgb, var(--c) 65%, transparent); border-radius: 6px; color: var(--c); }
+  .pc-dot .ic { width: 12px; height: 12px; }
+  .pc-dot.done { border: 0; background: var(--c); color: #06101c; }
+  .pc-dot.missed { border-color: var(--rose); color: var(--rose); opacity: 0.8; }
+  .pw-plot { height: 168px; padding-left: 28px; }
+  .pw-months { margin-left: 28px; }
+  .pw-months span:nth-child(even) { display: none; }
+}

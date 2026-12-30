@@ -112,19 +112,23 @@
       });
     },
 
-    /** Open sessions of this week and the next for the Calendar. Rides of a cycling plan are already on it. */
-    trainingPlanned() {
+    /**
+     * Open sessions of this week and the next for the Calendar. Rides of a cycling plan are already on it. A plan of the
+     * rider's own (`track`, js/app-plan-calendar.js) is there from its first day to its last, with what was missed or left out.
+     */
+    trainingPlanned(track = this.planTrack ? this.planTrack() : null) {
       const { state, env } = this.trainingNow();
       if (!state.startedAt) return [];
-      const monday = T().mondayOf(env.today), next = T().addDays(monday, 7), plan = T().year(state);
-      const near = [monday, next].flatMap((m) => T().viewWeek(state, m, env).sessions).filter((s) => !s.block && (s.status === 'planned' || s.status === 'missed'));
-      // A plan of the rider's own is known to its last day, so the Calendar shows all of it.
-      const far = plan ? plan.weeks.filter((w) => w.start > next).flatMap((w) => (state.weeks[w.start] ? state.weeks[w.start].sessions : VeloYearPlan.sessions(plan, w.start)).filter((s) => !s.skipped).map((s) => ({ ...s, status: 'planned' }))) : [];
-      const tss = (s) => (s.sport !== 'ride' ? 0 : s.ride && s.ride !== 'test' ? VeloYearPlan.load(VeloYearPlan.intervals(s.ride, { power: s.power })).tss : VeloBlockPlanner.tssFor(s.focus, s.min));
-      return [...near, ...far].map((s) => ({ id: s.id, date: s.date, title: s.title, durationMin: s.min, status: s.status, sport: s.sport, training: true, tss: tss(s) }));
+      const monday = T().mondayOf(env.today), plan = T().year(state);
+      const near = [monday, T().addDays(monday, 7)].flatMap((m) => T().viewWeek(state, m, env).sessions).filter((s) => !s.block && !(track && s.year) && (s.status === 'planned' || s.status === 'missed'));
+      const own = track ? track.weeks.flatMap((w) => w.sessions).filter((s) => s.status !== 'done') : [];
+      const load = (s) => VeloYearPlan.load(VeloYearPlan.intervals(s.ride, { power: s.power })).tss;
+      const tss = (s) => (s.sport !== 'ride' ? 0 : s.ride && s.ride !== 'test' ? (plan ? VeloYearPlan.once(plan, `tss ${s.ride} ${s.power || ''}`, () => load(s)) : load(s)) : VeloBlockPlanner.tssFor(s.focus, s.min));
+      return [...near, ...own].map((s) => ({ id: s.id, date: s.date, title: s.title, durationMin: s.min, status: s.status, sport: s.sport, training: true, tss: tss(s), ...(s.year ? { year: true, flag: s.flag, session: s } : {}) }));
     },
 
     trainingCardHtml(s, mini = false) {
+      if (s.session && this._planCal) return this.planCardHtml(s.session, mini, this._planCal);
       const S = SPORT[s.sport], missed = s.status === 'missed';
       return `<button type="button" class="calendar-ride-card planned tr-cal ${mini ? 'mini' : ''} ${missed ? 'missed' : ''}" data-training="${esc(s.id)}" style="--zc:${S.color}" title="${esc(s.title)}">
         <span class="crc-row">${icon(S.icon)}<span class="crc-title">${esc(s.title)}</span></span>
