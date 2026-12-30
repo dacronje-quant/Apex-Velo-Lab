@@ -148,6 +148,7 @@
       this.updateMmpChart();
       if (this.updateDriftChart) this.updateDriftChart();
       if (this.renderStrengthAnalytics) this.renderStrengthAnalytics();
+      if (this.renderRunWalk) this.renderRunWalk();
       if (this.renderDashboard) this.renderDashboard();
     },
 
@@ -160,6 +161,7 @@
       this.updateMmpChart();
       this.renderProgression();
       if (this.renderStrengthAnalytics) this.renderStrengthAnalytics();
+      if (this.renderRunWalk) this.renderRunWalk();
       if (this.renderDashboard) this.renderDashboard();
       this.updateHeroStats && this.updateHeroStats();
       if (this.renderLiveWbal && !this.isPlaying) this.renderLiveWbal();

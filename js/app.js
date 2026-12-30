@@ -125,6 +125,7 @@ class VeloApp {
     if (this.initDevicesUi) this.initDevicesUi();
     this.initCharts();
     if (this.initStrengthAnalytics) this.initStrengthAnalytics();
+    if (this.initRunWalk) this.initRunWalk();
     this.initKeyboardShortcuts();
     this.initCalendarEvents();
     this.initAiCoachUi();

@@ -234,7 +234,10 @@ html.ana-zoom-lock { overflow: hidden; }
 }
 
 /* ---------------------------------------------------------------- health (js/app-health-ana.js) */
-#ana-panel-health > .card { margin-bottom: var(--gap); }
+#ana-panel-health > .card, #rwBody > .card { margin-bottom: var(--gap); }
+.rw-filter { display: flex; margin-bottom: 14px; }
+#rwTableBody tr { cursor: pointer; }
+#rwTableBody .act-run { background: rgba(251, 146, 60, 0.12); border-color: rgba(251, 146, 60, 0.35); color: #fdba74; }
 .hl-tiles { margin: 0 0 var(--gap); grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .hl-tile[data-hl-color="rose"] { color: var(--rose); }
 .hl-tile[data-hl-color="amber"] { color: var(--amber); }

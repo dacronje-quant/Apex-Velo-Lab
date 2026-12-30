@@ -749,6 +749,9 @@
         <button type="button" class="ana-mod" role="tab" id="anaTab-strength" data-panel="strength" aria-controls="ana-panel-strength" aria-selected="false" tabindex="-1">
           <svg class="ic"><use href="#i-dumbbell"/></svg><span class="ana-mod-name">Strength</span>
         </button>
+        <button type="button" class="ana-mod" role="tab" id="anaTab-runwalk" data-panel="runwalk" aria-controls="ana-panel-runwalk" aria-selected="false" tabindex="-1">
+          <svg class="ic"><use href="#i-footsteps"/></svg><span class="ana-mod-name">Run / Walk</span>
+        </button>
       </nav>
 
       <div class="ana-stage" id="anaStage">
@@ -1127,6 +1130,63 @@
               </div>
             </div>
           </details>
+        </div>
+
+        <!-- RUN / WALK (distance, pace, heart rate and records of runs, walks and hikes: js/app-run-walk.js) -->
+        <div class="ana-panel" id="ana-panel-runwalk" data-panel="runwalk" role="tabpanel" aria-labelledby="anaTab-runwalk" tabindex="-1" hidden>
+          <div class="ana-panel-head"><h3 class="ana-section" id="ana-runwalk">Run / Walk</h3><p>How far, how fast and how hard - and is it getting easier?</p></div>
+          <div class="card" id="rwEmpty" hidden>
+            <div class="cp-empty"><svg class="ic ic-lg"><use href="#i-footsteps"/></svg><div><b>No runs or walks yet</b><p>Record them with your watch or phone, then use <b>History &rarr; Import &amp; Sync &rarr; Sync from Strava</b>. Runs, walks and hikes show up here.</p></div></div>
+          </div>
+          <div id="rwBody">
+            <div class="rw-filter">
+              <div class="segmented" role="group" aria-label="Show">
+                <button type="button" class="preset-pill active" data-rw="rwKind" data-v="all" aria-pressed="true">Both</button>
+                <button type="button" class="preset-pill" data-rw="rwKind" data-v="run" aria-pressed="false">Running</button>
+                <button type="button" class="preset-pill" data-rw="rwKind" data-v="walk" aria-pressed="false">Walking</button>
+              </div>
+            </div>
+            <div class="kpi-grid" id="rwKpis"></div>
+            <div class="card" id="anaCardRwWeekly" data-expandable>
+              <div class="card-title">
+                <span id="rwWeeklyTitle">Weekly distance (km)</span>
+                <div class="segmented segmented-sm" role="group" aria-label="Weekly measure">
+                  <button type="button" class="preset-pill active" data-rw="rwWeek" data-v="km" aria-pressed="true">Distance</button>
+                  <button type="button" class="preset-pill" data-rw="rwWeek" data-v="hours" aria-pressed="false">Time</button>
+                  <button type="button" class="preset-pill" data-rw="rwWeek" data-v="sessions" aria-pressed="false">Sessions</button>
+                </div>
+              </div>
+              <div class="chart-box" style="height:250px;"><canvas id="rwWeeklyCanvas" role="img" aria-label="Running and walking per week"></canvas></div>
+              <div class="week-rides" id="rwWeekSessions"></div>
+              <p class="footnote"><span id="rwThisWeek"></span> Click a bar to list its sessions.</p>
+            </div>
+            <div class="card" id="anaCardRwTrend" data-expandable>
+              <div class="card-title">
+                <span id="rwTrendTitle">Pace per session</span>
+                <div class="segmented segmented-sm" role="group" aria-label="Trend measure">
+                  <button type="button" class="preset-pill active" data-rw="rwTrend" data-v="pace" aria-pressed="true">Pace</button>
+                  <button type="button" class="preset-pill" data-rw="rwTrend" data-v="hr" aria-pressed="false">Heart rate</button>
+                  <button type="button" class="preset-pill" data-rw="rwTrend" data-v="perBeat" aria-pressed="false">Per heartbeat</button>
+                </div>
+              </div>
+              <div class="chart-box" style="height:250px;"><canvas id="rwTrendCanvas" role="img" aria-label="Pace or heart rate of each run and walk"></canvas></div>
+              <p class="footnote" id="rwTrendNote"></p>
+            </div>
+            <div class="card" id="anaCardRwRecords">
+              <div class="card-title"><span>Records<span class="plain">All time - tap one to open the session</span></span><svg class="ic ana-title-ic"><use href="#i-trophy"/></svg></div>
+              <div class="records-list" id="rwRecords"></div>
+              <p class="footnote">Paces are the average of a whole session. The 5 km time is an estimate from your best run so far (Riegel's formula).</p>
+            </div>
+            <div class="card" id="anaCardRwSessions">
+              <div class="card-title"><span>Sessions<span class="plain">Runs, walks and hikes in this period</span></span></div>
+              <div class="table-scroll">
+                <table class="data-table strength-table">
+                  <thead><tr><th>Date</th><th>Session</th><th>Distance</th><th>Time</th><th>Pace</th><th>Avg HR</th><th>m per beat</th><th>kcal</th></tr></thead>
+                  <tbody id="rwTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -2038,6 +2098,7 @@
   <script src="js/velo-wellness.js"></script>
   <script src="js/velo-trends.js"></script>
   <script src="js/velo-strength-ana.js"></script>
+  <script src="js/velo-run-walk.js"></script>
   <script src="js/velo-power.js"></script>
   <script src="js/velo-ftp-history.js"></script>
   <script src="js/velo-ftp-model.js"></script>
@@ -2056,6 +2117,7 @@
   <script src="js/app-dashboard.js"></script>
   <script src="js/app-health-ana.js"></script>
   <script src="js/app-strength-ana.js"></script>
+  <script src="js/app-run-walk.js"></script>
   <script src="js/app-ana-studio.js"></script>
   <script src="js/app-ana-plus.js"></script>
   <script src="js/app-ftp-history.js"></script>
