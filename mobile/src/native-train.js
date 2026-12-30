@@ -4,7 +4,7 @@
  *
  *  train/coach     home: the app's AI Coach chat (js/app-coach-chat.js) - questions about the rider's training,
  *                  workouts and training plans in one conversation - under a one-line Today (today's planned session
- *                  or coach workout with Ride, or Workout for today). train/ask (the old Ask page) opens it too
+ *                  with Ride, today's coach workout with Load, or Workout for today). train/ask (the old Ask page) opens it too
  *  train/plan      Plan: the week strip and the selected day's session (Start ride, Change workout), the plan from the
  *                  coach view (the block, its weeks, suggested changes, re-plan) and what the coach reads; train/block
  *                  (the earlier plan page) opens it
@@ -14,8 +14,8 @@
  *  train/builder   the app's custom interval table (fine-tune the loaded workout, add steps, save as preset)
  *
  * Everything reads the app's own state and calls its own methods; the existing nodes are moved in (ids and
- * bindings intact), never copied. Starting a workout opens the Ride tab's ride screen (rideTab.today.startRide),
- * and so does Ride now on a workout the coach built in the chat.
+ * bindings intact), never copied. Starting a workout opens the Ride tab's ride screen (rideTab.today.startRide);
+ * Load into cockpit on a workout the coach built in the chat loads it onto the Ride screen ready to start.
  */
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -160,6 +160,19 @@ export class TrainTab {
     this.shell.closeSheet();
     if (this.rideTab && this.rideTab.today) this.rideTab.today.startRide();
     else this.shell.go('ride/live');
+  }
+
+  /** Loads a workout into the Ride tab (cockpit) without starting the ride. */
+  loadIntoCockpit(load) {
+    const app = this.app;
+    if (!app || !load) return;
+    if (this.riding() && !(app.totalElapsedSeconds > 10) && !this.win.confirm('Replace the current ride with this workout?')) return;
+    const before = app.currentWorkout;
+    load(app);
+    if (app.currentWorkout !== before) {
+      this.shell.closeSheet();
+      app.showToast('Workout loaded - press START when ready.', 'success');
+    }
   }
 
   // ------------------------------------------------------------------------------------------------ Plan --
@@ -386,7 +399,7 @@ export class TrainTab {
     if (this.riding()) t = { label: 'Riding now', title: workoutName((app.currentWorkout && app.currentWorkout.title) || 'Your ride'), cls: 'btn-start', ic: 'i-play', go: 'Back to ride', act: () => this.shell.go('ride/live') };
     else if (mine && mine.length) t = { label: 'My Training today', title: mine.map((x) => x.title).join(' + '), meta: fmtMin(mine.reduce((a, x) => a + x.min, 0)), cls: 'btn-primary', ic: planSport(mine[0]).icon, go: 'Open', act: () => this.shell.go('train/my') };
     else if (s) t = { label: 'Today in your plan', title: s.title, meta: `${fmtMin(s.durationMin)} · TSS ${s.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Ride', act: () => this.ride((a) => { a.loadBlockSession(s.id); }) };
-    else if (w) t = { label: "Today's coach workout", title: workoutName(w.title), meta: `${fmtMin(w.durationMin)} · TSS ${w.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Ride', act: () => this.ride((a) => { a.loadWorkoutObjectIntoCockpit(w); }) };
+    else if (w) t = { label: "Today's coach workout", title: workoutName(w.title), meta: `${fmtMin(w.durationMin)} · TSS ${w.tss}`, cls: 'btn-start', ic: 'i-play', go: 'Load', act: () => this.loadIntoCockpit((a) => { a.loadWorkoutObjectIntoCockpit(w); }) };
     else if (ridden.length) t = { label: 'Done today', title: ridden[0].title || 'Ride', meta: fmtMin((ridden[0].duration || 0) / 60), cls: 'btn-ghost', ic: 'i-history', go: 'Details', act: () => this.shell.go('history/' + encodeURIComponent(ridden[0].id)) };
     // With nothing to go to, the chat starts at the top: the Workout switch below asks for one.
     el.hidden = !t;
@@ -411,23 +424,15 @@ export class TrainTab {
     app.openCoach(intent, { text, send, focus: !send });
   }
 
-  /** Ride now on a workout in the chat opens the ride screen, the same as Start ride everywhere else on the phone. */
+  /** Loading a coach workout confirms before replacing a ride under 10 s; loadWorkoutObjectIntoCockpit then opens Ride (ready, not started). */
   watchCoachRide() {
-    let before;
     const hit = (e) => e.target.closest && e.target.closest('#view-ai-coach [data-coach-act="ride"]');
     this.doc.addEventListener('click', (e) => {
       if (!hit(e)) return;
       const app = this.app;
-      before = app && app.currentWorkout;
       // The app itself asks only after 10 s of riding; the phone never swaps a ride in progress without asking.
-      if (app && this.riding() && !(app.totalElapsedSeconds > 10) && !this.win.confirm('Replace the current ride with this workout?')) { e.stopPropagation(); before = undefined; }
+      if (app && this.riding() && !(app.totalElapsedSeconds > 10) && !this.win.confirm('Replace the current ride with this workout?')) e.stopPropagation();
     }, true);
-    this.doc.addEventListener('click', (e) => {
-      if (!hit(e) || before === undefined) return;
-      const app = this.app;
-      if (app && app.currentWorkout !== before) this.startRide();
-      before = undefined;
-    });
   }
 
   // -------------------------------------------------------------------------------------------- Workouts --

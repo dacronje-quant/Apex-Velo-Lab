@@ -587,6 +587,7 @@ class VeloApp {
   selectWorkout(workout) {
     if (!workout || !workout.intervals || !workout.intervals.length) return;
     this.currentWorkout = JSON.parse(JSON.stringify(workout));
+    this._cockpitLoadedWorkout = false;
     this.intervalIndex = 0;
     this.intervalSecondsRemaining = this.currentWorkout.intervals[0].duration;
     this.renderIntervalTrack();
@@ -597,10 +598,11 @@ class VeloApp {
 
   /** Loads a workout object into the cockpit, resets the session and switches tab (never auto-starts). */
   loadWorkoutObjectIntoCockpit(workout) {
-    if (!workout) return;
+    if (!workout || !workout.intervals || !workout.intervals.length) return;
     if (this.totalElapsedSeconds > 10 && !confirm('Replace the current session? Unsaved telemetry will be discarded.')) return;
     this.selectWorkout(workout);
     this.resetWorkout(false);
+    this._cockpitLoadedWorkout = true; // the phone's Today shows and starts it before the plan's session
     this.switchTab('cockpit');
   }
 
@@ -871,6 +873,7 @@ class VeloApp {
       this.currentWorkout = { ...this.currentWorkout, intervals: this.currentWorkout.intervals.filter(iv => !iv.extension && !iv.rampExtension) };
     }
     this.isPlaying = false;
+    this._cockpitLoadedWorkout = false;
     this.releaseWakeLock();
     this.isWorkoutCompleted = false;
     this.clock.stop();
@@ -1282,6 +1285,7 @@ class VeloApp {
     this.clock.stop();
     this.ble.stopTrainerWorkout();
     this.isWorkoutCompleted = true;
+    this._cockpitLoadedWorkout = false;
     this.updatePlaybackControlsUi();
     this.updatePowerSourceBadge();
     if (this.isZenMode) this.toggleZenMode();

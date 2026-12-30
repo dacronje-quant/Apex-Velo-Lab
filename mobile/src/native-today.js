@@ -169,16 +169,19 @@ export class TodayScreen {
   renderPlan(app) {
     const el = this.el.querySelector('.av-plan');
     const busy = app.isPlaying || app.totalElapsedSeconds > 0;
-    if (this.mine && !busy) { this.renderMyDay(el); return; }
+    // A workout the rider loaded themselves is what Start ride starts, so it is shown before the plan's session.
+    const loaded = !!app._cockpitLoadedWorkout;
+    if (this.mine && !busy && !loaded) { this.renderMyDay(el); return; }
     const planned = this.plannedToday(app);
     const w = app.currentWorkout || { title: '', intervals: [] };
     const loadedIsPlanned = planned && (w.blockSessionId === planned.id || w.title === planned.title);
     const riding = app.isPlaying || app.totalElapsedSeconds > 0;
-    const title = planned && !loadedIsPlanned && !riding ? planned.title : w.title;
-    const eyebrow = riding ? 'Ride in progress' : planned ? 'Planned today' : 'Ready to ride';
-    const meta = planned && !loadedIsPlanned && !riding ? `${planned.durationMin} min · from your plan`
+    const showPlanned = !!(planned && !loadedIsPlanned && !riding && !loaded);
+    const title = showPlanned ? planned.title : w.title;
+    const eyebrow = riding ? 'Ride in progress' : (showPlanned || loadedIsPlanned) ? 'Planned today' : 'Ready to ride';
+    const meta = showPlanned ? `${planned.durationMin} min · from your plan`
       : `${this.text('hudWorkoutDuration')}${loadedIsPlanned ? ' · from your plan' : title?.includes(' - ') ? ' · ' + title.split(' - ')[0] : ''}`;
-    const stage = planned && !loadedIsPlanned && !riding ? '' : stageProfile(w.intervals, this.win.VeloMetrics);
+    const stage = showPlanned ? '' : stageProfile(w.intervals, this.win.VeloMetrics);
     el.innerHTML = `<div class="av-plan-devices"><span class="eyebrow">${esc(eyebrow)}</span></div>
       <h3 class="av-plan-title" title="${esc(title)}">${esc(workoutName(title))}</h3>
       <p class="av-note">${esc(meta)}</p>
@@ -229,14 +232,15 @@ export class TodayScreen {
 
   text(id) { const n = this.doc.getElementById(id); return n ? n.textContent.trim() : ''; }
 
-  /** Start ride, from here, the widget or the icon's shortcut: today's planned session, or the loaded workout. */
+  /** Start ride, from here, the widget or the icon's shortcut: the workout the rider loaded, else today's planned session. */
   start() {
     const app = this.app;
     if (!app) return;
     const riding = app.isPlaying || app.totalElapsedSeconds > 0;
     const mine = this.myRide(), planned = this.mine ? null : this.plannedToday(app), w = app.currentWorkout || {};
-    if (!riding && mine) app.loadTrainingRide(mine.s.id);
-    else if (!riding && planned && w.blockSessionId !== planned.id && w.title !== planned.title && app.loadBlockSession) app.loadBlockSession(planned.id);
+    const keep = riding || app._cockpitLoadedWorkout;
+    if (!keep && mine) app.loadTrainingRide(mine.s.id);
+    else if (!keep && planned && w.blockSessionId !== planned.id && w.title !== planned.title && app.loadBlockSession) app.loadBlockSession(planned.id);
     this.startRide();
   }
 
