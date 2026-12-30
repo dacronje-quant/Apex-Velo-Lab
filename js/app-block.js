@@ -282,16 +282,16 @@
     },
 
     /** Planned sessions (not done) by date, for the calendar views. */
-    plannedByDay() {
+    plannedByDay(track) {
       const m = new Map();
       const add = (s) => {
-        if (s.status === 'done' || s.status === 'skipped') return;
+        if (s.status === 'done' || (s.status === 'skipped' && !s.year)) return;
         if (!m.has(s.date)) m.set(s.date, []);
         m.get(s.date).push(s);
       };
       const year = this.trainingState ? VeloTraining.year(this.trainingState()) : null; // a dated plan of the rider's own stands in for the block on its days
       if (this.blockPlanner && this.blockPlanner.block) this.blockPlanner.allSessions().filter((s) => !year || !VeloYearPlan.covers(year, s.date)).forEach(add);
-      if (this.trainingPlanned) this.trainingPlanned().forEach(add);
+      if (this.trainingPlanned) this.trainingPlanned(track).forEach(add);
       return m;
     }
   });

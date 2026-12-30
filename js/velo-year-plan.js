@@ -446,16 +446,26 @@ class VeloYearPlan {
     return T.diff((state.follow && state.follow.from) || state.plan.start, env.today) >= 21 ? { min: 90, why: 'No longer ride in the last four weeks: start again at 90 minutes.' } : null;
   }
 
-  /** The last two hard rides both fell short of the plan: { why }, else null. */
+  /**
+   * The last two hard rides both fell short: { why }, else null. The ride after two short ones was asked with a block
+   * less, so it is held against that: finishing the shorter one brings the full one back.
+   */
   static keyShort(state, env) {
-    const Y = VeloYearPlan, T = Y.T, monday = T.mondayOf(env.today), done = [];
-    for (let n = 0; n <= 3 && done.length < 2; n++) {
+    const Y = VeloYearPlan, T = Y.T, monday = T.mondayOf(env.today);
+    let short = 0, last = null;
+    for (let n = 8; n >= 0; n--) {
       const m = T.addDays(monday, -7 * n);
       if (!state.weeks[m]) continue;
-      done.push(...T.viewWeek(state, m, env, { raw: true }).sessions.filter((s) => s.role === 'key' && s.status === 'done').sort((a, b) => b.doneOn.localeCompare(a.doneOn)));
+      for (const s of T.viewWeek(state, m, env, { raw: true }).sessions.filter((x) => x.role === 'key' && x.status === 'done').sort((a, b) => a.doneOn.localeCompare(b.doneOn))) {
+        const a = env.activities.find((x) => x.id === s.activity);
+        if (!a) continue;
+        if (last && T.diff(last, s.doneOn) > 28) short = 0;
+        const plan = Y.load(Y.intervals(short >= 2 && !s.own ? Y.lessRide(s.ride) : s.ride));
+        short = a.min < plan.min * 0.8 || (a.ifac > 0 && a.ifac < plan.ifac - 0.07) ? short + 1 : 0;
+        last = s.doneOn;
+      }
     }
-    const short = done.slice(0, 2).filter((s) => { const a = env.activities.find((x) => x.id === s.activity), plan = Y.load(Y.intervals(s.ride)); return !!a && (a.min < plan.min * 0.8 || (a.ifac > 0 && a.ifac < plan.ifac - 0.07)); });
-    return short.length === 2 ? { why: 'Your last two interval rides were cut short or below the planned power: one block less until you finish one.' } : null;
+    return short >= 2 && T.diff(last, env.today) <= 28 ? { why: 'Your last two interval rides were cut short or below the planned power: one block less until you finish one.' } : null;
   }
 
   /** One block (or a few repeats) less of an interval ride. */
@@ -485,8 +495,9 @@ class VeloYearPlan {
   /**
    * An open session of this week as it is right now. `was` holds what the plan said and `coach` why it is different;
    * neither is there when the plan stands. What the rider chose themselves (`own`) and events are left alone.
+   * `short`: the answer of keyShort() when the caller knows it already (js/velo-plan-track.js looks ahead with it).
    */
-  static dose(s, state, env) {
+  static dose(s, state, env, { short } = {}) {
     const Y = VeloYearPlan, plan = state.plan;
     if (!s.year || s.own || s.event) return s;
     const change = (next, coach) => ({ ...next, coach, was: { title: s.title, min: s.min, ...(s.ride ? { ride: s.ride } : {}), ...(s.km ? { km: s.km } : {}) } });
@@ -504,8 +515,8 @@ class VeloYearPlan {
       return lim && s.min > lim.min + 10 ? change(Y.withRide(s, Y.easyRide(s.ride, lim.min)), lim.why) : s;
     }
     if (s.role === 'key') {
-      const short = Y.keyShort(state, env), less = short && Y.lessRide(s.ride);
-      return less && less !== s.ride ? change(Y.withRide(s, less), short.why) : s;
+      const cut = short === undefined ? Y.keyShort(state, env) : short, less = cut && Y.lessRide(s.ride);
+      return less && less !== s.ride ? change(Y.withRide(s, less), cut.why) : s;
     }
     return s;
   }
