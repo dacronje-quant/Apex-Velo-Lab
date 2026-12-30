@@ -239,7 +239,7 @@ export class MyTraining {
     from = Math.max(0, Math.min(from, to - 5));
     const list = all.slice(from, to + 1), most = Math.max(1, ...list.map((x) => x.min)), at = (k) => (list.length > 1 ? x0 + (x1 - x0) * k / (list.length - 1) : x1), k = here - from;
     const goal = list.findIndex((x, i) => i >= k && x.event), flag = goal >= 0 ? goal : list.length - 1;
-    return { near: climb(list.map((x, i) => (.12 + .8 * Math.pow(x.min / most, 1.6)) * (.4 + .6 * i / Math.max(1, list.length - 1))), { x0, x1 }), flagAt: at(flag), figure: { kind: this.sportToday(now), at: k === flag ? at(k) - .075 : Math.max(.09, at(k)), phase: 1.1, scale: 1.1 }, scrim: .38, headline: this.yearTitle(now, plan).length > 11 ? .8 : .3 };
+    return { near: climb(list.map((x, i) => (.12 + .8 * Math.pow(x.min / most, 1.6)) * (.4 + .6 * i / Math.max(1, list.length - 1))), { x0, x1 }), flagAt: at(flag), figure: { kind: this.sportToday(now), at: k === flag ? at(k) - .075 : Math.max(.09, at(k)), phase: 1.1, scale: 1.1 }, scrim: .38, headline: this.yearTitle(now, plan).length > 11 ? 1 : .3 };
   }
 
   // ----------------------------------------------------------------------------------------------------- the page --

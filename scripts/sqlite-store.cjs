@@ -1,12 +1,16 @@
 'use strict';
 // Private local persistence. No browser, network, npm package or cloud service owns this file.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-const crypto = require('node:crypto'), zlib = require('node:zlib');
+const crypto = require('node:crypto');
+const { Worker } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
 const VeloSync = require('../js/velo-sync.js');
 const VeloHealth = require('../js/velo-health.js');
 const { RideAnalyticsIndex } = require('./sqlite-analytics.cjs');
 const RawHealth = require('./raw-health.cjs');
+const { own, settingKey, fail, rideChecker, validateRides, validateSettings, validateDbSettings } = require('./store-rules.cjs');
+const { payloadPieces, writeSnapshotFile, readSnapshotFile, unpack, databasePayload, assertSame, publishSnapshot } = require('./snapshot-file.cjs');
+const { RideSummaries } = require('./ride-summaries.cjs');
 const MAX_BYTES = 200 * 1024 * 1024;
 /** How many saves change_log looks back; a tab older than that must reload before it can save. */
 const CHANGE_LOG_REVISIONS = 2000;
@@ -17,30 +21,13 @@ function computeRideHash(ride) {
   const samplesHash = Array.isArray(ride.samples) && ride.samples.length ? sha256(JSON.stringify(ride.samples)) : '0';
   return VeloSync.formatRideHash(metaHash, samplesHash);
 }
-const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const settingKey = k => typeof k === 'string' && /^apex_[a-zA-Z0-9_:-]{1,180}$/.test(k) && !['apex_velo_history', 'apex_auto_backup', 'apex_sqlite_migration'].includes(k);
-const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+const hasSamples = r => Array.isArray(r?.samples) && r.samples.length > 0;
+/** `sampleSummary` is made from the samples and travels with a ride in memory; it is not part of the ride. */
+const withoutSummary = r => { if (!r || typeof r !== 'object' || !own(r, 'sampleSummary')) return r; const { sampleSummary: _, ...ride } = r; return ride; };
 function dataDirectory() {
   if (process.env.APEX_DATA_DIR) return path.resolve(process.env.APEX_DATA_DIR);
   if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ApexVeloLab');
   return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'ApexVeloLab');
-}
-function validateRides(rides) {
-  if (!Array.isArray(rides)) fail('Rides must be a list.');
-  const ids = new Set();
-  for (const r of rides) {
-    if (!r || typeof r !== 'object' || !['string', 'number'].includes(typeof r.id) || !String(r.id).length || !r.date || !Number.isFinite(Date.parse(r.date))) fail('A ride has no valid ID or date.');
-    if (ids.has(String(r.id))) fail('Duplicate ride ID.');
-    ids.add(String(r.id));
-    if (own(r, 'samples') && r.samples !== null && !Array.isArray(r.samples)) fail('Ride samples must be a list.');
-  }
-}
-function validateSettings(settings) {
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) fail('Settings must be an object.');
-  for (const [k, v] of Object.entries(settings)) if (!settingKey(k) || (v !== null && typeof v !== 'string')) fail('Invalid setting.');
-}
-function validateDbSettings(settings) {
-  if (!Array.isArray(settings) || settings.some(s => !s || typeof s.key !== 'string' || !s.key.length || s.key.length > 250)) fail('Invalid restore points.');
 }
 /** A day of the health setting as the row the sync keeps for Apple Health. */
 function appleRow(day, rec) {
@@ -48,6 +35,8 @@ function appleRow(day, rec) {
   if (!summary.hrvKind && summary.hrv !== null && summary.hrv !== undefined) summary.hrvKind = 'sdnn';
   return { summary, src: 'apple' };
 }
+/** When a backup was written, from its name. */
+const writtenAt = name => { const m = /^apex_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z/.exec(name); return m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z` : null; };
 class LocalStore {
   constructor({ dir = dataDirectory(), legacyDir = null, mirrorDir = process.env.APEX_BACKUP_MIRROR_DIR || null, clock = () => new Date() } = {}) {
     this.dir = path.resolve(dir); this.legacyDir = legacyDir; this.clock = clock;
@@ -74,7 +63,8 @@ class LocalStore {
         CREATE TABLE IF NOT EXISTS sync_tombstones (kind TEXT NOT NULL, id TEXT NOT NULL, deleted_at INTEGER NOT NULL, PRIMARY KEY(kind, id));
         CREATE TABLE IF NOT EXISTS wellness_days (day TEXT NOT NULL, source TEXT NOT NULL, json TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, source));
         CREATE TABLE IF NOT EXISTS change_log (revision INTEGER NOT NULL, tab TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS change_log_revision ON change_log(revision);`);
+        CREATE INDEX IF NOT EXISTS change_log_revision ON change_log(revision);
+        CREATE TABLE IF NOT EXISTS backup_files (file TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL, info TEXT NOT NULL);`);
       for (const [table, col, def] of [
         ['rides', 'updated_at', 'INTEGER NOT NULL DEFAULT 0'],
         ['rides', 'content_hash', 'TEXT'],
@@ -89,6 +79,8 @@ class LocalStore {
       this.db.exec('PRAGMA user_version=4;');
       this.backfillSyncMetadata();
       this.analytics.syncAll();
+      this.summaries = new RideSummaries(this.db);
+      this.summaries.initSchema();
       if (!this.meta('storeId')) this.setMeta('storeId', crypto.randomUUID());
     } catch (e) { this.db.close(); throw e; }
     this.lastBackupError = null;
@@ -102,8 +94,47 @@ class LocalStore {
   rides() { return this.db.prepare('SELECT json FROM rides ORDER BY position, id').all().map(r => JSON.parse(r.json)); }
   settings() { return Object.fromEntries(this.db.prepare('SELECT key,value FROM settings ORDER BY key').all().map(r => [r.key, r.value])); }
   dbSettings() { return this.db.prepare('SELECT json FROM db_settings ORDER BY key').all().map(r => JSON.parse(r.json)); }
-  state() { return { ok: true, initialized: this.initialized, revision: this.revision, storeId: this.meta('storeId'), dir: this.dir, file: this.file,
+  stateHead() { return { ok: true, initialized: this.initialized, revision: this.revision, storeId: this.meta('storeId'), dir: this.dir, file: this.file }; }
+  /** Everything saved, with every sample: for tools, and for a page of an earlier version that is still open. */
+  state() { return { ...this.stateHead(),
     rides: this.rides(), settings: this.settings(), dbSettings: this.dbSettings(), migratedAt: this.meta('migratedAt') || null }; }
+  /**
+   * What the app starts with: the rides without samples (see ride-summaries.cjs), however long the history is.
+   * `onDemand` tells it that the samples of a ride are here to be loaded, `summariesPending` how many rides
+   * still wait for their summary.
+   */
+  appState() {
+    const rides = this.summaries.rides();
+    return { ...this.stateHead(), onDemand: true, rides, settings: this.settings(), migratedAt: this.meta('migratedAt') || null, summariesPending: this.summaries.pending().length };
+  }
+  /** The samples of these rides, up to about `maxBytes` of them at once; `rest` lists the rides left for the next call. */
+  rideDetail(ids, maxBytes = 24 * 1024 * 1024) {
+    if (!Array.isArray(ids) || ids.length > 5000 || ids.some(id => !['number', 'string'].includes(typeof id))) fail('Invalid ride IDs.');
+    const read = this.db.prepare('SELECT json FROM rides WHERE id=?'), rides = [];
+    let bytes = 0, i = 0;
+    for (; i < ids.length && (!i || bytes < maxBytes); i++) {
+      const row = read.get(String(ids[i]));
+      if (!row) continue;
+      bytes += row.json.length;
+      rides.push({ id: ids[i], samples: JSON.parse(row.json).samples || [] });
+    }
+    return { ok: true, rides, rest: ids.slice(i) };
+  }
+  /** Makes ride summaries for a moment. Returns the ones made (and the current ones of `ids`) and how many are left. */
+  makeSummaries(ids = null) {
+    if (ids !== null && (!Array.isArray(ids) || ids.some(id => !['number', 'string'].includes(typeof id)))) fail('Invalid ride IDs.');
+    this.summaries.catchUp();
+    const { made, pending } = this.summaries.make({ ids });
+    return { ok: true, summaries: ids ? { ...this.summaries.of(ids), ...made } : made, pending };
+  }
+  /** Summaries of rides saved just now, made one ride at a time while nothing else is going on. */
+  scheduleSummaries(delayMs = 3000) {
+    clearTimeout(this.summaryTimer);
+    this.summaryTimer = setTimeout(() => {
+      try { this.summaries.catchUp(); if (this.summaries.make({ budgetMs: 0 }).pending) this.scheduleSummaries(25); } catch { /* made when the app asks for them */ }
+    }, delayMs);
+    this.summaryTimer.unref();
+  }
   checkRevision(input) {
     if (!Number.isSafeInteger(input.revision) || input.revision !== this.revision) fail('Another tab changed the saved data. Reload this tab before saving again; its recovery copy is retained.', 409);
   }
@@ -167,7 +198,7 @@ class LocalStore {
       const result = { ok: true, revision: this.revision, storeId: this.meta('storeId'), ...(concurrent.behind ? { behind: true } : {}) };
       this.db.prepare('INSERT INTO operations VALUES (?,?,?)').run(input.operationId, JSON.stringify(result), this.clock().getTime());
       this.db.exec('DELETE FROM operations WHERE rowid NOT IN (SELECT rowid FROM operations ORDER BY rowid DESC LIMIT 1000); COMMIT;');
-      this.scheduleBackup(); return result;
+      this.scheduleBackup(); this.scheduleSummaries(); return result;
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
   backfillSyncMetadata() {
@@ -238,29 +269,52 @@ class LocalStore {
     }
     if (own(settings, 'apex_health_v1')) this.analytics.syncWellness();
   }
-  /** `replace` removes every ride first; with `clear` that is a deletion the user asked for, which syncs like one. */
-  applyRides(put, del = [], { exact = false, replace = false, clear = false, now } = {}) {
-    validateRides(put);
+  /**
+   * Saves and deletes rides. `replace` removes every ride first; with `clear` that is a deletion the user asked for,
+   * which syncs like one.
+   *
+   * Second-by-second data is never dropped along the way: a ride saved without samples keeps the stored ones, and a
+   * save that insists on writing it without them (`exact`) is refused, unless `dropSamples` names the ride - which only
+   * undoing the sync that added those samples does. Deleting a ride, clearing the history and restoring a backup are
+   * the user's own choices and not affected.
+   */
+  applyRides(put, del = [], { exact = false, replace = false, clear = false, dropSamples = [], now } = {}) {
+    if (Array.isArray(put)) validateRides(put);
     if (!Array.isArray(del) || del.some(id => !['number', 'string'].includes(typeof id))) fail('Invalid deleted IDs.');
+    if (!Array.isArray(dropSamples) || dropSamples.some(id => !['number', 'string'].includes(typeof id))) fail('Invalid ride IDs.');
     const ts = Number.isFinite(now) ? now : this.clock().getTime();
+    const drop = new Set(dropSamples.map(String)), stored = this.db.prepare('SELECT json, position, updated_at, content_hash FROM rides WHERE id=?');
+    const refuse = () => fail('This save would have removed the second-by-second data of a saved ride, so it was refused. Nothing was changed. Reload the app and try again.', 422);
+    // A ride that is deleted and saved again in one go is still a ride being saved.
+    if (clear || del.length) {
+      const gone = clear ? null : new Set(del.map(String));
+      for (const ride of put) {
+        const id = String(ride.id);
+        if (hasSamples(ride) || drop.has(id) || (gone && !gone.has(id))) continue;
+        const row = stored.get(id);
+        if (row && hasSamples(JSON.parse(row.json))) refuse();
+      }
+    }
     if (clear) this.db.prepare("INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) SELECT 'ride', id, ? FROM rides").run(ts);
-    if (replace || clear) { this.db.exec('DELETE FROM rides'); this.analytics.clearRides(); }
+    if (replace || clear) { this.db.exec('DELETE FROM rides'); this.analytics.clearRides(); this.summaries.clear(); }
     for (const id of del) {
       this.db.prepare('DELETE FROM rides WHERE id=?').run(String(id));
       this.db.prepare('INSERT OR REPLACE INTO sync_tombstones (kind, id, deleted_at) VALUES (?,?,?)').run('ride', String(id), ts);
-      this.analytics.deleteRide(String(id));
+      this.analytics.deleteRide(String(id)); this.summaries.delete(id);
     }
     let position = Number(this.db.prepare('SELECT COALESCE(MAX(position),-1) AS n FROM rides').get().n) + 1;
-    for (const ride of put) {
-      const previous = this.db.prepare('SELECT json, position, updated_at, content_hash FROM rides WHERE id=?').get(String(ride.id));
+    for (const given of put) {
+      const ride = withoutSummary(given);
+      const previous = stored.get(String(ride.id));
       const old = previous ? JSON.parse(previous.json) : null;
-      const value = !exact && !(ride.samples?.length) && old?.samples?.length ? { ...ride, samples: old.samples } : ride;
+      let value = ride;
+      if (!hasSamples(ride) && hasSamples(old) && !drop.has(String(ride.id))) { if (exact) refuse(); value = { ...ride, samples: old.samples }; }
       const hash = computeRideHash(value);
       const at = previous && previous.content_hash === hash && previous.updated_at > 0 ? previous.updated_at : ts;
       this.db.prepare('INSERT OR REPLACE INTO rides (id, json, position, updated_at, content_hash) VALUES (?,?,?,?,?)')
         .run(String(ride.id), JSON.stringify(value), previous?.position ?? position++, at, hash);
       this.db.prepare('DELETE FROM sync_tombstones WHERE kind=? AND id=?').run('ride', String(ride.id));
-      this.analytics.indexRide(value, hash);
+      this.analytics.indexRide(value, hash); this.summaries.put(value, hash);
     }
   }
   /** After a restore: the Apple Health days of the backup, as rows too, or the next phone sync would rebuild without them. */
@@ -364,24 +418,24 @@ class LocalStore {
       for (const id of delRideIds) {
         const res = this.db.prepare('DELETE FROM rides WHERE id=?').run(String(id));
         if (res.changes > 0) mark('ride', id);
-        this.analytics.deleteRide(String(id));
+        this.analytics.deleteRide(String(id)); this.summaries.delete(id);
       }
       let position = Number(this.db.prepare('SELECT COALESCE(MAX(position),-1) AS n FROM rides').get().n) + 1;
       for (const wrap of putRides) {
-        const ride = wrap && wrap.ride ? wrap.ride : wrap;
+        const ride = withoutSummary(wrap && wrap.ride ? wrap.ride : wrap);
         if (!ride || !ride.id) continue;
         validateRides([ride]);
         const id = String(ride.id);
         const previous = this.db.prepare('SELECT json, position, updated_at, content_hash FROM rides WHERE id=?').get(id);
         const old = previous ? JSON.parse(previous.json) : null;
-        const value = !(ride.samples?.length) && old?.samples?.length ? { ...ride, samples: old.samples } : ride;
+        const value = !hasSamples(ride) && hasSamples(old) ? { ...ride, samples: old.samples } : ride;
         const hash = computeRideHash(value);
         const at = Number(wrap.updatedAt) || ts;
         if (!previous || previous.content_hash !== hash || at > (previous.updated_at || 0)) {
           if (!previous || previous.content_hash !== hash) mark('ride', id);
           this.db.prepare('INSERT OR REPLACE INTO rides (id, json, position, updated_at, content_hash) VALUES (?,?,?,?,?)')
             .run(id, JSON.stringify(value), previous?.position ?? position++, Math.max(at, previous?.updated_at || 0), hash);
-          this.analytics.indexRide(value, hash);
+          this.analytics.indexRide(value, hash); this.summaries.put(value, hash);
         }
         this.db.prepare('DELETE FROM sync_tombstones WHERE kind=? AND id=?').run('ride', id);
       }
@@ -433,12 +487,13 @@ class LocalStore {
       if (changed) { this.setMeta('revision', this.revision + 1); this.logChange(this.revision, '', touched); }
       this.analytics.syncWellness();
       this.db.exec('COMMIT');
-      if (changed) this.scheduleBackup();
+      if (changed) { this.scheduleBackup(); this.scheduleSummaries(); }
       return { ok: true, changed, revision: this.revision, storeId: this.meta('storeId') };
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
   migrate(input) {
     validateRides(input.rides); validateSettings(input.settings); validateDbSettings(input.dbSettings || []);
+    input = { ...input, rides: input.rides.map(withoutSummary) };
     const replay = this.db.prepare('SELECT result FROM operations WHERE id=?').get(input.operationId);
     if (replay) return JSON.parse(replay.result);
     this.checkRevision(input);
@@ -453,9 +508,9 @@ class LocalStore {
       for (const s of input.dbSettings || []) this.db.prepare('INSERT OR REPLACE INTO db_settings VALUES (?,?)').run(s.key, JSON.stringify(s));
       this.setMeta('initialized', 1); this.setMeta('migratedAt', this.clock().toISOString());
       // Verify the complete serialized content before COMMIT, not just record counts.
-      const actual = this.rides(), savedSettings = this.settings(), wantedSettings = Object.entries(input.settings).filter(([,v]) => v !== null);
+      const savedRides = this.db.prepare('SELECT json FROM rides ORDER BY position, id').all(), savedSettings = this.settings(), wantedSettings = Object.entries(input.settings).filter(([,v]) => v !== null);
       const restorePoints = new Map(this.dbSettings().map(s => [s.key, JSON.stringify(s)]));
-      if (JSON.stringify(actual) !== JSON.stringify(input.rides) || Object.keys(savedSettings).length !== wantedSettings.length
+      if (savedRides.length !== input.rides.length || savedRides.some((r, i) => r.json !== JSON.stringify(input.rides[i])) || Object.keys(savedSettings).length !== wantedSettings.length
         || wantedSettings.some(([k,v]) => savedSettings[k] !== v) || restorePoints.size !== (input.dbSettings || []).length
         || (input.dbSettings || []).some(s => restorePoints.get(s.key) !== JSON.stringify(s))) fail('Migration verification failed.', 500);
     }, { everything: true });
@@ -463,7 +518,7 @@ class LocalStore {
   update(input) {
     if (!this.initialized) fail('Finish migration before saving.', 409);
     return this.mutate(input, ({ merge }) => {
-      if (input.put !== undefined || input.del !== undefined || input.clear) this.applyRides(input.put || [], input.del || [], { exact: !!input.exact, clear: !!input.clear });
+      if (input.put !== undefined || input.del !== undefined || input.clear) this.applyRides(input.put || [], input.del || [], { exact: !!input.exact, clear: !!input.clear, dropSamples: input.dropSamples });
       if (input.order) {
         if (!Array.isArray(input.order) || input.order.some(id => !['number','string'].includes(typeof id))) fail('Invalid ride order.');
         input.order.forEach((id, position) => this.db.prepare('UPDATE rides SET position=? WHERE id=?').run(position, String(id)));
@@ -482,90 +537,94 @@ class LocalStore {
       }
     });
   }
-  payload() {
-    const s = this.settings();
-    const parse = (k, fallback) => { try { return JSON.parse(s[k] || 'null') ?? fallback; } catch { return fallback; } };
-    return { app: 'APEX VELO LAB', exportedAt: this.clock().toISOString(), profiles: parse('apex_velo_profiles', []),
-      activeProfileId: s.apex_velo_active_prof_id || null, workoutLibrary: parse('apex_velo_saved_workouts', []),
-      health: parse('apex_health_v1', null), history: this.rides(), settings: s, dbSettings: this.dbSettings() };
-  }
-  writeSnapshot(payload, reason = 'automatic') {
-    validateRides(payload.history); validateSettings(payload.settings || {}); validateDbSettings(payload.dbSettings || []);
-    const checksum = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-    const value = { ...payload, storageBackup: { version: 1, checksum, reason } };
-    const name = `apex_${this.clock().toISOString().replace(/[:.]/g, '-')}_${crypto.randomBytes(4).toString('hex')}.json.gz`;
-    fs.mkdirSync(this.backupDir, { recursive: true });
-    const target = path.join(this.backupDir, name), tmp = target + '.tmp';
+  /** Everything a backup holds. Its rides are read from the database while the backup is written. */
+  payload(seen) { return databasePayload(this.db, this.clock().toISOString(), seen); }
+  /**
+   * The JSON file of History > Backup JSON in pieces, with every ride's samples straight from the database and
+   * from one moment, however long the download takes. Without restore points, as this file always was.
+   */
+  *exportPieces() {
+    const db = new DatabaseSync(this.file, { readOnly: true });
     try {
-      fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify(value)), { flush: true });
-      const written = this.readSnapshot(tmp); fs.renameSync(tmp, target);
-      this.rememberSnapshot(target, written);
-      this.lastBackupError = null;
-      this.backupRetryMs = 15000;
-      this.backupPending = false;
-      try { this.pruneBackups(); } catch (e) { this.lastBackupError = `Backup saved, but removing an older copy failed: ${e.message}`; }
-      if (this.mirrorDir && this.mirrorDir !== this.backupDir) {
-        let mirrorTmp;
-        try {
-          fs.mkdirSync(this.mirrorDir, { recursive: true });
-          mirrorTmp = path.join(this.mirrorDir, name + '.tmp');
-          fs.writeFileSync(mirrorTmp, fs.readFileSync(target), { flush: true });
-          this.readSnapshot(mirrorTmp); fs.renameSync(mirrorTmp, path.join(this.mirrorDir, name));
-        } catch (e) {
-          if (mirrorTmp) try { fs.unlinkSync(mirrorTmp); } catch {}
-          this.lastBackupError = `The local backup was saved, but its second copy failed: ${e.message}`;
-        }
-      }
-      return { name, at: payload.exportedAt, rides: payload.history.length, reason, bytes: fs.statSync(target).size };
+      db.exec('PRAGMA busy_timeout=5000; BEGIN;');
+      const { dbSettings: _, ...payload } = databasePayload(db, this.clock().toISOString());
+      yield* payloadPieces(payload); yield '}';
+    } finally { db.close(); }
+  }
+  snapshotName() { return `apex_${this.clock().toISOString().replace(/[:.]/g, '-')}_${crypto.randomBytes(4).toString('hex')}.json.gz`; }
+  /** Writes a backup, reads it back and compares, and only then names it and lets older ones go. */
+  writeSnapshot(payload, reason = 'automatic', seen = null) {
+    if (Array.isArray(payload.history)) validateRides(payload.history);
+    validateSettings(payload.settings || {}); if (Array.isArray(payload.dbSettings) || !payload.dbSettings) validateDbSettings(payload.dbSettings || []);
+    const name = this.snapshotName(), target = path.join(this.backupDir, name), tmp = target + '.tmp';
+    fs.mkdirSync(this.backupDir, { recursive: true });
+    try {
+      const checksum = writeSnapshotFile(tmp, payload, reason);
+      const info = this.inspectSnapshot(tmp);
+      assertSame(info, checksum, seen);
+      return this.snapshotSaved({ name, info, ...publishSnapshot(tmp, target, this.mirrorDir) });
     } catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }
   }
-  readSnapshot(file) {
-    const bytes = fs.readFileSync(file);
-    if (bytes.length > MAX_BYTES) fail('Backup is too large.');
-    const value = JSON.parse(zlib.gunzipSync(bytes, { maxOutputLength: MAX_BYTES * 3 }).toString('utf8'));
-    return this.verifySnapshot(value);
+  /** After a new backup is in place: remember it, remove the ones retention no longer keeps, report a failed copy. */
+  snapshotSaved({ name, info, bytes, mirrorError }, { read = true } = {}) {
+    this.rememberSnapshot(path.join(this.backupDir, name), info);
+    this.lastBackupError = null;
+    this.backupRetryMs = 15000;
+    try { this.pruneBackups({ read }); } catch (e) { this.lastBackupError = `Backup saved, but removing an older copy failed: ${e.message}`; }
+    if (mirrorError) this.lastBackupError = mirrorError;
+    return { name, at: info.at, rides: info.rides, reason: info.reason, bytes };
   }
-  verifySnapshot(value) {
-    if (!value || value.app !== 'APEX VELO LAB') fail('Not an Apex backup.');
-    const { storageBackup, ...payload } = value;
-    if (storageBackup && (storageBackup.version !== 1 || crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex') !== storageBackup.checksum)) fail('Backup checksum failed. Nothing was restored.');
-    validateRides(payload.history); validateSettings(payload.settings || {}); validateDbSettings(payload.dbSettings || []);
-    if (payload.exportedAt && !Number.isFinite(Date.parse(payload.exportedAt))) fail('Invalid backup date.');
-    return { payload, reason: storageBackup?.reason || 'legacy', verified: !!storageBackup };
+  /** Checks a backup file and says what is in it, without keeping its rides. */
+  inspectSnapshot(file) { const { payload: _, ...info } = readSnapshotFile(file); return info; }
+  /** A backup file with all its rides. */
+  readSnapshot(file) {
+    const history = [], { payload, reason, verified } = readSnapshotFile(file, { onRide: ride => history.push(ride) });
+    return { payload: { ...payload, history }, reason, verified };
   }
   /**
    * What the backup list and pruning need from a snapshot (date, counts, reason). A snapshot never changes
-   * once written, so it is read and verified once and remembered by name, size and time - not gunzipped
-   * and re-hashed on every save, which stalled the server (and the phone remote) on long histories.
+   * once written, so it is read and verified once and remembered by name, size and time - also over a restart -
+   * instead of unpacking every backup again. Returns null for one that was not read yet when `read` is false.
+   * Restoring always checks the whole file again.
    */
-  snapshotInfo(file) {
+  snapshotInfo(file, { read = true } = {}) {
     let st; try { st = fs.statSync(file); } catch { return { corrupt: true }; }
+    const same = hit => hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs;
     const hit = this.snapshotCache.get(file);
-    if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit.info;
-    try { return this.rememberSnapshot(file, this.readSnapshot(file), st); }
+    if (same(hit)) return hit.info;
+    const row = this.db.prepare('SELECT size, mtime AS mtimeMs, info FROM backup_files WHERE file=?').get(file);
+    if (same(row)) { const info = JSON.parse(row.info); this.snapshotCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, info }); return info; }
+    if (!read) return null;
+    try { return this.rememberSnapshot(file, this.inspectSnapshot(file), st); }
     catch { return { corrupt: true }; }
   }
-  rememberSnapshot(file, { payload, reason, verified }, st = fs.statSync(file)) {
-    const info = { at: payload.exportedAt || st.mtime.toISOString(), rides: payload.history.length, profiles: payload.profiles?.length || 0,
-      reason, verified, bytes: st.size };
+  rememberSnapshot(file, { at, rides, profiles, reason, verified }, st = fs.statSync(file)) {
+    const info = { at: at || st.mtime.toISOString(), rides, profiles, reason, verified, bytes: st.size };
     this.snapshotCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, info });
+    this.db.prepare('INSERT OR REPLACE INTO backup_files (file, size, mtime, info) VALUES (?,?,?,?)').run(file, st.size, st.mtimeMs, JSON.stringify(info));
     return info;
   }
   importSnapshot(value) {
-    const { payload } = this.verifySnapshot(value);
-    return this.writeSnapshot({ ...payload, exportedAt: payload.exportedAt || this.clock().toISOString() }, 'imported');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('Not an Apex backup.');
+    const { payload } = readSnapshotFile(Buffer.from(JSON.stringify(value)));
+    return this.writeSnapshot({ ...payload, history: value.history, exportedAt: payload.exportedAt || this.clock().toISOString() }, 'imported');
   }
   backupFiles() {
     try { return fs.readdirSync(this.backupDir).filter(n => /^apex_\d{4}-\d{2}-\d{2}T[\w-]+\.json\.gz$/.test(n)).sort().reverse(); } catch { return []; }
   }
-  backups() {
+  legacyFiles() {
+    try { return this.legacyDir ? fs.readdirSync(this.legacyDir).filter(n => /^apex_velo_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json\.gz$/.test(n)) : []; } catch { return []; }
+  }
+  /** The backups there are. With `read: false` one that was not read yet is listed by its date and size (`checking`). */
+  backups({ read = true } = {}) {
     const list = [];
     const add = (dir, name, legacy) => {
-      const info = this.snapshotInfo(path.join(dir, name));
-      list.push(info.corrupt ? { name: legacy ? 'legacy:' + name : name, corrupt: true, reason: 'Unreadable backup' } : { name: legacy ? 'legacy:' + name : name, ...info });
+      const file = path.join(dir, name), info = this.snapshotInfo(file, { read }), shown = legacy ? 'legacy:' + name : name;
+      if (!info) { const st = fs.statSync(file, { throwIfNoEntry: false }); if (st) list.push({ name: shown, at: (legacy ? null : writtenAt(name)) || st.mtime.toISOString(), checking: true, bytes: st.size }); }
+      else list.push(info.corrupt ? { name: shown, corrupt: true, reason: 'Unreadable backup' } : { name: shown, ...info });
     };
     for (const n of this.backupFiles()) add(this.backupDir, n, false);
-    if (this.legacyDir && fs.existsSync(this.legacyDir)) for (const n of fs.readdirSync(this.legacyDir).filter(n => /^apex_velo_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json\.gz$/.test(n))) add(this.legacyDir, n, true);
+    for (const n of this.legacyFiles()) add(this.legacyDir, n, true);
     return { ok: true, dir: this.backupDir, error: this.lastBackupError, files: list.sort((a,b) => String(b.at || '').localeCompare(String(a.at || ''))) };
   }
   snapshotFile(name) {
@@ -579,11 +638,14 @@ class LocalStore {
     const replay = this.db.prepare('SELECT result FROM operations WHERE id=?').get(input.operationId);
     if (replay) return JSON.parse(replay.result);
     this.checkRevision(input);
-    const { payload } = this.readSnapshot(this.snapshotFile(input.name));
+    // Checked as a whole before anything is written; its rides are then read again one at a time.
+    const bytes = unpack(this.snapshotFile(input.name)), spans = [];
+    const { payload } = readSnapshotFile(bytes, { onRide: (_, text) => spans.push(text) });
     // A failed safety backup aborts the restore before any live data is changed.
-    this.writeSnapshot(this.payload(), 'before-restore');
+    const seen = {};
+    this.writeSnapshot(this.payload(seen), 'before-restore', seen);
     return this.mutate(input, () => {
-      this.applyRides(payload.history, [], { exact: true, replace: true });
+      this.applyRides((function* () { for (const text of spans) yield JSON.parse(text.toString('utf8')); })(), [], { exact: true, replace: true });
       if (payload.settings) { this.db.exec('DELETE FROM settings'); this.applySettings(payload.settings); }
       else {
         const s = {};
@@ -599,7 +661,9 @@ class LocalStore {
       this.setMeta('initialized', 1);
     }, { everything: true });
   }
-  pruneBackups() {
+  /** Removes the backups retention does not keep. Not before all of them are known: nothing is removed on a guess. */
+  pruneBackups({ read = true } = {}) {
+    if (!read && this.backupFiles().some(n => !this.snapshotInfo(path.join(this.backupDir, n), { read }))) return;
     const files = this.backupFiles(), keep = new Set(files.slice(0, 14)), days = new Set(), weeks = new Set(), months = new Set();
     let migration = false, restoreCount = 0;
     for (const n of files) {
@@ -613,36 +677,118 @@ class LocalStore {
       if (snap.reason === 'migration' && !migration) { migration = true; keep.add(n); }
       if (snap.reason === 'before-restore' && restoreCount++ < 5) keep.add(n);
     }
-    for (const n of files) if (!keep.has(n)) { fs.unlinkSync(path.join(this.backupDir,n)); this.snapshotCache.delete(path.join(this.backupDir,n)); }
+    for (const n of files) if (!keep.has(n)) { this.forgetSnapshot(path.join(this.backupDir, n)); }
   }
-  backup(reason = 'manual') { if (!this.initialized) fail('Open Apex to migrate your browser data first.', 409); return this.writeSnapshot(this.payload(), reason); }
+  forgetSnapshot(file) { fs.unlinkSync(file); this.snapshotCache.delete(file); this.db.prepare('DELETE FROM backup_files WHERE file=?').run(file); }
+  /** Makes a backup here and now. The server uses backupInBackground, which does the same without holding it up. */
+  backup(reason = 'manual') {
+    if (!this.initialized) fail('Open Apex to migrate your browser data first.', 409);
+    const seen = {}, saved = this.writeSnapshot(this.payload(seen), reason, seen);
+    this.backupPending = false;
+    return saved;
+  }
+  /** Runs one job of snapshot-worker.cjs; `onItem` gets what it reports along the way. */
+  runWorker(job, onItem = () => {}) {
+    return new Promise((resolve, reject) => {
+      const worker = new Worker(path.join(__dirname, 'snapshot-worker.cjs'), { workerData: job });
+      this.worker = worker;
+      const end = (fn, value) => { if (this.worker === worker) this.worker = null; fn(value); };
+      worker.on('message', m => {
+        if (!m.done) { try { onItem(m); } catch { /* the store closed meanwhile */ } return; }
+        if (m.error) end(reject, Object.assign(new Error(m.error), m.status ? { status: m.status } : {})); else end(resolve, m.result);
+      });
+      worker.on('error', e => end(reject, e));
+      worker.on('exit', () => end(reject, new Error('The backup was interrupted.')));
+    });
+  }
+  /** Backup work one after the other: two at a time would only slow each other down. */
+  queueWork(work) {
+    const run = (this.backupWork || Promise.resolve()).then(() => { if (this.closed) fail('The local database is closed.', 503); return work(); });
+    this.backupWork = run.catch(() => {});
+    return run;
+  }
+  /** A backup written, read back and compared on another thread. Saves made meanwhile count for the next one. */
+  backupInBackground(reason = 'manual') {
+    return this.queueWork(async () => {
+      if (!this.initialized) fail('Open Apex to migrate your browser data first.', 409);
+      const wasPending = this.backupPending;
+      this.backupPending = false;
+      try {
+        const made = await this.runWorker({ op: 'backup', dbFile: this.file, dir: this.backupDir, name: this.snapshotName(), reason, exportedAt: this.clock().toISOString(), mirrorDir: this.mirrorDir });
+        if (this.closed) return null;
+        const saved = this.snapshotSaved(made, { read: false });
+        this.clearLeftovers();
+        return saved;
+      } catch (e) { this.backupPending ||= wasPending; throw e; }
+    });
+  }
+  /** Reads the backups that were not read yet (after an update, or copied into the folder), one after the other. */
+  readNewBackups() {
+    const remember = ({ file, info }) => {
+      const st = fs.statSync(file, { throwIfNoEntry: false });
+      if (!st || this.closed) return;
+      // Not remembered over a restart: a file that could not be read may only have been in use.
+      if (info) this.rememberSnapshot(file, info, st); else this.snapshotCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, info: { corrupt: true } });
+    };
+    const run = async () => {
+      const files = [...this.backupFiles().map(n => path.join(this.backupDir, n)), ...this.legacyFiles().map(n => path.join(this.legacyDir, n))]
+        .filter(file => !this.snapshotInfo(file, { read: false }));
+      // One job each, so that a new backup never waits for all of them.
+      for (const file of files) await this.queueWork(() => this.runWorker({ op: 'inspect', files: [file] }, remember));
+    };
+    this.readingBackups ||= run().finally(() => { this.readingBackups = null; });
+    return this.readingBackups;
+  }
+  /** Checks one backup completely, on another thread. */
+  async preview(name) {
+    const file = this.snapshotFile(name);
+    let found = null, problem = 'Backup not found.';
+    if (fs.existsSync(file)) await this.queueWork(() => this.runWorker({ op: 'inspect', files: [file] }, m => { found = m.info; problem = m.error; }));
+    if (!found) fail(problem);
+    const { at, rides, samples, profiles, reason, verified, settings } = found;
+    return { ok: true, name, at, rides, samples, profiles, reason, verified, settings };
+  }
+  /** Unfinished files of a backup that was cut off (the PC was switched off): they were never backups. */
+  clearLeftovers() {
+    for (const n of fs.readdirSync(this.backupDir)) {
+      if (!/^apex_\d{4}-\d{2}-\d{2}T[\w-]+\.json\.gz\.tmp$/.test(n)) continue;
+      const file = path.join(this.backupDir, n), st = fs.statSync(file, { throwIfNoEntry: false });
+      if (st && Date.now() - st.mtimeMs > 86400000) try { fs.unlinkSync(file); } catch { /* the next backup tries again */ }
+    }
+  }
   scheduleBackup(delayMs = 15000) {
     this.backupPending = true;
     clearTimeout(this.backupTimer);
     this.backupTimer = setTimeout(() => {
-      try { this.backup('automatic'); }
-      catch (e) {
+      this.backupInBackground('automatic').catch(e => {
+        if (this.closed) return;
         this.lastBackupError = e.message;
         this.backupRetryMs = Math.min((this.backupRetryMs || 15000) * 2, 15 * 60000);
         this.scheduleBackup(this.backupRetryMs);
-      }
+      });
     }, delayMs);
     this.backupTimer.unref();
   }
-  flushBackup() {
-    if (!this.backupPending || !this.initialized) return;
+  /** Before the server stops: waits for a backup that is running and makes the one that is due. */
+  async flushBackup() {
     clearTimeout(this.backupTimer);
     this.backupTimer = null;
-    try { this.backup('automatic'); } catch (e) { this.lastBackupError = e.message; }
+    if (this.backupWork) await this.backupWork;
+    if (!this.backupPending || !this.initialized || this.closed) return;
+    try { await this.backupInBackground('automatic'); } catch (e) { this.lastBackupError = e.message; }
   }
+  /** One backup a day even when nothing changes, judged by when the newest readable one was written. */
   startDailyBackups() {
-    const check = () => { if (!this.initialized) return;
-      const newest = this.backups().files.find(f => !f.corrupt && !f.name.startsWith('legacy:'));
-      if (!newest || this.clock().getTime() - Date.parse(newest.at) >= 86400000) {
-        try { this.backup('daily'); } catch(e) { this.lastBackupError = e.message; }
-      }
+    const check = async () => {
+      if (this.closed || !this.initialized) return;
+      const newest = this.backupFiles().find(n => !this.snapshotInfo(path.join(this.backupDir, n), { read: false })?.corrupt);
+      const at = newest ? Date.parse(writtenAt(newest)) : NaN;
+      if (Number.isFinite(at) && this.clock().getTime() - at < 86400000) return;
+      try { await this.backupInBackground('daily'); } catch (e) { if (!this.closed) this.lastBackupError = e.message; }
     };
-    check(); this.dailyTimer = setInterval(check, 3600000); this.dailyTimer.unref();
+    this.dailyTimer = setInterval(check, 3600000); this.dailyTimer.unref();
+    this.scheduleSummaries(200);
+    return check().then(() => this.readNewBackups()).then(() => { if (!this.closed) this.pruneBackups({ read: false }); }).catch(e => { if (!this.closed) this.lastBackupError = e.message; });
   }
   ingestHealthAutoExport(payload) {
     const parsed = RawHealth.parseHealthAutoExportPayload(payload);
@@ -653,6 +799,11 @@ class LocalStore {
   }
   healthMetricsView(opts = {}) { return this.analytics.healthMetricsView(opts); }
   analyticsStatus() { return this.analytics.status(); }
-  close() { clearTimeout(this.backupTimer); clearInterval(this.dailyTimer); this.db.close(); }
+  close() {
+    this.closed = true;
+    clearTimeout(this.backupTimer); clearTimeout(this.summaryTimer); clearInterval(this.dailyTimer);
+    if (this.worker) this.worker.terminate().catch(() => {});
+    this.db.close();
+  }
 }
 module.exports = { LocalStore, settingKey, dataDirectory, MAX_BYTES };

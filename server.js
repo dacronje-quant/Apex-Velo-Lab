@@ -1363,6 +1363,24 @@ function storage() {
   }
   return localStore;
 }
+/** History > Backup JSON: sent a ride at a time, so its size is only limited by the disk it is saved on. */
+async function sendBackupJson(req, res, store) {
+  const pieces = store.exportPieces();
+  let gone = false, goOn = () => {};
+  res.on('close', () => { gone = true; goOn(); });
+  res.on('drain', () => goOn());
+  try {
+    let next = pieces.next(); // opens the database: a problem there is still an ordinary error
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': 'attachment' });
+    for (; !next.done && !gone; next = pieces.next()) if (!res.write(next.value) && !gone) await new Promise(r => { goOn = r; });
+    res.end();
+  } catch (e) {
+    // Cut off rather than ended: the browser then reports a failed download, never a complete-looking half file.
+    if (!res.headersSent) throw e;
+    res.destroy(e);
+  } finally { pieces.return(); }
+}
 async function handleStorage(req, res, urlPath) {
   if (!isPcRequest(req)) return sendJson(res, 403, { error: 'Saved data is available only on this PC.' });
   // Require the exact origin for browser writes, including its port (other local sites are unrelated).
@@ -1374,10 +1392,18 @@ async function handleStorage(req, res, urlPath) {
   try {
     const store = storage();
     if (req.method === 'GET') {
-      if (urlPath === '/api/storage') return sendJson(res, 200, store.state());
-      if (urlPath === '/api/storage/rides') return sendJson(res, 200, { ok: true, rides: store.rides(), revision: store.revision });
+      // The app asks for the rides without samples and loads those per ride. A page of an earlier version, still open
+      // after an update, does not ask and gets everything, as it always did.
+      const summary = new URL(req.url, 'http://localhost').searchParams.get('rides') === 'summary';
+      if (urlPath === '/api/storage') return sendJson(res, 200, summary ? store.appState() : store.state());
+      if (urlPath === '/api/storage/rides') return sendJson(res, 200, { ok: true, rides: summary ? store.summaries.rides() : store.rides(), revision: store.revision });
+      if (urlPath === '/api/storage/export') return sendBackupJson(req, res, store);
       if (urlPath === '/api/storage/db-settings') return sendJson(res, 200, { ok: true, settings: store.dbSettings(), revision: store.revision });
-      if (urlPath === '/api/storage/backups') return sendJson(res, 200, store.backups());
+      if (urlPath === '/api/storage/backups') {
+        // Backups not read before (the first start after an update) are read on another thread; the list does not wait long for them.
+        await Promise.race([store.readNewBackups().catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
+        return sendJson(res, 200, store.backups({ read: false }));
+      }
       if (urlPath === '/api/storage/analytics-status') return sendJson(res, 200, { ok: true, ...store.analyticsStatus() });
       if (urlPath === '/api/storage/health-metrics') {
         const q = new URL(req.url, 'http://localhost').searchParams;
@@ -1400,14 +1426,11 @@ async function handleStorage(req, res, urlPath) {
       store.putWellnessDays(input.source || 'apple', input.days || {});
       return sendJson(res, 200, { ok: true, revision: store.revision });
     }
-    if (urlPath === '/api/storage/backup') return sendJson(res, 200, { ok: true, ...store.backup() });
+    if (urlPath === '/api/storage/ride-detail') return sendJson(res, 200, store.rideDetail(input.ids));
+    if (urlPath === '/api/storage/summaries') return sendJson(res, 200, store.makeSummaries(input.ids ?? null));
+    if (urlPath === '/api/storage/backup') return sendJson(res, 200, { ok: true, ...await store.backupInBackground('manual') });
     if (urlPath === '/api/storage/import-backup') return sendJson(res, 200, { ok: true, ...store.importSnapshot(input.backup) });
-    if (urlPath === '/api/storage/preview') {
-      const { payload, reason, verified } = store.readSnapshot(store.snapshotFile(input.name));
-      return sendJson(res, 200, { ok: true, name: input.name, at: payload.exportedAt, rides: payload.history.length,
-        samples: payload.history.reduce((n,r) => n + (r.samples?.length || 0), 0), profiles: payload.profiles?.length || 0,
-        reason, verified, settings: Object.keys(payload.settings || {}).length });
-    }
+    if (urlPath === '/api/storage/preview') return sendJson(res, 200, await store.preview(input.name));
     if (urlPath === '/api/storage/restore') return sendJson(res, 200, store.restore(input));
     return sendJson(res, 404, { error: 'Not found' });
   } catch (e) { return sendJson(res, e.status || 503, { error: e.message }); }
@@ -2056,12 +2079,19 @@ if (require.main === module) {
   if (!PORT_VALID) { console.error(`Invalid APEX_PORT "${RAW_PORT}". Use a number between 1 and 65535 (default 8080) in .env.`); process.exit(1); }
   const server = createServer();
   let shuttingDown = false;
-  const shutdown = () => {
+  const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    try { if (localStore) { localStore.flushBackup(); localStore.close(); } } catch (e) { /* best effort */ }
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 2000).unref();
+    server.close();
+    // Every save is in the database already. The last backup is written first; it may take a moment on a long history.
+    setTimeout(() => process.exit(0), 180000).unref();
+    try {
+      if (localStore) {
+        if (localStore.backupPending) console.log('Writing a last backup, then closing...');
+        await localStore.flushBackup(); localStore.close();
+      }
+    } catch (e) { /* best effort */ }
+    process.exit(0);
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

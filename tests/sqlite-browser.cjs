@@ -31,7 +31,7 @@ const {fixture}=require('./sqlite-fixture.cjs');
     // The existing Strava undo mechanism must work through SQLite, preserving reference samples.
     await page.evaluate(async()=>{
       const rides=await VeloDB.getAllRides();
-      const snapshot={local:{history:localStorage.getItem('apex_velo_history'),block:localStorage.getItem(VeloBlockPlanner.STORAGE_KEY),syncState:localStorage.getItem(VeloStravaSync.STATE_KEY)},idb:rides,memory:structuredClone(app.completedWorkouts)};
+      const snapshot=await app.snapshotForSync({put:[],del:rides.map(r=>r.id)});
       const key=await app.writeStravaBackup(snapshot,{label:'SQLite fixture'});if(!(await VeloDB.getSetting(key)))throw new Error('Missing sync restore point');
       if(!await VeloDB.applyRideChanges([],rides.map(r=>r.id)))throw new Error('Failed test deletion');app.completedWorkouts=[];localStorage.setItem('apex_velo_history','[]');
       await app.restoreSnapshot(snapshot);await VeloStorage.flush();
@@ -39,7 +39,7 @@ const {fixture}=require('./sqlite-fixture.cjs');
     const edited=await disk();
     // A completely new browser context loads the same data without migrating/overwriting it.
     const clean=await browser.newContext();const second=await clean.newPage();second.on('pageerror',e=>errors.push(e.message));await second.goto(f.base);await ready(second);
-    assert.equal(await second.evaluate(()=>app.activeProfile.name),profile.name);assert.equal(await second.evaluate(()=>app.completedWorkouts[0].samples[1].power),238);
+    assert.equal(await second.evaluate(()=>app.activeProfile.name),profile.name);assert.equal(await second.evaluate(()=>app.completedWorkouts[0].samples),undefined,'the ride list comes without samples');assert.equal(await second.evaluate(async()=>{await app.ensureRideDetail(app.completedWorkouts[0]);return app.completedWorkouts[0].samples[1].power;}),238);
     // Save a backup using the actual Settings button, preview and restore through the UI.
     await second.evaluate(()=>app.openSettings('backups'));await second.locator('#btnBackupNow').click();await second.waitForFunction(()=>!document.getElementById('btnBackupNow').disabled);
     const backups=await(await fetch(f.base+'/api/storage/backups')).json();const chosen=backups.files.find(b=>b.reason==='manual');assert.ok(chosen);
@@ -55,7 +55,7 @@ const {fixture}=require('./sqlite-fixture.cjs');
     await page.evaluate(async()=>{localStorage.setItem('apex_pdc_unit','w');await VeloStorage.flush();});assert.equal((await disk()).settings.apex_pdc_unit,'w');
     await context.close();await clean.close();
     // Browser data clearing is harmless: SQLite restores profiles, samples, health and settings.
-    const cleared=await browser.newContext();const third=await cleared.newPage();await third.goto(f.base);await ready(third);assert.equal(await third.evaluate(()=>app.completedWorkouts[0].samples.length),2);assert.equal(await third.evaluate(()=>app.activeProfile.ftp),237);
+    const cleared=await browser.newContext();const third=await cleared.newPage();await third.goto(f.base);await ready(third);assert.equal(await third.evaluate(()=>app.storedSampleCount(app.completedWorkouts[0])),2);assert.equal(await third.evaluate(()=>app.activeProfile.ftp),237);
     // A temporary network failure keeps a recovery outbox and retries safely after reload.
     await third.route('**/api/storage/save',r=>r.abort('failed'));await third.evaluate(()=>{localStorage.setItem('apex_sound_muted','true');localStorage.setItem('apex_zen_cad_halo','0');localStorage.setItem('apex_pdc_unit','wkg');});await third.waitForFunction(()=>VeloStorage.error);assert.equal((await disk()).settings.apex_sound_muted,undefined);
     await third.unroute('**/api/storage/save');await third.reload();await ready(third);assert.equal((await disk()).settings.apex_sound_muted,'true');assert.equal((await disk()).settings.apex_zen_cad_halo,'0');assert.equal((await disk()).settings.apex_pdc_unit,'wkg');assert.equal(await third.evaluate(()=>VeloStorage.pending.length),0);
@@ -125,7 +125,7 @@ const {fixture}=require('./sqlite-fixture.cjs');
     const bulk=await third.evaluate(async bytes=>{const r=await app.startBulkImport([new File([new Uint8Array(bytes)],'strava-export.zip')],{commitEvery:1});await VeloStorage.flush();return r;},stravaZip);
     assert.equal(bulk.imported,3);const onDisk=(await disk()).rides.filter(r=>r.source?.startsWith('import:'));
     assert.equal(onDisk.length,3);assert.ok(onDisk.every(r=>r.samples?.length>=60&&r.origin==='strava'),'samples and origin stored in SQLite');
-    await third.reload();await ready(third);assert.equal(await third.evaluate(()=>app.completedWorkouts.filter(r=>r.source?.startsWith('import:')&&r.samples?.length).length),3);
+    await third.reload();await ready(third);assert.equal(await third.evaluate(()=>app.completedWorkouts.filter(r=>r.source?.startsWith('import:')&&VeloRideSummary.get(r)?.n>=60).length),3);
     const beforeDemo=await disk();const demo=await cleared.newPage();await demo.goto(f.base+'/?apexDemo=1');await demo.waitForFunction(()=>window.app);assert.equal(await demo.evaluate(()=>VeloStorage.enabled),false);assert.equal(await demo.evaluate(()=>app.completedWorkouts.length),104);assert.deepEqual(await disk(),beforeDemo);
     // Selecting an exported gzip file validates it and asks for a reviewed restore.
     await third.evaluate(()=>app.openSettings('backups'));const uploadReload=third.waitForEvent('domcontentloaded');third.once('dialog',d=>d.accept());

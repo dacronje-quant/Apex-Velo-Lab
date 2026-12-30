@@ -949,15 +949,21 @@ FLOWS.push(['train: back follows the stack; the app\'s own switches land on Trai
   assert.equal(await route(page), 'ride/live');
   assert.ok(await page.evaluate(() => !!app.rampTestConfig(app.currentWorkout)), 'ramp test loaded');
   await page.context().close();
-  // Coach chat: Workout for today from the built-in engine, Ride now opens the ride screen with it.
+  // Coach chat: Workout for today from the built-in engine, Load into cockpit opens Ride ready to start (not riding).
   page = await openPhone(browser, { route: 'train/plan' });
   await tap(page, '#avPlanCoach'); // nothing planned: "Pick one for me" asks the coach at once
   await page.waitForSelector('#askThread .coach-workout', { state: 'visible', timeout: 30000 });
   assert.equal(await route(page), 'train/coach');
   const title = (await page.locator('#askThread .coach-workout .cc-title').textContent()).trim();
-  await page.locator('#askThread .coach-workout [data-coach-act="ride"]').scrollIntoViewIfNeeded(); await tap(page, '#askThread .coach-workout [data-coach-act="ride"]');
-  assert.equal(await route(page), 'ride/live');
+  const coachLoadBtn = page.locator('#askThread .coach-workout [data-coach-act="ride"]');
+  assert.match((await coachLoadBtn.textContent()).trim(), /Load into cockpit/);
+  await coachLoadBtn.scrollIntoViewIfNeeded(); await tap(page, '#askThread .coach-workout [data-coach-act="ride"]');
+  assert.equal(await route(page), 'ride');
   assert.equal(await page.evaluate(() => app.currentWorkout.title), title);
+  assert.equal(await page.evaluate(() => app.isPlaying), false, 'loading a coach workout does not immediately start riding');
+  assert.equal(await page.evaluate(() => app.totalElapsedSeconds), 0);
+  assert.equal(await page.locator('.av-plan .av-plan-title').getAttribute('title'), title);
+  assert.ok(await page.locator('#avStartRide').isVisible(), 'Start ride is ready on the Ride screen');
   await page.evaluate(() => app.resetWorkout(false));
   // Plan: a block from the built-in engine, built from the chat, shows on Plan with Re-plan; a planned day rides from Plan.
   await page.evaluate(() => ApexNative.trainTab.openCoach('plan'));
@@ -966,6 +972,17 @@ FLOWS.push(['train: back follows the stack; the app\'s own switches land on Trai
   await page.waitForFunction(() => app.blockPlanner.block, null, { timeout: 30000 });
   await page.waitForSelector('#askThread .coach-plan', { timeout: 10000 });
   await screenshot(page, 'train-coach-plan-card');
+  // Even with a planned session today, loading an AI coach workout into the cockpit keeps it on Ride and starts it when ready.
+  await page.locator('#askThread .coach-workout [data-coach-act="ride"]').first().scrollIntoViewIfNeeded();
+  await tap(page, '#askThread .coach-workout [data-coach-act="ride"]');
+  assert.equal(await route(page), 'ride');
+  assert.equal(await page.evaluate(() => app.isPlaying), false);
+  assert.equal((await page.locator('.av-plan .eyebrow').textContent()).trim(), 'Ready to ride');
+  assert.equal(await page.locator('.av-plan .av-plan-title').getAttribute('title'), title);
+  await tap(page, '#avStartRide');
+  assert.equal(await route(page), 'ride/live');
+  assert.equal(await page.evaluate(() => app.currentWorkout.title), title, 'Start ride starts the loaded coach workout, not the planned session');
+  await page.evaluate(() => app.resetWorkout(false));
   await page.evaluate(() => ApexNative.shell.go('train/plan'));
   assert.ok(await page.locator('#btnReplanBlock').isVisible(), 'the block with Re-plan on Plan');
   const day = await page.evaluate(() => { const m = app.blockPlanner.sessionsByDate(); const d = [...document.querySelectorAll('[data-av-day]')].find((b) => (m.get(b.dataset.avDay) || []).some((s) => s.status === 'planned')); return d && d.dataset.avDay; });
@@ -1497,6 +1514,23 @@ FLOWS.push(['my training: made in one page; Today, Train and the coach show its 
     assert.deepEqual(page.errors, []);
     await page.context().close();
   }
+  // A coach workout loaded on a day with a planned ride: Today shows and starts that one; once it is discarded, the plan is back.
+  page = await openPhone(browser);
+  await seedPlan(page, 'ride');
+  await page.evaluate(() => ApexNative.shell.go('train/coach'));
+  await page.evaluate(() => app.loadWorkoutObjectIntoCockpit({ id: 'probe', title: 'Coach Probe', durationMin: 30, intervals: [{ duration: 900, pctFtp: 55 }, { duration: 900, pctFtp: 70 }] }));
+  assert.equal(await route(page), 'ride');
+  assert.equal(await page.locator('.av-plan .av-plan-title').getAttribute('title'), 'Coach Probe');
+  await tap(page, '#avStartRide');
+  await page.waitForFunction(() => ApexNative.shell.current.route === 'ride/live');
+  assert.equal(await page.evaluate(() => app.currentWorkout.title), 'Coach Probe', 'the loaded workout starts, not the planned ride');
+  await page.evaluate(() => { app.resetWorkout(false); ApexNative.shell.go('you'); ApexNative.shell.go('ride'); });
+  assert.match(await page.locator('.av-plan').first().innerText(), /My Training[\s\S]*Sweet spot/);
+  await tap(page, '#avStartRide');
+  await page.waitForFunction(() => ApexNative.shell.current.route === 'ride/live');
+  assert.match(await page.evaluate(() => app.currentWorkout.title), /sweet spot/i, 'after a discard the planned ride starts again');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
   // Two sessions on one day: the lift comes first, the planned ride can still be started from here.
   page = await openPhone(browser);
   await seedPlan(page, 'ride');
@@ -1571,6 +1605,15 @@ FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed o
       await page.evaluate(({ k, to }) => { ApexNative.scene.choice = k; ApexNative.shell.go(to); scrollTo(0, 0); }, { k: sky, to: r });
       await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
       assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sport}, ${sky}, ${r}: readable`);
+    }
+    // Each day has its own hills: the long headline of an event stays readable whether or not they stand before the sun.
+    if (sport === 'event') for (const sky of ['dawn', 'day', 'dusk', 'night']) {
+      await page.evaluate((k) => { ApexNative.scene.choice = k; ApexNative.shell.go('train/my'); scrollTo(0, 0); }, sky);
+      await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      for (let day = 0; day < 24; day++) {
+        await page.evaluate((n) => { const scene = ApexNative.scene; scene.refresh(true); scene.spec.seed = n * 37 + 1; scene.paint(); }, day);
+        assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `event, ${sky}, landscape ${day}: readable`);
+      }
     }
     if (sport === 'lift') {
       // The coach, without an AI key: a few plain words become a change that waits for a yes.

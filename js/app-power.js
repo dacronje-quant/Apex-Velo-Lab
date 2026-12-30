@@ -6,7 +6,7 @@
  * them instead of rescanning every ride on every refresh. The CP model (VeloPower.fitModel) is fitted
  * to the best efforts of the 90 days up to a date and memoised until the ride history changes.
  * During a ride, W' balance runs live from the model in force when the ride started.
- * A ride whose samples are not in memory (the Android app loads them per ride) is analysed from its
+ * A ride whose samples are not in memory (they are loaded per ride, js/app-ride-detail.js) is analysed from its
  * sampleSummary (js/velo-ride-summary.js), which gives the same numbers.
  */
 (function () {

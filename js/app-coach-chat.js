@@ -6,7 +6,7 @@
  *    (js/app-ask.js builds the summary); the answer is a message in the thread.
  *  - Create a ride: the coach (js/velo-ai-coach.js, /api/coach, or the built-in engine without a key)
  *    builds one session from the rider's form, the options and their words; it shows as a workout card
- *    in the thread to ride, save, change or rebuild.
+ *    in the thread to load into the cockpit, save, change or rebuild.
  *  - Create a Hevy workout: lifting sessions built, tailored or updated and sent to Hevy (js/app-lift-coach.js).
  *  - Plan my training: the block planner (js/velo-block-planner.js) builds a 4-12 week plan from the
  *    options and their words; it shows as a plan card, and the full plan sits beside the chat.
@@ -734,7 +734,7 @@
           ${m.apiError ? `<p class="cc-warn">${esc(m.apiError)}</p>` : ''}
           <details class="cc-more"><summary>Details</summary>${details}</details>
           <div class="btn-row cc-actions">
-            <button type="button" class="btn btn-start" data-coach-act="ride" data-i="${i}">${icon('i-play')}Ride now</button>
+            <button type="button" class="btn btn-start" data-coach-act="ride" data-i="${i}">${icon('i-play')}Load into cockpit</button>
             <button type="button" class="btn" data-coach-act="save" data-i="${i}"${m.saved ? ' disabled' : ''}>${icon('i-save')}${m.saved ? 'Saved' : 'Save'}</button>
             <button type="button" class="btn btn-ghost" data-coach-act="change" data-i="${i}">${icon('i-edit')}Change it</button>
             <button type="button" class="btn btn-ghost cc-icon-btn" data-coach-act="again" data-i="${i}" aria-label="Another one" title="Another one">${icon('i-refresh')}</button>

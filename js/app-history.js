@@ -337,6 +337,7 @@
         const list = Array.isArray(parsed) ? parsed : (parsed.history || parsed.rides || [parsed]);
         const known = new Set(this.completedWorkouts.map(r => r.id));
         const fresh = list.filter(r => r && r.date && !known.has(r.id));
+        fresh.forEach(r => { delete r.sampleSummary; }); // made again from the samples
         if (parsed.profiles && Array.isArray(parsed.profiles) && parsed.profiles.length && confirm('This backup includes rider profiles. Restore them too?')) {
           this.profiles = parsed.profiles;
           this.activeProfileId = this.profiles.some(p => p.id === parsed.activeProfileId) ? parsed.activeProfileId : this.profiles[0].id;
@@ -784,7 +785,15 @@
       return segs.filter(g => g.samples.length >= 5);
     },
 
+    /** Opens a ride. One whose samples are still on the PC is shown once they are here; the last ride asked for wins. */
     showRideSummary(record, isNaturalEnd = false) {
+      const token = this._reviewToken = (this._reviewToken || 0) + 1;
+      if (!this.needsRideDetail(record)) { this.ensureRideDetail(record); return this.renderRideSummary(record, isNaturalEnd); }
+      this._reviewRideId = record.id;
+      return this.ensureRideDetail(record).then(() => { if (token === this._reviewToken) this.renderRideSummary(record, isNaturalEnd); });
+    },
+
+    renderRideSummary(record, isNaturalEnd = false) {
       this.destroyScrubChart();
       this._reviewRideId = record.id;
       const samples = record.samples || [];
@@ -1113,6 +1122,8 @@
     },
 
     exportRide(ride, kind) {
+      // A file without the recorded data would look complete, so there is none when it cannot be loaded.
+      if (this.needsRideDetail(ride)) return this.ensureRideDetail(ride).then(ok => { if (ok) this.exportRide(ride, kind); });
       const samples = ride.samples || [];
       const stem = VeloExport.fileStem(ride);
       if (!samples.length && kind !== 'csv') this.showToast('Summary-only ride: the file contains the session totals without trackpoints.', 'info');
@@ -1130,20 +1141,50 @@
     exportTcx() { this.exportSession('tcx'); },
     exportCsv() { this.exportSession('csv'); },
 
-    exportJson() {
-      const data = this.backupPayload();
-      this.downloadFile(`apex_velo_backup_${VeloMetrics.localDateKey(new Date())}.json`, JSON.stringify(data, null, 2), 'application/json');
+    async exportJson() {
+      const name = `apex_velo_backup_${VeloMetrics.localDateKey(new Date())}.json`;
+      if (window.VeloStorage?.onDemand) {
+        try {
+          await VeloStorage.flush();
+          await VeloStorage.request('/analytics-status'); // the PC answers, so the download can start
+        } catch (e) { return this.exportJsonFromPage(name); }
+        return this.downloadUrl(name, 'api/storage/export'); // straight from the database to the file, every sample included
+      }
+      this.downloadFile(name, JSON.stringify(this.backupPayload(), null, 2), 'application/json');
+    },
+
+    /** The same file from what the page holds, for when something could not be saved on the PC. */
+    async exportJsonFromPage(name) {
+      const { history, ...rest } = this.backupPayload();
+      const parts = [JSON.stringify(rest).slice(0, -1), ',"history":['];
+      let missing = 0;
+      for (let i = 0; i < history.length; i += 20) {
+        const batch = history.slice(i, i + 20), want = batch.filter(r => this.needsRideDetail(r));
+        const got = want.length ? await VeloStorage.rideSamples(want.map(r => r.id)).catch(() => new Map()) : new Map();
+        const texts = batch.map(({ sampleSummary, ...ride }) => { if (got.get(String(ride.id))?.length) ride.samples = got.get(String(ride.id)); return JSON.stringify(ride); });
+        missing += want.filter(r => !got.get(String(r.id))?.length).length;
+        parts.push(new Blob([i ? ',' : '', texts.join(',')]));
+      }
+      parts.push(']}');
+      this.downloadFile(name, new Blob(parts), 'application/json');
+      if (missing) this.showToast(`This file is not a full backup: the second-by-second data of ${missing} ride${missing === 1 ? '' : 's'} could not be read from this PC. It is still in the database; check that Apex Velo Lab is running and export again.`, 'error');
+      else this.showToast('Something is not saved on this PC yet, so the file was made from what is open here. It has every ride.', 'warning');
     },
 
     downloadFile(filename, content, type) {
       const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      this.downloadUrl(filename, url);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    },
+
+    downloadUrl(filename, url) {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      a.href = url;
       a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     },
 
     // ------------------------------------------------------------- calendar --

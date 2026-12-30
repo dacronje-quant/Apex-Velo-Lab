@@ -2,11 +2,11 @@
  * APEX VELO // LAB - What the analytics across rides need from a ride's per-second samples.
  *
  * The power curve and zones, FTP history, FTP evidence, heart-rate drift, efficiency factor and the coach's
- * "last hard session" read a ride's samples when they are in memory. The Android app keeps samples in its
- * database and loads them per ride, when a view needs them; its rides carry `sampleSummary` instead, made
- * here from the same samples by the same functions, so both give the same numbers. Only the parts that do
+ * "last hard session" read a ride's samples when they are in memory. The samples stay in the database, on the
+ * PC and in the Android app, and are loaded per ride when a view needs them; rides carry `sampleSummary` instead,
+ * made here from the same samples by the same functions, so both give the same numbers. Only the parts that do
  * not depend on the rider are kept: FTP and heart-rate settings are applied when the analytics run.
- * On the desktop every ride has its samples in memory and nothing here is used for its data.
+ * On the PC the server makes them (scripts/ride-summaries.cjs) and keeps them beside the rides, never in them.
  */
 class VeloRideSummary {
   static VERSION = 1;

@@ -2,6 +2,9 @@
 // back as one line, and the conversation (with the workouts and plans the coach built) goes to the AI in turns.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const C = require('../js/velo-coach-chat.js');
 
 test('every intent has the words the message box needs', () => {
@@ -108,4 +111,44 @@ test('an answer that describes a session offers to become a workout', () => {
   assert.equal(C.looksLikeSession('Try 4 x 8 min at 105% FTP with 4 min easy.'), true);
   assert.equal(C.looksLikeSession('Ride 90 min in zone 2 at 65% of FTP.'), true);
   assert.equal(C.looksLikeSession('Your fitness rose 12% this month and fatigue is steady.'), false);
+});
+
+test('AI coach workout card says "Load into cockpit" and loads without starting a ride', () => {
+  function VeloApp() {}
+  const ctx = vm.createContext({
+    VeloApp,
+    VeloCoachChat: C,
+    VeloMetrics: { zoneForPct: () => ({ color: '#3b82f6', short: 'Z2' }) },
+    VeloAiCoach: { labelFor: (m) => m || 'Coach' },
+    document: { getElementById: () => null },
+    window: {}
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'app-coach-chat.js'), 'utf8'), ctx);
+  const app = Object.assign(new VeloApp(), {
+    activeProfile: { ftp: 250 },
+    askMessages: [workout],
+    currentWorkout: { id: 'default', title: 'Default' },
+    isPlaying: false,
+    totalElapsedSeconds: 0,
+    activeTab: 'ai-coach',
+    toasts: [],
+    fmtTime: (s) => `${Math.floor(s / 60)}:00`,
+    showToast(msg, kind) { this.toasts.push({ msg, kind }); },
+    loadWorkoutObjectIntoCockpit(w) {
+      this.currentWorkout = JSON.parse(JSON.stringify(w));
+      this._cockpitLoadedWorkout = true;
+      this.isPlaying = false;
+      this.totalElapsedSeconds = 0;
+      this.activeTab = 'cockpit';
+    }
+  });
+  const html = app.coachWorkoutCardHtml(workout, 0);
+  assert.match(html, /data-coach-act="ride"[^>]*>.*Load into cockpit<\/button>/);
+  assert.doesNotMatch(html, /Ride now/);
+  app.coachCardAction('ride', 0, {});
+  assert.equal(app.currentWorkout.title, 'Threshold 2x8');
+  assert.equal(app.isPlaying, false);
+  assert.equal(app.activeTab, 'cockpit');
+  assert.equal(app._cockpitLoadedWorkout, true);
+  assert.equal(app.toasts.at(-1)?.msg, 'Workout loaded - press START when ready.');
 });

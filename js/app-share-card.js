@@ -32,6 +32,7 @@
     },
 
     openShareCard(record) {
+      if (record && this.needsRideDetail(record)) return this.ensureRideDetail(record).then(ok => { if (ok) this.openShareCard(record); });
       if (!record || !this.canShareCard(record)) return this.showToast('This ride has no recorded power to draw a card from.', 'info');
       this.bindShareCard();
       this._shareCardRecord = record;
@@ -73,6 +74,7 @@
       this.$('shareCardPreview').classList.add('busy');
       dl.classList.add('disabled'); share.disabled = true;
       try {
+        if (this.needsRideDetail(record) && !await this.ensureRideDetail(record)) return;
         const blob = await VeloShareCard.toBlob(record, { style });
         if (token !== this._shareCardToken) return; // style switched or dialog closed meanwhile
         if (this._shareCardUrl) URL.revokeObjectURL(this._shareCardUrl);

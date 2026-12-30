@@ -256,6 +256,7 @@ class VeloApp {
     m.classList.remove('open');
     if (id === 'hardwareModal' && this.closeDevicesFocus) this.closeDevicesFocus();
     if (id === 'rideSummaryModal') this.destroyScrubChart();
+    if (id === 'stravaSyncModal' && this.releaseSyncDetail && !this._syncBusy) this.releaseSyncDetail();
     if (this._modalStack) {
       const idx = this._modalStack.findIndex(x => x.id === id);
       const entry = idx >= 0 ? this._modalStack.splice(idx, 1)[0] : null;
@@ -586,6 +587,7 @@ class VeloApp {
   selectWorkout(workout) {
     if (!workout || !workout.intervals || !workout.intervals.length) return;
     this.currentWorkout = JSON.parse(JSON.stringify(workout));
+    this._cockpitLoadedWorkout = false;
     this.intervalIndex = 0;
     this.intervalSecondsRemaining = this.currentWorkout.intervals[0].duration;
     this.renderIntervalTrack();
@@ -596,10 +598,11 @@ class VeloApp {
 
   /** Loads a workout object into the cockpit, resets the session and switches tab (never auto-starts). */
   loadWorkoutObjectIntoCockpit(workout) {
-    if (!workout) return;
+    if (!workout || !workout.intervals || !workout.intervals.length) return;
     if (this.totalElapsedSeconds > 10 && !confirm('Replace the current session? Unsaved telemetry will be discarded.')) return;
     this.selectWorkout(workout);
     this.resetWorkout(false);
+    this._cockpitLoadedWorkout = true; // the phone's Today shows and starts it before the plan's session
     this.switchTab('cockpit');
   }
 
@@ -870,6 +873,7 @@ class VeloApp {
       this.currentWorkout = { ...this.currentWorkout, intervals: this.currentWorkout.intervals.filter(iv => !iv.extension && !iv.rampExtension) };
     }
     this.isPlaying = false;
+    this._cockpitLoadedWorkout = false;
     this.releaseWakeLock();
     this.isWorkoutCompleted = false;
     this.clock.stop();
@@ -1281,6 +1285,7 @@ class VeloApp {
     this.clock.stop();
     this.ble.stopTrainerWorkout();
     this.isWorkoutCompleted = true;
+    this._cockpitLoadedWorkout = false;
     this.updatePlaybackControlsUi();
     this.updatePowerSourceBadge();
     if (this.isZenMode) this.toggleZenMode();
@@ -2853,7 +2858,8 @@ class VeloApp {
    */
   persistHistoryLocal() {
     try {
-      const cache = window.VeloStorage?.enabled ? this.completedWorkouts.map(({ samples, ...rest }) => rest) : this.completedWorkouts;
+      const cache = window.VeloStorage?.onDemand ? this.completedWorkouts.map(({ samples, sampleSummary, ...rest }) => rest)
+        : window.VeloStorage?.enabled ? this.completedWorkouts.map(({ samples, ...rest }) => rest) : this.completedWorkouts;
       localStorage.setItem('apex_velo_history', JSON.stringify(cache));
       return true;
     } catch (e) {
@@ -2935,6 +2941,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   window.app = app = new VeloApp();
   if (window.VeloStorage) VeloStorage.render();
   if (window.VeloStorage) VeloStorage.initRecovery(app).catch(() => {});
+  if (app.finishRideSummaries) app.finishRideSummaries();
   if (window.__APEX_ARCHIVE_ERROR__) app.showToast(window.__APEX_ARCHIVE_ERROR__, 'warning');
 });
 

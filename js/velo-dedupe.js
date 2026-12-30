@@ -112,13 +112,18 @@ class VeloDedupe {
     return d > 0 ? d : 0;
   }
 
+  /** Whether the ride's samples have this channel; for samples that are not in memory its summary says so. */
+  static recorded(r, key) {
+    return Array.isArray(r.samples) && r.samples.length ? r.samples.some(s => Number(s[key]) > 0) : !!r.sampleSummary?.ch?.includes(key);
+  }
+
   static hasPower(r) {
-    return Number(r.avgWatts) > 0 || Number(r.np) > 0 || (Array.isArray(r.samples) && r.samples.some(s => Number(s.power) > 0));
+    return Number(r.avgWatts) > 0 || Number(r.np) > 0 || VeloDedupe.recorded(r, 'power');
   }
 
   /** Recorded channels: power, heart rate, cadence, speed/distance, pedal balance. */
   static channelCount(r) {
-    const any = (key, summary) => Number(summary) > 0 || (Array.isArray(r.samples) && r.samples.some(s => Number(s[key]) > 0));
+    const any = (key, summary) => Number(summary) > 0 || VeloDedupe.recorded(r, key);
     return [VeloDedupe.hasPower(r), any('hr', r.avgHr), any('cadence', r.avgCadence), any('dist', r.distanceKm || r.distance), r.leftBal > 0].filter(Boolean).length;
   }
 
