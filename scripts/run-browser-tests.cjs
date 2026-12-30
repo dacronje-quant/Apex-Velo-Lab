@@ -6,8 +6,10 @@ const LIMIT_MS = 180000;
 // New files are picked up by name. Slowest first, so the last one to finish is a short one.
 const FIRST = ['ui-responsive-review.cjs --phone', 'ui-responsive-review.cjs --app', 'erg-browser.cjs --suite', 'ride-safety-browser.cjs', 'plan-calendar-browser.cjs', 'sqlite-browser.cjs'];
 const found = fs.readdirSync(path.join(root, 'tests')).filter((n) => n.endsWith('-browser.cjs')).sort();
-const only = process.argv.slice(2);
-const jobs = [...new Set([...FIRST, ...found])].filter((j) => !only.length || only.some((o) => j.includes(o)));
+const args = process.argv.slice(2), only = args.filter((a) => !a.startsWith('--shard='));
+const [part, parts] = (args.find((a) => a.startsWith('--shard=')) || '--shard=1/1').slice(8).split('/').map(Number); // GitHub shares them between machines
+if (!(part >= 1 && part <= parts)) { console.error('Use --shard=1/2 and --shard=2/2.'); process.exit(1); }
+const jobs = [...new Set([...FIRST, ...found])].filter((j) => !only.length || only.some((o) => j.includes(o))).filter((j, i) => i % parts === part - 1);
 if (!jobs.length) { console.error('No browser test matches ' + only.join(', ')); process.exit(1); }
 
 function run(job) {

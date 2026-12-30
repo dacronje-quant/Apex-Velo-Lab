@@ -24,6 +24,10 @@ jobs:
       - run: node scripts/check-share.cjs
   browser:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2'] # together they run every one
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +35,6 @@ jobs:
           node-version: 24
       - run: npm install --ignore-scripts
       # Every tests/*-browser.cjs, four at a time, in the Chrome that is already on the runner.
-      - run: npm run test:browser
+      - run: npm run test:browser -- --shard=${{ matrix.shard }}
         env:
           APEX_BROWSER_CHANNEL: chrome

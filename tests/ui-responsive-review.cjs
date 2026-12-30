@@ -38,7 +38,10 @@ function audit() {
       if(clipped||outside||overrun) issues.push({kind:clipped?'clipped':outside?'outside':'overrun',selector:el.id?'#'+el.id:el.tagName.toLowerCase()+'.'+String(el.className).trim().replace(/\s+/g,'.'),text:n.textContent.trim().slice(0,100),width:Math.round(r.width),overflow:Math.round(el.scrollWidth-el.clientWidth),ellipsis:s.textOverflow==='ellipsis',ancestor:clipped?.className});
     }
   }
-  return {pageWidth:innerWidth,scrollWidth:document.documentElement.scrollWidth,issues};
+  const scrollWidth=document.documentElement.scrollWidth;
+  // What sticks out, for the message of a failed run.
+  const wide=scrollWidth>innerWidth+1?[...document.querySelectorAll('body *')].filter(el=>visible(el)&&el.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(el=>`${el.tagName.toLowerCase()}${el.id?'#'+el.id:''}.${String(el.className?.baseVal??el.className).trim().replace(/\s+/g,'.')} to ${Math.round(el.getBoundingClientRect().right)}`):undefined;
+  return {pageWidth:innerWidth,scrollWidth,issues,wide};
 }
 (async()=>{
  const browser=await chromium.launch(require('./browser-options.cjs'));
@@ -172,6 +175,7 @@ function audit() {
   const issueCount=results.reduce((n,r)=>n+r.issues.length,0);
   const overflowCount=results.filter(r=>r.scrollWidth>r.pageWidth+1).length;
   console.log(JSON.stringify({cases:results.length,issues:issueCount,pageOverflowCases:overflowCount,errors}));
+  for(const r of results)if(r.issues.length||r.scrollWidth>r.pageWidth+1)console.log(`${r.surface} ${r.view} ${r.width}x${r.height}: page ${r.scrollWidth} of ${r.pageWidth} px`,JSON.stringify(r.wide||r.issues.slice(0,5)));
   if(issueCount||overflowCount||errors.length)process.exitCode=1;
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
