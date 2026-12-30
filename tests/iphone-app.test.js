@@ -53,6 +53,12 @@ test('the iPhone app opens on this PC and over Tailscale only', { timeout: 60000
   assert.equal((await get(f.base, '/app', { 'If-None-Match': here.headers.etag })).status, 304);
   assert.equal((await get(f.base, '/app', { Host: HOST })).status, 200, 'the Tailscale address');
 
+  for (const typed of ['/App', '/app/', '/APP/']) {
+    const r = await get(f.base, typed, { Host: HOST });
+    assert.equal(r.status, 302, typed);
+    assert.equal(r.headers.location, '/app');
+  }
+
   for (const host of ['192.168.1.5:8080', 'evil.example', `${HOST}.evil.example`]) {
     const r = await get(f.base, '/app', { Host: host });
     assert.equal(r.status, 403, host);

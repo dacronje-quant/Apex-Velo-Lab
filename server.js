@@ -2124,6 +2124,8 @@ function createServer() {
     // Pages and data files (your ride history) too: a website cannot read them via DNS rebinding.
     if (!isLocalRequest(req)) return send(res, 403, 'Forbidden');
     if (urlPath === '/app') return serveIphoneApp(req, res);
+    // Typed on a phone: a capital by itself, or a slash at the end (the page's own files need the address without it).
+    if (/^\/app\/?$/i.test(urlPath)) { res.writeHead(302, { Location: '/app', 'Cache-Control': 'no-store' }); return res.end(); }
     return serveStatic(req, res, urlPath);
   });
 }
