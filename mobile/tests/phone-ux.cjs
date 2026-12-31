@@ -1327,6 +1327,12 @@ const SKY_TEXTS = () => {
   return found;
 };
 
+/** The sky is painted and the page has slid into place: a text still on its way is measured against another part of the sky. */
+const skySettled = async (page) => {
+  await page.waitForTimeout(120);
+  await page.waitForFunction(() => ApexNative.scene.t === 1 && !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
+};
+
 FLOWS.push(['landscape: every page has it and its text stays readable under every sky; the sky is a setting that is kept; still with reduced motion', async (browser) => {
   const page = await openPhone(browser);
   await page.evaluate(() => { document.getElementById('firstRunHelp').hidden = true; });
@@ -1339,7 +1345,7 @@ FLOWS.push(['landscape: every page has it and its text stays readable under ever
     await tap(page, `[data-sky="${sky}"]`);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.avSky), sky);
     for (const r of ['ride', 'train/plan', 'train/my', 'train/coach', 'history', 'progress', 'you', 'you/connections', 'history/' + id, 'ride/summary/' + id]) {
-      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await wait(); await page.waitForTimeout(120);
+      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await skySettled(page);
       const texts = await page.evaluate(SKY_TEXTS);
       assert.ok(texts.length, `${r} has text on the landscape`);
       assert.deepEqual(texts.filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sky}, ${r}: readable`);
@@ -1541,7 +1547,7 @@ FLOWS.push(['my training: made in one page; Today, Train and the coach show its 
   for (const sky of ['dawn', 'day', 'dusk', 'night']) {
     await page.evaluate((k) => { ApexNative.scene.choice = k; }, sky);
     for (const r of ['train/my', 'train/my/week', 'train/my/goals', 'train/my/settings', 'train/plan', 'ride']) {
-      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await skySettled(page);
       const texts = await page.evaluate(SKY_TEXTS);
       assert.ok(texts.length, `${r} has text on the landscape`);
       assert.deepEqual(texts.filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sky}, ${r}: readable`);
@@ -1671,13 +1677,13 @@ FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed o
     await screenshot(page, `my-plan-${sport}`);
     for (const sky of sport === 'lift' ? ['dawn', 'day', 'dusk', 'night'] : ['day']) for (const r of ['train/my', 'train/my/plan', 'ride']) {
       await page.evaluate(({ k, to }) => { ApexNative.scene.choice = k; ApexNative.shell.go(to); scrollTo(0, 0); }, { k: sky, to: r });
-      await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      await skySettled(page);
       assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sport}, ${sky}, ${r}: readable`);
     }
     // Each day has its own hills: the long headline of an event stays readable whether or not they stand before the sun.
     if (sport === 'event') for (const sky of ['dawn', 'day', 'dusk', 'night']) {
       await page.evaluate((k) => { ApexNative.scene.choice = k; ApexNative.shell.go('train/my'); scrollTo(0, 0); }, sky);
-      await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      await skySettled(page);
       for (let day = 0; day < 24; day++) {
         await page.evaluate((n) => { const scene = ApexNative.scene; scene.refresh(true); scene.spec.seed = n * 37 + 1; scene.paint(); }, day);
         assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `event, ${sky}, landscape ${day}: readable`);
