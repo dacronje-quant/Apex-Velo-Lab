@@ -1278,6 +1278,9 @@ FLOWS.push(['today: recovery figures, the week and the latest activities of ever
   await seedMixedWeek(page);
   await page.evaluate(() => { document.getElementById('firstRunHelp').hidden = true; });
   assert.match((await page.locator('.av-ready').innerText()).replace(/\s+/g, ' '), /Sleep 7:00 h.*HRV 58 ms.*Resting HR 50 bpm/);
+  // Last night's data that comes in while Today is open is on it at once.
+  const slept = (h) => page.evaluate((v) => { app.healthDays.at(-1).sleepH = v; app.afterHealthChange(); return document.querySelector('.av-ready').innerText.replace(/\s+/g, ' '); }, h);
+  assert.match(await slept(7.5), /Sleep 7:30 h/); assert.match(await slept(7), /Sleep 7:00 h/);
   assert.match(await page.locator('#avWeek').getAttribute('aria-label'), /1 lift/);
   const rows = await page.locator('.av-recent .av-row-text').allInnerTexts();
   assert.equal(rows.length, 3);

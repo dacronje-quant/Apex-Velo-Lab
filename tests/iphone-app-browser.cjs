@@ -75,6 +75,25 @@ const RIDES = [{ id: 'r0', title: 'Threshold progression — sustained climbing 
     await phone.context().setOffline(false);
     await shows(phone, 'Renamed while the phone was away');
 
+    // Last night from Apple Health is on the open Today page, and on the PC, as soon as the iPhone has sent it: also
+    // when it came while the page was away, and without the two pages refusing each other's save.
+    const local = (d, time) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${time} +0000`;
+    const now = new Date(), eve = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1), { token } = await (await fetch(`${f.base}/api/health/status`)).json();
+    const night = async (totalSleep, hrv) => { const r = await fetch(`${f.base}/api/health`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ data: { metrics: [
+      { name: 'sleep_analysis', units: 'hr', data: [{ totalSleep, deep: 1, rem: 2, core: totalSleep - 3, awake: .1, sleepStart: local(eve, '22:30:00'), sleepEnd: local(now, '06:40:00'), source: 'Watch' }] },
+      { name: 'heart_rate_variability', units: 'ms', data: [{ date: local(now, '03:00:00'), qty: hrv }] }] } }) }); assert.equal(r.status, 200); };
+    const slept = (page, h) => page.waitForFunction((v) => app.healthDays.at(-1)?.sleepH === v, h);
+    const figures = (re) => phone.waitForFunction((s) => new RegExp(s).test(document.querySelector('.av-ready').innerText.replace(/\s+/g, ' ')), re.source);
+    await phone.evaluate(() => ApexNative.shell.go('ride'));
+    await night(7.5, 48);
+    await Promise.all([slept(phone, 7.5), slept(pc, 7.5), figures(/Sleep 7:30/)]);
+    await phone.context().setOffline(true);
+    await night(8, 50); await slept(pc, 8);
+    await phone.context().setOffline(false);
+    await Promise.all([slept(phone, 8), figures(/Sleep 8:00/)]);
+    assert.deepEqual(await Promise.all([pc, phone].map((p) => p.evaluate(() => VeloStorage.conflict))), [false, false], 'neither page has to reload');
+    assert.equal((await (await fetch(`${f.base}/api/health/status`)).json()).inbox, 0, 'nothing is left waiting');
+
     await phone.waitForTimeout(1500);
     const before = { ...asked };
     await phone.waitForTimeout(2500);

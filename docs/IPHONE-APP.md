@@ -35,6 +35,7 @@ network that can reach this PC can see and change your data, so share the networ
 `server.js` answers `/app` with `index.html` plus the phone screens (`scripts/iphone-page.cjs`). The screens are those of
 the Android app (`mobile/src`, `mobile/web`), started by `mobile/src/companion.js` with `shell.companion` on, and loaded
 as plain modules without a build step. `js/` talks to the PC's `/api/` as the PC page does. The server tells every open
-page about a saved change (`/api/sync/events`).
+page about a saved change (`/api/sync/events`), and about Apple Health data the moment the iPhone sends it: one open page
+collects it, the others load the result. What came while no page was open is collected when one opens or comes back.
 
 `tests/iphone-app-browser.cjs` opens every screen; `tests/iphone-app.test.js` covers who may open it.
