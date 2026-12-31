@@ -103,14 +103,51 @@ class VeloTraining {
     try { s = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { /* unreadable: start empty */ }
     const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
     s = obj(s);
+    const own = VeloTraining.ownIds({ weeks: obj(s.weeks), moves: obj(s.moves), dismissed: obj(s.dismissed) });
     return {
       v: 1, startedAt: VeloTraining.isDay(s.startedAt) ? s.startedAt : null, optAt: VeloTraining.num(s.optAt), options: VeloTraining.normaliseOptions(obj(s.options)),
-      weeks: obj(s.weeks), log: obj(s.log), rpe: obj(s.rpe), keep: obj(s.keep), dismissed: obj(s.dismissed), custom: obj(s.custom),
+      weeks: own.weeks, log: obj(s.log), rpe: obj(s.rpe), keep: obj(s.keep), dismissed: own.dismissed, custom: obj(s.custom),
       // Following a plan of the rider's own: which one and since when, weights they agreed to change, the coach's last review.
       follow: s.follow && typeof s.follow === 'object' && s.follow.id && VeloTraining.isDay(s.follow.from) ? { id: String(s.follow.id), from: s.follow.from, auto: s.follow.auto !== false, ...(s.follow.adjust === true ? { adjust: true } : {}) } : null,
-      moves: obj(s.moves), // changes made by themselves (js/velo-plan-track.js), when `follow.adjust` is on
+      moves: own.moves, // changes made by themselves (js/velo-plan-track.js), when `follow.adjust` is on
       adj: obj(s.adj), review: s.review && typeof s.review === 'object' && Array.isArray(s.review.changes) ? s.review : null
     };
+  }
+
+  /**
+   * The week a dated plan begins in holds sessions of the weekly rules and of the plan, and both call one "easy" or "run".
+   * The plan keeps its ids; a session of the rules gets an x behind its own. Returns { sessions, ids: { old: new } }.
+   */
+  static distinct(sessions) {
+    const taken = new Set(), ids = {}, out = new Map();
+    for (const s of [...sessions.filter((x) => x.year), ...sessions.filter((x) => !x.year)]) {
+      let id = s.id;
+      while (taken.has(id)) id += 'x';
+      taken.add(id);
+      if (id !== s.id && !s.year) ids[s.id] = id;
+      out.set(s, id === s.id ? s : { ...s, id });
+    }
+    return { sessions: sessions.map((s) => out.get(s)), ids };
+  }
+
+  /** The same for weeks saved while two sessions could share an id, with the changes and refusals that speak of them. */
+  static ownIds({ weeks, moves, dismissed }) {
+    const T = VeloTraining, out = { weeks: { ...weeks }, moves: { ...moves }, dismissed: { ...dismissed } };
+    for (const [monday, w] of Object.entries(weeks)) {
+      if (!w || !Array.isArray(w.sessions) || !w.sessions.some((s) => s.year) || w.sessions.every((s) => s.year)) continue;
+      const { sessions, ids } = T.distinct(w.sessions);
+      if (!Object.keys(ids).length) continue;
+      out.weeks[monday] = { ...w, sessions };
+      for (const [key, m] of Object.entries(out.moves)) {
+        const b = m && m.was && m.was[monday];
+        if (!b || !Array.isArray(b.sessions)) continue;
+        const missed = b.sessions.some((s) => !s.year && s.id === m.missed) && ids[m.missed];
+        delete out.moves[key];
+        out.moves[missed ? key.replace(m.missed, missed) : key] = { ...m, ...(missed ? { missed } : {}), was: { ...m.was, [monday]: { ...b, sessions: b.sessions.map((s) => (!s.year && ids[s.id] ? { ...s, id: ids[s.id] } : s)) } } };
+      }
+      for (const key of Object.keys(dismissed)) for (const [old, id] of Object.entries(ids)) if (key.startsWith(`missed_${old}_`)) out.dismissed[key.replace(old, id)] = dismissed[key];
+    }
+    return out;
   }
 
   /** A copy without old bookkeeping, so the saved plan stays small. Weight and protein entries are kept two years. */
@@ -433,15 +470,16 @@ class VeloTraining {
     return c + T.dow(day) * 0.1;
   }
 
-  /** Places sessions on the allowed days around what is fixed. Returns { sessions, cost }. */
-  static place(sessions, days, fixed = []) {
+  /** Places sessions on the allowed days (`can`: of one session) around what is fixed. Returns { sessions, cost }; cost is Infinity when one has no day. */
+  static place(sessions, days, fixed = [], can = () => true) {
     const T = VeloTraining;
     if (!days.length) return { sessions: [], cost: sessions.length ? Infinity : 0 };
     let beam = [{ placed: [], cost: 0 }];
     const order = [...sessions].sort((a, b) => (b.heavyLegs - a.heavyLegs) || (b.hard - a.hard) || (b.sport === 'run') - (a.sport === 'run'));
     for (const s of order) {
-      const next = [];
-      for (const n of beam) for (const day of days) next.push({ placed: [...n.placed, { ...s, date: day }], cost: n.cost + T.costWith(s, day, [...fixed, ...n.placed]) });
+      const next = [], own = days.filter((day) => can(s, day));
+      if (!own.length) return { sessions: [], cost: Infinity };
+      for (const n of beam) for (const day of own) next.push({ placed: [...n.placed, { ...s, date: day }], cost: n.cost + T.costWith(s, day, [...fixed, ...n.placed]) });
       beam = next.sort((a, b) => a.cost - b.cost).slice(0, 150);
     }
     // A full week keeps one day free of training.
@@ -455,12 +493,15 @@ class VeloTraining {
   static real(a) { return ['lift', 'ride', 'run'].includes(a.sport) && a.min >= 10; }
   static blockWeek(env, monday) { const end = VeloTraining.addDays(monday, 6); return (env.blockSessions || []).filter((s) => s.date >= monday && s.date <= end); }
 
+  /** The first day the rider's own plan counts: its own, or the day they began to follow it. */
+  static planFrom(state, plan) { return [plan.start, state.follow.from].sort().pop(); }
+
   /** A week of the rider's own plan; the days before the plan starts still come from the rules here. */
   static buildYearWeek(state, plan, monday, env) {
-    const T = VeloTraining, start = [plan.start, state.follow.from].sort().pop(), own = T.Year.sessions(plan, monday).filter((s) => s.date >= start);
+    const T = VeloTraining, start = T.planFrom(state, plan), own = T.Year.sessions(plan, monday).filter((s) => s.date >= start);
     if (start > monday && state.startedAt && state.startedAt < start) {
       const before = T.buildWeek({ ...state, follow: null }, monday, { ...env, blockSessions: env.blockSessions }, T.addDays(start, -1));
-      return { ...before, sessions: [...before.sessions, ...own] };
+      return { ...before, sessions: T.distinct([...before.sessions, ...own]).sessions };
     }
     return { at: 0, from: start > monday ? start : monday, counted: [], sessions: own };
   }
@@ -482,7 +523,7 @@ class VeloTraining {
     });
     const days = Array.from({ length: left }, (_, i) => T.addDays(from, i)).filter((d) => o.days.includes(T.dow(d)));
     const near = env.activities.filter((a) => T.real(a) && a.day >= T.addDays(monday, -2) && a.day <= env.today).map(T.asFixed);
-    const before = (state.weeks[T.addDays(monday, -7)]?.sessions || []).filter((s) => !s.skipped && s.date > env.today && s.date >= T.addDays(monday, -2));
+    const before = (state.weeks[T.addDays(monday, -7)]?.sessions || []).filter((s) => !s.skipped && !s.removed && s.date > env.today && s.date >= T.addDays(monday, -2));
     const { sessions } = T.place(wish, days, [...near, ...before, ...block]);
     return { at: 0, from, counted: done.map((a) => a.id), sessions: sessions.map(({ tag, ...s }) => s) };
   }
@@ -496,11 +537,11 @@ class VeloTraining {
 
   /**
    * A week with each session's status: done (also on another day), missed, skipped or planned, plus unplanned activities.
-   * Open sessions of this week of the rider's own plan come as they are right now (Year.dose); `raw` leaves them as planned.
+   * What the rider deleted is in none of them, only in `removed`, from where it can be put back. Open sessions of this week of the rider's own plan come as they are right now (Year.dose); `raw` leaves them as planned.
    */
   static viewWeek(state, monday, env, { raw = false } = {}) {
     const T = VeloTraining, end = T.addDays(monday, 6), block = T.blockWeek(env, monday);
-    const week = state.weeks[monday] || T.buildWeek(state, monday, env), own = week.sessions || [];
+    const week = state.weeks[monday] || T.buildWeek(state, monday, env), own = (week.sessions || []).filter((s) => !s.removed), removed = (week.sessions || []).filter((s) => s.removed);
     const sessions = [...own.filter((s) => s.year || !(block.length && s.sport === 'ride')), ...block].map((s) => ({ ...s, status: s.skipped ? 'skipped' : 'planned' }));
     const acts = env.activities.filter((a) => T.real(a) && a.day >= monday && a.day <= end && a.day <= env.today && a.day >= (state.startedAt || monday)).sort((a, b) => a.day.localeCompare(b.day));
     // Done before this version of the week was made: already taken into account, so it fills no session.
@@ -509,14 +550,14 @@ class VeloTraining {
     const fits = (s, a) => s.sport === a.sport && s.status !== 'done';
     const kindGap = (s, a) => (s.sport === 'lift' ? (!!s.heavyLegs !== !!a.heavyLegs ? 1 : 0) : s.sport === 'ride' ? (s.hard !== (T.num(a.ifac) >= 0.83) ? 1 : 0) : 0);
     const link = (s, a) => { s.status = 'done'; s.activity = a.id; s.doneOn = a.day; s.actualMin = Math.round(a.min); s.actualTitle = a.title; free.delete(a); };
-    for (const a of [...free]) { const s = sessions.find((x) => fits(x, a) && x.date === a.day); if (s) link(s, a); }
+    for (const a of [...free]) { const day = sessions.filter((x) => fits(x, a) && x.date === a.day), s = day.find((x) => x.status !== 'skipped') || day[0]; if (s) link(s, a); }
     for (const a of [...free]) {
       const s = sessions.filter((x) => fits(x, a)).sort((x, y) => kindGap(x, a) - kindGap(y, a) || Math.abs(T.diff(x.date, a.day)) - Math.abs(T.diff(y.date, a.day)))[0];
       if (s) link(s, a);
     }
     for (const s of sessions) if (s.status === 'planned' && s.date < env.today) s.status = 'missed';
     if (!raw && T.year(state) && monday === T.mondayOf(env.today)) sessions.forEach((s, i) => { if (s.year && s.status === 'planned') sessions[i] = T.Year.dose(s, state, env); });
-    return { monday, end, info: T.weekInfo(state, monday), sessions: sessions.sort((a, b) => (a.doneOn || a.date).localeCompare(b.doneOn || b.date)), extra: [...earlier, ...free], saved: !!state.weeks[monday] };
+    return { monday, end, info: T.weekInfo(state, monday), sessions: sessions.sort((a, b) => (a.doneOn || a.date).localeCompare(b.doneOn || b.date)), extra: [...earlier, ...free], removed, saved: !!state.weeks[monday] };
   }
 
   // -------------------------------------------------------------- adjustments --
@@ -527,8 +568,15 @@ class VeloTraining {
     const add = (s) => { if (!state.dismissed[s.key]) out.push({ changes: [], ...s }); };
     const plan = T.yearWeek(state, monday), review = state.review;
     // What the coach proposed in its review (js/velo-plan-coach.js), while the sessions it speaks of are still open.
-    const stillOpen = (c) => (c.monday || monday) !== monday || week.sessions.some((s) => s.id === c.id && s.status === 'planned');
-    if (T.year(state) && review) for (const c of review.changes) if (c.key && (!c.day || c.day >= env.today) && (c.changes || []).every(stillOpen)) add({ ...c, type: c.type || 'coach', coach: true, evidence: [] });
+    const statusOf = (m, id) => {
+      if (m === monday) return (week.sessions.find((s) => s.id === id) || {}).status;
+      const s = T.sessionsOf(state, m).find((x) => x.id === id);
+      return !s || s.removed ? undefined : s.skipped ? 'skipped' : 'planned';
+    };
+    const stillOpen = (c) => { const now = statusOf(c.monday || monday, c.id); return now === 'planned' || (now === 'skipped' && c.skipped === false); };
+    // A session it wants to add still fits while its day is to come and has nothing open of that sport.
+    const stillFree = (a) => a.session.date >= env.today && !(a.monday === monday ? week.sessions.filter((s) => s.status === 'planned') : T.sessionsOf(state, a.monday).filter((s) => !s.removed && !s.skipped)).some((s) => s.date === a.session.date && s.sport === a.session.sport);
+    if (T.year(state) && review) for (const c of review.changes) if (c.key && (!c.day || c.day >= env.today) && (c.changes || []).every(stillOpen) && (c.add || []).every(stillFree)) add({ ...c, type: c.type || 'coach', coach: true, evidence: [] });
     if (plan) T.Year.suggestions(state, env, week).forEach(add);
     const nice = (d) => T.DAY_NAMES[T.dow(d)];
     const near = env.activities.filter((a) => T.real(a) && a.day >= T.addDays(env.today, -3) && a.day <= env.today).map(T.asFixed);
@@ -536,16 +584,19 @@ class VeloTraining {
     const mine = open.filter((s) => !s.block);
     const days = Array.from({ length: T.diff(env.today, week.end) + 1 }, (_, i) => T.addDays(env.today, i)).filter((d) => state.options.days.includes(T.dow(d)));
     const issue = state.log[env.today]?.issue;
+    // In the week the rider's own plan begins, its days are full already: the rules' sessions stay before it, and once it runs they are over.
+    // What the rider had the coach add stays on the day they asked for.
+    const begins = plan ? T.planFrom(state, plan) : null, can = (s, day) => day === s.date || (!s.added && (!begins || !!s.year === (day >= begins)));
 
-    if (issue !== 'ill') for (const m of week.sessions.filter((s) => s.status === 'missed' && !s.block && !s.year)) {
+    if (issue !== 'ill' && !(begins && env.today >= begins)) for (const m of week.sessions.filter((s) => s.status === 'missed' && !s.block && !s.year)) {
       const key = `missed_${m.id}_${m.date}`;
       const optional = m.sport === 'ride' && !m.hard;
-      const alone = optional ? null : T.place([m], days, [...near, ...open]);
+      const alone = optional ? null : T.place([m], days, [...near, ...open], can);
       if (alone && alone.cost < 40) {
         add({ key, type: 'move', title: `Move the missed ${m.title.toLowerCase()} from ${nice(m.date)} to ${nice(alone.sessions[0].date)}`, reason: 'There is still a day that leaves enough recovery around it.', changes: [{ id: m.id, date: alone.sessions[0].date }], evidence: ['spacing'] });
         continue;
       }
-      const all = optional || !mine.length ? null : T.place([m, ...mine], days, [...near, ...open.filter((s) => s.block)]);
+      const all = optional || !mine.length ? null : T.place([m, ...mine], days, [...near, ...open.filter((s) => s.block)], can);
       if (all && all.cost < 60) {
         const moved = all.sessions.filter((s) => s.date !== (s.id === m.id ? null : open.find((x) => x.id === s.id)?.date));
         add({ key, type: 'move', title: `Rearrange the rest of the week to fit the missed ${m.title.toLowerCase()}`, reason: `New days: ${moved.map((s) => `${s.title} ${nice(s.date)}`).join(', ')}.`, changes: moved.map((s) => ({ id: s.id, date: s.date })), evidence: ['spacing'] });
@@ -557,10 +608,10 @@ class VeloTraining {
     const offPlan = !plan || week.extra.length > 0 || week.sessions.some((s) => (s.doneOn && s.doneOn !== s.date) || s.moved);
     if (mine.length && issue !== 'ill' && offPlan && !mine.some((s) => s.event)) {
       const costOf = (list) => list.reduce((c, s, i) => c + T.costWith(s, s.date, [...near, ...open.filter((x) => x.block), ...list.slice(0, i)]), 0);
-      const now = costOf(mine), better = T.place(mine, days, [...near, ...open.filter((s) => s.block)]);
+      const now = costOf(mine), better = T.place(mine, days, [...near, ...open.filter((s) => s.block)], can);
       const moved = better.sessions.filter((s) => s.date !== mine.find((x) => x.id === s.id).date);
       if (now >= 60 && better.cost <= now - 40 && moved.length) {
-        add({ key: `order_${env.today}_${moved.map((s) => s.id + s.date).join()}`, type: 'move', title: 'Give your legs more room this week', reason: `What you did puts hard leg days too close together. New days: ${moved.map((s) => `${s.title} ${nice(s.date)}`).join(', ')}.`, changes: moved.map((s) => ({ id: s.id, date: s.date })), evidence: ['spacing', 'concurrent'] });
+        add({ key: `order_${moved.map((s) => s.id + s.date).join()}`, type: 'move', title: 'Give your legs more room this week', reason: `What you did puts hard leg days too close together. New days: ${moved.map((s) => `${s.title} ${nice(s.date)}`).join(', ')}.`, changes: moved.map((s) => ({ id: s.id, date: s.date })), evidence: ['spacing', 'concurrent'] });
       }
     }
 
@@ -580,7 +631,20 @@ class VeloTraining {
     return out;
   }
 
-  /** Applies an accepted suggestion: moved or dropped sessions, or new session counts from next week on. */
+  /** The sessions of one week as saved, or as the rider's own plan has them. */
+  static sessionsOf(state, monday) {
+    const T = VeloTraining, plan = T.yearWeek(state, monday);
+    return state.weeks[monday] ? state.weeks[monday].sessions : plan ? T.Year.sessions(plan, monday) : [];
+  }
+
+  /** A week made anew keeps what the rider decided about single sessions: deleted, left out or added ones. */
+  static keepMarks(fresh, before, ease) {
+    const by = new Map(before.map((s) => [s.id, s]));
+    const marks = (s) => { const b = by.get(s.id); return b && (b.removed || b.skipped) ? { ...s, ...(b.removed ? { removed: true } : {}), ...(b.skipped ? { skipped: true } : {}) } : s; };
+    return [...fresh.map(marks), ...ease(before.filter((s) => s.added && !fresh.some((x) => x.id === s.id)))].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  /** Applies an accepted suggestion: moved, dropped or added sessions, or new session counts from next week on. */
   static accept(state, sg, today, now = Date.now()) {
     const T = VeloTraining, plan = T.year(state), next = { ...state, dismissed: { ...state.dismissed, [sg.key]: true }, weeks: { ...state.weeks } };
     if (sg.options) { next.options = T.normaliseOptions({ ...state.options, ...sg.options }); next.optAt = now; }
@@ -589,7 +653,8 @@ class VeloTraining {
     if (sg.week && plan && weekOf(sg.week.monday)) {
       const w = weekOf(sg.week.monday), this_ = T.mondayOf(today) === sg.week.monday;
       // Days of this week that are over stay as they were, so what was done keeps its place.
-      const fresh = T.Year.reshape(state, sg.week.monday, sg.week.as, sg.week.of), sessions = this_ ? [...w.sessions.filter((s) => s.date < today), ...fresh.filter((s) => s.date >= today)] : fresh;
+      const as = sg.week.as, ease = (list) => (as === 'easy' ? T.Year.easier(plan, list) : as === 'gentle' ? T.Year.gentle(plan, list) : list);
+      const made = T.Year.reshape(state, sg.week.monday, as, sg.week.of), fresh = as === 'plan' ? made : T.keepMarks(made, w.sessions, ease), sessions = this_ ? [...w.sessions.filter((s) => s.date < today), ...fresh.filter((s) => s.date >= today)] : fresh;
       const ids = new Set();
       next.weeks[sg.week.monday] = { ...w, at: now, as: sg.week.as, ...(sg.week.of ? { of: sg.week.of } : {}), sessions: sessions.map((s) => { let id = s.id; while (ids.has(id)) id += 'x'; ids.add(id); return id === s.id ? s : { ...s, id }; }) };
     }
@@ -597,12 +662,19 @@ class VeloTraining {
       const w = weekOf(monday);
       if (w) next.weeks[monday] = { ...w, at: now, sessions: T.withChanges(w.sessions, sg.changes.filter((c) => (c.monday || T.mondayOf(today)) === monday), plan) };
     }
+    for (const { monday, session } of sg.add || []) {
+      const w = weekOf(monday), ids = new Set(w ? w.sessions.map((s) => s.id) : []);
+      if (!w) continue;
+      let id = `${monday}_add`;
+      for (let n = 2; ids.has(id); n++) id = `${monday}_add${n}`;
+      next.weeks[monday] = { ...w, at: now, sessions: [...w.sessions, { ...session, id, year: true, own: true, added: true }].sort((a, b) => a.date.localeCompare(b.date)) };
+    }
     if (sg.weights && plan) next.adj = { ...state.adj, ...Object.fromEntries(sg.weights.map((w) => [`${today}_${w.name}`, { kg: w.kg, at: now }])) };
     return next;
   }
   static withChanges(sessions, changes, plan = null) {
     const by = new Map(changes.map((c) => [c.id, c]));
-    return sessions.map((s) => { const c = by.get(s.id); if (!c) return s; if (s.year && plan) return VeloTraining.Year.patch(plan, s, c); const { id, ...patch } = c; return { ...s, ...patch, moved: s.moved || !!c.date }; });
+    return sessions.map((s) => { const c = by.get(s.id); if (!c) return s; if (s.year && plan) return VeloTraining.Year.patch(plan, s, c); const { id, monday, ride, ...patch } = c; if (ride) s = VeloTraining.Year.withRide(s, ride); return { ...s, ...patch, moved: s.moved || !!c.date }; });
   }
   /** New plan settings: the rest of this week is planned again, what was done stays counted. A first save starts the plan. */
   /**

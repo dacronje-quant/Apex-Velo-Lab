@@ -18,6 +18,9 @@ async function freePort() {
   return port;
 }
 
+/** A list in a tool result comes as { columns, rows }: back to objects, as a model reads it. */
+const rowsOf = (t) => (Array.isArray(t) ? t : t.rows.map(r => Object.fromEntries(t.columns.map((c, i) => [c, r[i]]))));
+
 function startMockAi() {
   const calls = [];
   const srv = http.createServer((req, res) => {
@@ -43,7 +46,7 @@ function startMockAi() {
         const toolOut = hasToolResult ? JSON.parse(last.content[0].content) : null;
         return send({
           model: body.model, stop_reason: 'end_turn',
-          content: [{ type: 'text', text: toolOut ? `Claude saw ${toolOut.ride.title} with ${toolOut.laps.length} laps.` : 'No tools.' }],
+          content: [{ type: 'text', text: toolOut ? `Claude saw ${toolOut.ride.title} with ${rowsOf(toolOut.laps).length} laps.` : body.tools ? '{"summary":"Fine.","changes":[]}' : 'No tools.' }],
           usage: { input_tokens: 150, output_tokens: 30, cache_read_input_tokens: 80 }
         });
       }
@@ -62,7 +65,7 @@ function startMockAi() {
         const resObj = fnResp ? fnResp.functionResponse.response.result : null;
         return send({
           modelVersion: 'gemini-3.8-flash',
-          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: resObj ? `Gemini saw ${resObj.exercises[0].max_weight_kg} kg squat.` : 'No tools.' }] } }],
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: resObj ? `Gemini saw ${rowsOf(resObj.exercises)[0].max_weight_kg} kg squat: ${rowsOf(resObj.exercises)[0].sets}.` : 'No tools.' }] } }],
           usageMetadata: { promptTokenCount: 140, candidatesTokenCount: 25 }
         });
       }
@@ -80,7 +83,7 @@ function startMockAi() {
         const seg = fnOut ? JSON.parse(fnOut.output) : null;
         return send({
           model: body.model, status: 'completed',
-          output: [{ type: 'message', content: [{ type: 'output_text', text: seg ? `OpenAI saw ${seg.bucketCount} buckets at ${seg.buckets[0].avg_power} W.` : 'No tools.' }] }],
+          output: [{ type: 'message', content: [{ type: 'output_text', text: seg ? `OpenAI saw ${seg.bucketCount} buckets at ${rowsOf(seg.buckets)[0].avg_power} W.` : 'No tools.' }] }],
           usage: { input_tokens: 130, output_tokens: 22 }
         });
       }
@@ -180,7 +183,7 @@ test('POST /api/ask executes multi-turn SQLite tools for Claude, Gemini, and Ope
   // Gemini with useTools
   const gRes = await ask({ messages: [{ role: 'user', content: 'How heavy did I squat?' }], context: 'ctx', provider: 'gemini', model: 'gemini-3.8-flash', useTools: true });
   assert.equal(gRes.status, 200);
-  assert.equal(gRes.body.text, 'Gemini saw 120 kg squat.');
+  assert.equal(gRes.body.text, 'Gemini saw 120 kg squat: 3x5 @ 120 kg (RPE 8.5).');
   assert.deepEqual(gRes.body.toolsUsed, [{ name: 'get_strength_history' }]);
 
   // OpenAI with useTools
@@ -188,4 +191,23 @@ test('POST /api/ask executes multi-turn SQLite tools for Claude, Gemini, and Ope
   assert.equal(oRes.status, 200);
   assert.equal(oRes.body.text, 'OpenAI saw 2 buckets at 255 W.');
   assert.deepEqual(oRes.body.toolsUsed, [{ name: 'get_ride_segment' }]);
+
+  // The plan coach has the same tools, when it asks for them; a plain coach request is what it always was.
+  const coach = async (payload) => (await fetch(`${base}/api/coach`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify(payload) })).json();
+  for (const [provider, model, said, tool] of [['claude', undefined, /Claude saw Threshold Laps/, 'get_ride_detail'], ['gemini', 'gemini-3.8-flash', /Gemini saw 120 kg/, 'get_strength_history'], ['openai', 'gpt-6.1-sol', /OpenAI saw 2 buckets/, 'get_ride_segment']]) {
+    mock.calls.length = 0;
+    const off = await coach({ prompt: 'Review my plan', provider, model });
+    assert.equal(off.toolsUsed, undefined, provider);
+    assert.equal(mock.calls.length, 1);
+    assert.equal(mock.calls[0].body.tools, undefined);
+    mock.calls.length = 0;
+    const on = await coach({ prompt: 'Review my plan', provider, model, useTools: true });
+    assert.match(on.text, said);
+    assert.deepEqual(on.toolsUsed, [{ name: tool }]);
+    assert.equal(mock.calls.length, 2);
+    const told = JSON.stringify(mock.calls[0].body.system || mock.calls[0].body.systemInstruction || mock.calls[0].body.instructions);
+    assert.match(told, /only the JSON the request asks for/);
+    assert.match(told, /cover all sports/);
+    assert.equal((mock.calls[0].body.generationConfig || {}).responseMimeType, undefined, 'Gemini takes no JSON mode together with functions');
+  }
 });

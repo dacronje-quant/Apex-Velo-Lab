@@ -188,7 +188,7 @@ export class Scene {
       if (t && t !== 'none') slide += new win.DOMMatrixReadOnly(t).m42;
     }
     const y = win.scrollY - slide, w = doc.documentElement.clientWidth;
-    const bar = this.shell.topbar.offsetHeight;
+    const { topbar, seg } = this.shell, bar = topbar.offsetHeight + (seg && !seg.hidden ? seg.offsetHeight + 8 : 0); // the strip also stands behind a page's own parts
     let horizon = bar + 26, tall = 26, sun = null, shade = [];
     const spot = (n) => {
       const range = doc.createRange(); range.selectNodeContents(n);

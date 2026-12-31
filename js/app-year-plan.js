@@ -109,7 +109,7 @@
       if (!c || !c.isLive || window.__APEX_DEMO_MODE__) return { review: P().offline(ctx), live: false, label: 'Built-in coach' };
       const res = await fetch(VeloAiCoach.COACH_URL, {
         method: 'POST', cache: 'no-store', signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: P().buildPrompt(ctx), provider: c.provider, model: c.model, effort: VeloAiCoach.supportsEffort(c.model) ? c.effort : null })
+        body: JSON.stringify({ prompt: P().buildPrompt(ctx), provider: c.provider, model: c.model, effort: VeloAiCoach.supportsEffort(c.model) ? c.effort : null, useTools: true }) // the home server lets it look things up in the database
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw Object.assign(new Error(data.error || `The local server answered ${res.status}.`), { server: true });
@@ -121,7 +121,7 @@
     keepPlanReview({ review, live, label }, words = '') {
       const { state, env } = this.trainingNow();
       if (!T().year(state)) return;
-      this.saveTraining({ ...state, review: { at: Date.now(), monday: T().mondayOf(env.today), by: live ? label : '', words: Y().text(words, 300), summary: review.summary, points: review.points, changes: review.changes, left: review.left } });
+      this.saveTraining({ ...state, review: { at: Date.now(), monday: T().mondayOf(env.today), by: live ? label : '', words: Y().text(words, 300), summary: review.summary, points: review.points, changes: review.changes, left: review.left, asked: !!review.asked } });
     },
 
     /** The rider's words to the coach, from the box in My Training. */
@@ -208,7 +208,7 @@
     /** The plan the rider follows, beside the coach chat. Empty without one. */
     ownPlanCardHtml() {
       if (!this.followsYearPlan()) return '';
-      const { state, env } = this.trainingNow(), plan = T().year(state), next = Y().milestones(plan).find((m) => m.date >= env.today);
+      const { state, env } = this.trainingNow(), plan = T().year(state), next = Y().flags(state).find((m) => m.date >= env.today);
       return `<div class="ai-coach-card-title"><span>${esc(plan.title)}</span><span class="chip chip-violet">Your plan</span></div>
         <p class="hint">${esc(this.trainingSubtitle(state, env).slice(plan.title.length + 3).replace(/^./, (c) => c.toUpperCase()))}.${next ? ` Next: ${esc(next.title)} on ${day(next.date, { day: 'numeric', month: 'long' })}.` : ''}</p>
         <button type="button" class="btn btn-sm">${icon('calendar')}Open My Training</button>`;
@@ -222,8 +222,8 @@
       return `<article class="coach-card coach-review"><div class="cc-eyebrow">${icon('calendar')}Your plan · ${esc(m.modelLabel || 'Built-in coach')}</div>
           <p class="cc-lead">${esc(r.summary)}</p>
           ${(r.points || []).length ? `<ul class="tr-points">${r.points.map((p) => `<li class="${esc(p.tone)}">${esc(p.text)}</li>`).join('')}</ul>` : ''}
-          ${list ? `<ul class="cc-changes">${list}</ul>` : '<p class="cc-note">Nothing needs to change.</p>'}
-          ${(r.left || []).length ? `<details class="cc-more"><summary>Not used (${r.left.length})</summary><ul>${r.left.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+          ${list ? `<ul class="cc-changes">${list}</ul>` : (r.left || []).length && r.asked ? '' : '<p class="cc-note">Nothing needs to change.</p>'}
+          ${(r.left || []).length ? `<details class="cc-more"${r.asked ? ' open' : ''}><summary>${r.asked ? 'Not possible' : 'Not used'} (${r.left.length})</summary><ul>${r.left.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
           <div class="btn-row cc-actions">${open.length > 1 ? `<button type="button" class="btn btn-primary" data-coach-act="review-all" data-i="${i}">Accept all</button>` : ''}<button type="button" class="btn" data-coach-act="review-open" data-i="${i}">${icon('calendar')}Open My Training</button></div></article>${unread}`;
     },
 
@@ -273,15 +273,17 @@
       const points = (r.points || []).slice(0, 5);
       const did = rules.changes.map((c) => `<li><b>${esc(c.title)}</b>${c.was && c.was.title !== c.title ? ` instead of ${esc(Y().lower(c.was.title))}` : c.was && c.was.min !== c.min ? ` ${esc(Y().hm(c.min))} instead of ${esc(Y().hm(c.was.min))}` : ''}<small>${esc(c.why)}</small></li>`).join('');
       const moved = this.planMovesHtml ? this.planMovesHtml(state, env) : '';
-      const left = fresh && kept.left && kept.left.length ? `<details class="tr-why"><summary>Not used (${kept.left.length})</summary><ul>${kept.left.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
+      const left = fresh && kept.left && kept.left.length ? `<details class="tr-why"${kept.asked ? ' open' : ''}><summary>${kept.asked ? 'Not possible' : 'Not used'} (${kept.left.length})</summary><ul>${kept.left.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
       return `<section class="card tr-card tr-coach tr-o3" id="trCoach"><div class="tr-head"><div><h3 class="card-title">Your coach</h3><span class="tr-meta">${busy ? 'Looking at your last weeks…' : fresh && kept.by ? `${esc(kept.by)}, ${day(VeloMetrics.localDateKey(new Date(kept.at)), { weekday: 'long' })}` : 'From what you did and your plan'}</span></div>${busy ? '<button type="button" class="btn btn-sm" data-tr="review-stop">Stop</button>' : ''}</div>
         <p class="tr-say">${esc(r.summary)}</p>
-        ${points.length ? `<ul class="tr-points">${points.map((p) => `<li class="${esc(p.tone)}">${esc(p.text)}</li>`).join('')}</ul>` : ''}
+        ${this.coachPointsHtml(points)}
         ${did || moved ? `<h4 class="tr-sub">Already adjusted this week</h4>${did ? `<ul class="tr-did">${did}</ul>` : ''}${moved}` : ''}
         ${list.length ? `<h4 class="tr-sub">Your call${list.filter((s) => s.type !== 'end').length > 1 ? '<button type="button" class="btn btn-sm" data-tr="accept-all">Accept all</button>' : ''}</h4>${list.map((s) => this.trainingSuggestionHtml(s)).join('')}` : ''}${left}
         <form class="tr-ask" id="trCoachForm"><label for="trCoachWords">Something changed?</label><div class="tr-askrow"><input type="text" class="input-field" id="trCoachWords" maxlength="${MAX_WORDS}" autocomplete="off" placeholder="${live ? 'e.g. away next week, only a hotel gym' : 'e.g. away next week, or a sore knee'}" value="${esc(this._reviewWords || '')}"${busy ? ' disabled' : ''}><button type="submit" class="btn btn-primary"${busy ? ' disabled' : ''}>${icon('sparkles')}${busy ? 'Thinking…' : 'Update my plan'}</button></div></form>
         ${this._reviewError ? `<p class="tr-reason" role="alert">${esc(this._reviewError)}</p>` : ''}</section>`;
     },
+
+    coachPointsHtml(points) { return points.length ? `<ul class="tr-points">${points.map((p) => `<li class="${esc(p.tone)}">${esc(p.text)}</li>`).join('')}</ul>` : ''; },
 
     trainingSuggestionHtml(s) {
       return `<div class="tr-sg"><div><b>${esc(s.title)}</b>${s.reason ? `<p>${esc(s.reason)}</p>` : ''}${(s.evidence || []).length ? `<details class="tr-why"><summary>Why</summary><ul>${this.trainingEvidenceHtml(s.evidence)}</ul></details>` : ''}</div>
@@ -318,7 +320,7 @@
 
     /** One week of the ridge in words: { title, meta, flag }. */
     yearWeekText(plan, x) {
-      const b = x.block === null ? null : plan.blocks[x.block], flags = Y().milestones(plan).filter((m) => m.monday === x.monday);
+      const b = x.block === null ? null : plan.blocks[x.block], flags = Y().flags(this.trainingState()).filter((m) => m.monday === x.monday);
       return {
         title: x.n ? `Week ${x.n}` : 'First days', meta: [`${short(x.monday)} – ${short(T().addDays(x.monday, 6))}`, b && b.name, Y().hm(x.min), x.kind === 'easy' ? 'easier week' : ''].filter(Boolean).join(' · '),
         flag: flags.map((m) => `${day(m.date, { weekday: 'short', day: 'numeric', month: 'short' })}: ${m.title}`).join(' · '), why: b ? b.why : ''
@@ -329,8 +331,8 @@
       const plan = T().year(state);
       if (!plan) return '';
       const R = this._yrGeo = this.yearRidge(plan, env.today, size), i = T().clamp(this._yrWeek ?? T().clamp(R.here, 0, R.list.length - 1), 0, R.list.length - 1), x = R.list[i], t = this.yearWeekText(plan, x);
-      const next = Y().milestones(plan).filter((m) => m.date >= env.today).slice(0, 3), left = T().diff(env.today, plan.start);
-      return `<section class="card tr-card tr-year tr-o6" id="trYear" data-n="${R.list.length}"><div class="tr-head"><div><h3 class="card-title">${esc(plan.title)}</h3><span class="tr-meta">${left > 0 ? `Starts ${day(plan.start)}, ${inDays(left)}` : R.here >= R.list.length ? 'Finished' : `Week ${R.list[R.here].n} of ${R.list[R.list.length - 1].n}`}</span></div></div>
+      const next = Y().flags(state).filter((m) => m.date >= env.today).slice(0, 3), left = T().diff(env.today, plan.start);
+      return `<section class="card tr-card tr-year tr-o6" id="trYear" data-n="${R.list.length}"><div class="tr-head"><div><h3 class="card-title">${esc(plan.title)}</h3><span class="tr-meta">${left > 0 ? `Starts ${day(plan.start)}, ${inDays(left)}` : R.here >= R.list.length ? 'Finished' : R.list[R.here].n ? `Week ${R.list[R.here].n} of ${R.list[R.list.length - 1].n}` : 'First days'}</span></div></div>
         <div class="yr" style="--x:${R.xs[i]}%;--top:${R.tops[i]}%">${R.svg}<span class="yr-pin" aria-hidden="true"></span>
           <input type="range" class="yr-range" id="trYearRange" data-tr-year min="0" max="${R.list.length - 1}" step="1" value="${i}" aria-label="Week of the plan" aria-valuetext="${esc(`${t.title}, ${t.meta}${t.flag ? `, ${t.flag}` : ''}`)}"></div>
         <div class="yr-blocks" aria-hidden="true">${R.blocks.map((b) => `<span style="left:${b.left}%;width:${b.width}%;--c:${b.color}">${b.width > 7 ? esc(b.name) : ''}</span>`).join('')}</div>

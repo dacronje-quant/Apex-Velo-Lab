@@ -131,6 +131,17 @@ class VeloStrengthAnalytics {
     return s;
   }
 
+  /** The sets of one exercise (parseExercises with `detail`) in one line: "2x5 @ 80 kg (RPE 7), 1x3 @ 90 kg (RPE 8)". */
+  static setsText(e) {
+    const kg = VeloStrengthAnalytics.fmtWeight, list = [];
+    for (const s of e.setList || []) {
+      const last = list[list.length - 1];
+      if (last && last.kg === s.kg && last.reps === s.reps && last.rpe === s.rpe && last.label === s.label) last.n += s.n; else list.push({ ...s });
+    }
+    if (!list.length) return `${e.sets} set${e.sets === 1 ? '' : 's'}${e.bestWeightKg > 0 ? `, best ${kg(e.bestSetWeightKg || e.bestWeightKg)} kg${e.bestReps ? ` x ${e.bestReps}` : ''}` : ''}${e.avgRpe ? `, RPE ${e.avgRpe}` : ''}`;
+    return list.map(s => `${s.reps > 0 ? `${s.n}x${s.reps}${s.kg > 0 ? ` @ ${kg(s.kg)} kg` : ''}` : `${s.n > 1 ? `${s.n} x ` : ''}${s.label}`}${s.rpe > 0 ? ` (RPE ${s.rpe})` : ''}`).join(', ');
+  }
+
   static mergeSessionExercises(items) {
     const byName = new Map();
     for (const ex of items) {
@@ -142,6 +153,7 @@ class VeloStrengthAnalytics {
       const rpeNum = (cur.avgRpe > 0 ? cur.avgRpe * cur.sets : 0) + (ex.avgRpe > 0 ? ex.avgRpe * ex.sets : 0);
       const rpeDen = (cur.avgRpe > 0 ? cur.sets : 0) + (ex.avgRpe > 0 ? ex.sets : 0);
       cur.sets = totalSets;
+      if (cur.setList) { cur.setList = cur.setList.concat(ex.setList || []); cur.cut = cur.cut || ex.cut; }
       cur.volumeKg += ex.volumeKg;
       if (ex.bestE1rmKg > cur.bestE1rmKg || (ex.bestE1rmKg === cur.bestE1rmKg && ex.bestWeightKg > cur.bestWeightKg)) {
         cur.bestE1rmKg = ex.bestE1rmKg;
@@ -161,8 +173,10 @@ class VeloStrengthAnalytics {
   /**
    * Extracts per-exercise metrics from either structured `rec.hevy.exercises` or
    * formatted `rec.exercises[]` lines produced by VeloHevySync.
+   * `detail`: an array that takes the lines that are no exercise. With it every exercise also carries its sets as they
+   * were done, `setList: [{ n, kg, reps, rpe, label }]` (n equal sets are one entry), and `cut` when the line was shortened.
    */
-  static parseExercises(rec) {
+  static parseExercises(rec, detail = null) {
     if (!rec) return [];
     const n = VeloStrengthAnalytics.num;
     const fmtW = VeloStrengthAnalytics.fmtWeight;
@@ -175,8 +189,10 @@ class VeloStrengthAnalytics {
         const nonWarmup = rawSets.filter(s => s.type !== 'warmup');
         const work = nonWarmup.length ? nonWarmup : rawSets;
         let volumeKg = 0, bestWeightKg = 0, bestReps = 0, bestE1rmKg = 0, bestSetWeightKg = 0, bestSetLabel = '', rpeSum = 0, rpeN = 0;
+        const setList = [];
         work.forEach(s => {
-          const w = n(s.weight_kg), r = n(s.reps), rpe = n(s.rpe);
+          const w = n(s.weight_kg), r = n(s.reps), rpe = n(s.rpe), secs = n(s.duration_seconds), m = n(s.distance_meters);
+          setList.push({ n: 1, kg: w, reps: r, rpe, label: r ? `${r} reps` : secs ? `${Math.round(secs)}s` : m ? `${Math.round(m)}m` : w ? `${fmtW(w)} kg` : '1 set' });
           if (rpe > 0) { rpeSum += rpe; rpeN++; }
           if (w > 0 && r > 0) volumeKg += w * r;
           const e = VeloStrengthAnalytics.e1rm(w, r);
@@ -202,7 +218,8 @@ class VeloStrengthAnalytics {
           bestE1rmKg,
           bestSetWeightKg,
           bestSetLabel,
-          avgRpe: rpeN ? Math.round((rpeSum / rpeN) * 10) / 10 : 0
+          avgRpe: rpeN ? Math.round((rpeSum / rpeN) * 10) / 10 : 0,
+          ...(detail ? { setList } : {})
         });
       });
       return VeloStrengthAnalytics.mergeSessionExercises(out);
@@ -225,10 +242,13 @@ class VeloStrengthAnalytics {
       bestSetWeightKg: 0,
       bestSetLabel: '',
       avgRpe: 0,
+      _list: [],
+      _cut: false,
       _rpeSum: 0,
       _rpeN: 0
     });
     const recordSet = (entry, count, w, r, rpe, label) => {
+      entry._list.push({ n: count, kg: w, reps: r, rpe, label });
       entry.sets += count;
       if (rpe > 0) { entry._rpeSum += rpe * count; entry._rpeN += count; }
       if (w > 0 && r > 0) entry.volumeKg += count * w * r;
@@ -254,17 +274,19 @@ class VeloStrengthAnalytics {
       bestE1rmKg: e.bestE1rmKg,
       bestSetWeightKg: e.bestSetWeightKg,
       bestSetLabel: e.bestSetLabel,
-      avgRpe: e._rpeN ? Math.round((e._rpeSum / e._rpeN) * 10) / 10 : 0
+      avgRpe: e._rpeN ? Math.round((e._rpeSum / e._rpeN) * 10) / 10 : 0,
+      ...(detail ? { setList: e._list, cut: e._cut } : {})
     });
+    const other = (line) => { if (detail && line) detail.push(line); };
 
     if (isMultiLine) {
       let cur = null;
       for (const rawLine of lines) {
         const line = String(rawLine || '').trim();
-        if (!line || META_RE.test(line)) continue;
+        if (!line || META_RE.test(line)) { other(line); continue; }
         const sm = line.match(SET_LINE_RE);
         if (sm) {
-          if (!cur) continue;
+          if (!cur) { other(line); continue; }
           const txt = sm[1].trim().replace(/,(\d)/g, '.$1');
           let m;
           if ((m = txt.match(/([\d.]+)\s*kg\s*[x×]\s*(\d+)/i))) {
@@ -277,25 +299,25 @@ class VeloStrengthAnalytics {
             recordSet(cur, 1, 0, Number(m[1]), 0, `${m[1]} reps`);
           } else if ((m = txt.match(/^([\d.]+)\s*kg\b/i))) {
             recordSet(cur, 1, Number(m[1]), 0, 0, `${fmtW(Number(m[1]))} kg`);
-          }
+          } else other(line);
           continue;
         }
-        if (cur && cur.sets > 0) out.push(finishEntry(cur));
+        if (cur && cur.sets > 0) out.push(finishEntry(cur)); else if (cur) other(cur.rawTitle);
         const cname = VeloStrengthAnalytics.canonicalName(line);
         cur = makeEntry(cname, line);
       }
-      if (cur && cur.sets > 0) out.push(finishEntry(cur));
+      if (cur && cur.sets > 0) out.push(finishEntry(cur)); else if (cur) other(cur.rawTitle);
       return VeloStrengthAnalytics.mergeSessionExercises(out);
     }
 
     for (const rawLine of lines) {
       const line = String(rawLine || '').trim();
-      if (!line || META_RE.test(line)) continue;
+      if (!line || META_RE.test(line)) { other(line); continue; }
       const colonIdx = line.indexOf(': ');
-      if (colonIdx <= 0) continue;
+      if (colonIdx <= 0) { other(line); continue; }
       const rawTitle = line.slice(0, colonIdx).trim();
       const body = line.slice(colonIdx + 2).trim();
-      if (!rawTitle || !body || /^(?:Set\s*\d+|Warm\s*up|TVL|Duration|Calories|Exercises|Superset|Time|Rest|Note)$/i.test(rawTitle)) continue;
+      if (!rawTitle || !body || /^(?:Set\s*\d+|Warm\s*up|TVL|Duration|Calories|Exercises|Superset|Time|Rest|Note)$/i.test(rawTitle)) { other(line); continue; }
 
       const entry = makeEntry(VeloStrengthAnalytics.canonicalName(rawTitle), rawTitle);
       const chunks = body.split(/\s*,\s*/);
@@ -321,8 +343,9 @@ class VeloStrengthAnalytics {
           recordSet(entry, 1, 0, 0, 0, '1 set');
         } else if ((m = ch.match(/^([\d.]+)\s*kg(?:\s*\(RPE\s*([\d.]+)\))?/i))) {
           recordSet(entry, 1, Number(m[1]), 0, Number(m[2] || 0), `${fmtW(Number(m[1]))} kg`);
-        }
+        } else if (/^(?:\.{3}|…)$/.test(ch)) entry._cut = true;
       }
+      if (!entry.sets) other(line);
 
       out.push(finishEntry(entry));
     }

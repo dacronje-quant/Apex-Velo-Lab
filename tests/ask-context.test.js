@@ -78,3 +78,40 @@ test('a very long period is trimmed from the oldest rides and stays under the li
   assert.ok(!t.includes('title 1999 |'), 'oldest ride dropped');
   assert.match(t, /\(\d+ older rides in this period are not listed; the totals and weeks above include them\)/);
 });
+
+const withGym = () => {
+  const x = base(), ex = (name, text, kg, reps, sets, e1rm) => ({ name, text, kg, reps, sets, e1rm });
+  x.totals.sport = { cur: { lifts: { n: 2, hours: 2, sets: 9, volumeKg: 4200 }, runs: { n: 1, hours: 0.5, km: 5 } }, prev: { lifts: { n: 0 }, runs: { n: 0 } } };
+  x.lifts = [
+    { date: '2026-10-01', title: 'Squat | day', dur: 3600, volumeKg: 2400, avgHr: 110, exercises: [ex('Squat (Barbell)', '3x5 @ 85 kg (RPE 8)', 85, 5, 3, 99)] },
+    { date: '2026-09-10', title: 'Squat day', dur: 3600, volumeKg: 1800, avgHr: 0, exercises: [ex('Squat (Barbell)', '3x5 @ 80 kg (RPE 7)', 80, 5, 3, 93), ex('Plank', '3x40 s', 0, 0, 3, 0)] }
+  ];
+  x.runs = [{ date: '2026-09-28', title: 'Easy run', dur: 1800, km: 5, avgHr: 150, maxHr: 165, watts: 0, up: 42 }];
+  x.weeks = [{ start: '2026-09-28', rides: 1, hours: 1, tss: 78, kj: 720, ctl: 42, lifts: 1, sets: 3, runs: 1, runKm: 5 }];
+  return x;
+};
+
+test('gym sessions come with every set and runs with their pace, next to the rides', () => {
+  const t = VeloAsk.build(withGym());
+  assert.match(t, /PERIOD TOTALS \(gym\): this period 2 sessions, 2\.0 h, 9 sets, 4200 kg lifted in all; the 42 days before none\./);
+  assert.match(t, /PERIOD TOTALS \(running\): this period 1 runs, 0\.5 h, 5\.0 km/);
+  assert.ok(t.includes('2026-10-01 | Squat day | 1:00 | 2400 | 110 | Squat (Barbell): 3x5 @ 85 kg (RPE 8)'));
+  assert.ok(t.includes('2026-09-10 | Squat day | 1:00 | 1800 | - |'), 'a heart rate that was not recorded is no 0');
+  assert.ok(t.includes('2026-09-28 | Easy run | 0:30 | 5.0 | 6:00 | 150/165 | - | 42'));
+  assert.ok(t.includes('Squat (Barbell) | 2 | 6 | 80 kg x 5 (2026-09-10) | 85 kg x 5 (2026-10-01) | 85 kg x 5 (2026-10-01) | 99'), 'one line shows how the lift moved');
+  assert.match(t, /gym sessions \| gym sets \| runs \| run km\n2026-09-28 \|.*\| 1 \| 3 \| 1 \| 5\.0/);
+  assert.ok(!/NaN|undefined|\[object/.test(t));
+  assert.ok(!VeloAsk.build(base()).includes('GYM SESSIONS'), 'nothing about the gym for someone who only rides');
+});
+
+test('a long period is cut at one day for all sports, so nothing later is missing', () => {
+  const x = withGym(), day = (i) => new Date(Date.UTC(2026, 9, 1) - i * 86400000).toISOString().slice(0, 10);
+  x.rides = Array.from({ length: 900 }, (_, i) => ({ date: day(i), title: 'Ride', dur: 3600, km: 30, avgW: 200, np: 210 }));
+  x.lifts = Array.from({ length: 900 }, (_, i) => ({ date: day(i), title: 'Gym', dur: 3600, volumeKg: 2000, exercises: [{ name: 'Squat (Barbell)', text: '1x5 @ 80 kg (RPE 7), '.repeat(18), kg: 80, reps: 5, sets: 8, e1rm: 93 }] }));
+  const t = VeloAsk.build(x);
+  assert.ok(t.length <= VeloAsk.MAX_CHARS, String(t.length));
+  assert.match(t, /older gym sessions in this period are not listed/);
+  assert.match(t, /older rides in this period are not listed/);
+  const count = (re) => (t.match(re) || []).length, rides = count(/^\d{4}-\d\d-\d\d \| Ride \|/gm), gym = count(/^\d{4}-\d\d-\d\d \| Gym \|/gm);
+  assert.ok(gym > 100 && Math.abs(rides - gym) <= 1, `${rides} rides, ${gym} gym sessions`);
+});

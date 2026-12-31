@@ -194,11 +194,25 @@ export class TrainTab {
     const only = this.doc.querySelector('#planWelcomeCard .ai-coach-card-title span');
     if (only) only.textContent = 'Only cycling?'; // My Training above plans all three sports; this one is the coach's cycling plan
     if (!this._restoreSide) this._restoreSide = borrow(this.doc.getElementById('coachSide'), this.planEl.querySelector('.av-plan-rail'));
+    this.foldNumbers();
     if (app.renderTrainingBlock) app.renderTrainingBlock();
     if (app.updateAiCoachTelemetry) app.updateAiCoachTelemetry();
     this.renderWeek();
     this.renderMine();
     this.renderPicks();
+  }
+
+  /** What the coach reads: readiness is in sight, its ten numbers (Progress has them too) are a tap away. */
+  foldNumbers() {
+    const card = this.planEl.querySelector('.coach-numbers');
+    if (!card || card.querySelector('#avNumbers')) return;
+    const b = this.doc.createElement('button');
+    b.type = 'button'; b.id = 'avNumbers'; b.className = 'av-numbers';
+    b.setAttribute('aria-controls', 'aiCoachInsights');
+    const set = (open) => { card.classList.toggle('av-folded', !open); b.setAttribute('aria-expanded', String(open)); b.textContent = open ? 'Hide the numbers' : 'Show the numbers'; };
+    b.addEventListener('click', () => set(card.classList.contains('av-folded')));
+    set(false);
+    card.appendChild(b);
   }
 
   /** The way into My Training: where its plan stands, or an invitation to make one. */

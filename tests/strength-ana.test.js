@@ -17,6 +17,20 @@ const mkSession = (id, date, exercises, extra = {}) => ({
   hevy: extra.hevy
 });
 
+test('parseExercises with detail: every set in order, the lines that are none, and the same totals', () => {
+  const rec = mkSession('d', '2026-11-22T09:00:00Z', ['Squat (Barbell): 60 kg x 6 (RPE 6), 80 kg x 5 (RPE 7)', 'Bench Press (Barbell): 2x6 @ 73 kg (RPE 7.5)', 'Pull Up: 12 reps', 'Plank: 2x60s', 'slept badly']);
+  const rest = [], ex = S.parseExercises(rec, rest), sets = (i) => ex[i].setList.map((s) => [s.n, s.kg, s.reps, s.rpe]);
+  assert.deepEqual(sets(0), [[1, 60, 6, 6], [1, 80, 5, 7]]);
+  assert.deepEqual(sets(1), [[2, 73, 6, 7.5]], 'equal sets stay one entry: only one effort is known');
+  assert.deepEqual(sets(2), [[1, 0, 12, 0]]);
+  assert.deepEqual([ex[3].setList[0].n, ex[3].setList[0].label], [2, '60s']);
+  assert.deepEqual(rest, ['slept badly']);
+  for (const x of ex) assert.equal(x.setList.reduce((a, s) => a + s.n, 0), x.sets);
+  const plain = S.parseExercises(rec);
+  assert.ok(plain.every((x) => !('setList' in x) && !('cut' in x)), 'nobody else gets the extra fields');
+  assert.deepEqual(ex.map(({ setList, cut, ...x }) => x), plain);
+});
+
 test('VeloStrengthAnalytics.parseExercises handles collapsed sets, mixed RPE sets, bodyweight and timed sets', () => {
   const rec = mkSession('hevy_1', '2026-11-22T09:00:00Z', [
     'Squat (Barbell): 3x5 @ 110 kg (RPE 8)',
@@ -147,4 +161,9 @@ test('VeloStrengthAnalytics.canonicalName groups equivalent lifts and monthly() 
   assert.equal(months.length, 4);
   assert.equal(months[0].sessions, 2);
   assert.equal(months[3].sessions, 1);
+});
+
+test('sets as text: equal ones together, in the order they were done', () => {
+  const [e] = S.parseExercises({ activityType: 'strength', exercises: ['Squat (Barbell): 60 kg x 6 (RPE 6), 80 kg x 5 (RPE 8), 80 kg x 5 (RPE 8)'] }, []);
+  assert.equal(S.setsText(e), '1x6 @ 60 kg (RPE 6), 2x5 @ 80 kg (RPE 8)');
 });

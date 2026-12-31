@@ -35,6 +35,8 @@
 .pc-goals em.watch .ic { color: var(--amber); }
 .pc-moves li { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .pc-moves .btn { flex: none; }
+.tr-why .pc-list { padding: 0; }
+.tr-why .pc-list li { margin: 0; }
 .pc-panel .tr-sg { margin-top: 8px; }
 
 /* Sessions in the days */
@@ -54,6 +56,18 @@
 .pc-card.missed .crc-meta { color: var(--rose); }
 .pc-card.planned.skipped { border-color: var(--line-strong); }
 .pc-card.skipped .crc-title { text-decoration: line-through; }
+/* The delete button lies over the card, because a button cannot hold another one. */
+.pc-wrap { position: relative; }
+.pc-wrap > .calendar-ride-card { display: block; width: 100%; }
+.pc-wrap > .calendar-ride-card > .crc-row, .pc-wrap > .calendar-ride-card > .pc-goal { padding-right: 24px; }
+.pc-del { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-2); cursor: pointer; }
+.pc-del .ic { width: 15px; height: 15px; }
+.pc-del:hover { color: var(--rose); background: var(--rose-soft); }
+.cal-month-matrix .pc-del { top: 2px; right: 2px; width: 22px; height: 22px; background: var(--bg-2); opacity: 0; }
+.cal-month-matrix .pc-wrap > .calendar-ride-card > .crc-row { padding-right: 0; }
+.cal-month-matrix .pc-wrap:is(:hover, :focus-within) .pc-del { opacity: 1; }
+.calendar-ride-card:focus-within :is(.btn-delete-cal-ride, .btn-delete-cal-ride-mini) { opacity: 1; }
+.tr-removed { margin-top: 12px; }
 .pc-line { display: block; margin-top: 3px; color: var(--text-2); font-size: 12px; line-height: 1.35; }
 .pc-why { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 11.5px; line-height: 1.4; }
 .pc-tick { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin-top: 5px; color: var(--text-2); font-size: 11.5px; line-height: 1.3; }
@@ -105,6 +119,15 @@
 .pw-table td, .pw-table th { white-space: nowrap; }
 .pw .table-scroll { max-height: 420px; overflow: auto; }
 
+/* Nothing hovers on a touch screen, so every delete button is in sight and big enough for a thumb. */
+@media (hover: none) {
+  :is(.btn-delete-cal-ride, .btn-delete-cal-ride-mini), .cal-month-matrix .pc-del { opacity: 1; }
+  .calendar-day-col .btn-delete-cal-ride, .cal-list .btn-delete-cal-ride { width: 44px; height: 44px; margin: -10px -8px -10px 0; }
+  .cal-list .btn-delete-cal-ride { justify-self: end; }
+  .toast-action { min-height: 44px; min-width: 64px; margin: -8px -8px -8px 4px; }
+  .calendar-day-col .pc-del { top: 0; right: 0; width: 44px; height: 44px; }
+  .calendar-day-col .pc-wrap > .calendar-ride-card > .crc-row, .calendar-day-col .pc-wrap > .calendar-ride-card > .pc-goal { padding-right: 34px; }
+}
 @media (max-width: 860px) {
   .pc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pc-sports { grid-column: 1 / -1; }
@@ -118,7 +141,8 @@
   .pc-stat b { font-size: 22px; }
   .pc-cols { grid-template-columns: minmax(0, 1fr); }
   .pc-panel .tr-head .btn, .pc-soon .btn, .pc-moves .btn, .pw-now .btn { min-height: 44px; }
-  .pc-goals button, .pc-list li > button:first-child { min-height: 40px; align-content: center; }
+  .pc-goals button, .pc-list li > button:first-child { min-height: 44px; align-content: center; }
+  .cal-month-matrix .pc-wrap { display: none; }
   .cal-month-matrix, .cal-weekdays { gap: 3px; }
   .cal-month-card { padding: 12px 8px; }
   .cal-cell { min-height: 82px; padding: 5px 3px; border-radius: 12px; }

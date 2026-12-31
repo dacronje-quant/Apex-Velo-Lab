@@ -304,6 +304,7 @@ The browser test pairs the trainer through the in-app chooser and rides an ERG w
 | `src/native-home.js` | The home-screen widget's content, the app's own links (`apexvelo://open/...`) behind the widget and the icon shortcuts, and touch feedback (plugin `ApexHome`) |
 | `src/native-scene.js`, `src/native-scene-draw.js` | The landscape behind each page, what it shows of the rider's data, and the app's colours for the time of day (`docs/ANDROID-UX.md` 6.4) |
 | `src/native-barbell.js` | A lift's heaviest barbell set, drawn with its plates |
+| `src/native-activity.js` | The page of one activity: its figures in one card, a lift set by set, a ride's deeper analysis as a list (`docs/ANDROID-UX.md` 6.7) |
 | `src/native-training.js` | My Training drawn for the phone, and its sessions for Today, Train, the coach and the widget (`docs/ANDROID-UX.md` 6.5) |
 | `src/native-sport.js` | One reading of every activity for all screens: its sport, the figures that matter for it, week days, and the newest data of each source |
 | `src/native-icons.js` | Icons added to the desktop app's set |

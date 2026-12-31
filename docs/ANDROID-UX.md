@@ -551,8 +551,11 @@ night by the clock, or one of them always (You > App settings). It is data, not 
 - The picture is drawn once per page, because drawing costs a slow phone several frames. Only the sunrise when the app
   opens on Today is animated on the canvas. With reduced motion nothing moves.
 - Text on the landscape needs 4.5:1 (3:1 from 24 px) under all four skies; `tests/phone-ux.cjs` measures it on the canvas.
-- `web/apex-scene.css` is loaded after the shared styles, `web/apex-training.css` (My Training) last: Big Shoulders for verdicts, titles and figures, Figtree for reading. Big Shoulders
-  has no figures of one width, so live numbers go through `digits()` in `native-ride-view.js`.
+- `web/apex-scene.css` is loaded after the shared styles, then `web/apex-training.css` (My Training) and
+  `web/apex-activity.css` (one activity). A new style file also goes into `scripts/build-web.cjs`, and at the root into
+  `scripts/iphone-page.cjs` and `sw.js`.
+- Big Shoulders is for verdicts, titles and figures, Figtree for reading. Big Shoulders has no figures of one width, so
+  live numbers go through `digits()` in `native-ride-view.js`.
 - The ride screen measures itself and steps down (`data-fit` 0 to 5) until it fits the phone without scrolling.
 - The page reaches under the system bars (`viewport-fit=cover`, set by `scripts/build-web.cjs`): anything fixed to an
   edge adds `env(safe-area-inset-*)`.
@@ -565,16 +568,22 @@ One plan for lifting, riding and running. Its rules, saved state and `data-tr` a
 (`js/velo-training.js`, `js/app-training.js`); `src/native-training.js` replaces only the functions that draw, so a change
 to the plan needs no phone code and the desktop looks as before.
 
-- `train/my` is the plan, `train/my/settings` its form (also shown on `train/my` before there is a plan).
+- The page has four short parts behind one segmented control (`seg` of the shell), so no screen shows everything at once:
+  **Today** `train/my` (headline, today's sessions, what the coach asks, the check-in), **Week** `train/my/week` (the days,
+  tiredness), **Plan** `train/my/plan` (the coach and the year; only with a dated plan) and **Goals** `train/my/goals`.
+  `MY_PARITY` in `tests/phone-ux.cjs` lists what each part must hold: add to it when the page gets something new.
+- Whatever opens a session or a week (the Calendar, the year, a review in the chat) goes to Week. Back goes to Train.
+- The check-in is one line once both questions are answered, from the next visit on. A list of more than two automatic
+  changes, and the coach's points that need no attention, are folded.
+- `train/my/settings` is the plan's form (also shown on `train/my` before there is a plan).
 - With a plan running, Today and Train show its sessions in place of a loaded workout: a ride starts from there, a lift or
   a run opens. The coach's top line and the widget show them too. Without a plan, Train offers
   My Training first and the coach's cycling plan ("Only cycling?") below it.
 - Every sport has its colour everywhere (`src/native-sport.js`): lifting pink, riding blue, running orange.
 - The coach's lifting card draws its exercises with the same functions.
 - A limit in hours is optional and stands behind "Limit the hours".
-- With a dated plan of the rider's own ([YEAR-PLAN.md](YEAR-PLAN.md)) the page is: headline (the block, or the event on
-  its day), today, a tip, the check-in, the coach, the year as a range, the week, the plan next to the rider, tiredness
-  and goals. The landscape shows the weeks of the current block, each summit as high as its training time, and rises to
+- With a dated plan of the rider's own ([YEAR-PLAN.md](YEAR-PLAN.md)) the headline is the block, or the event on its day.
+  The landscape shows the weeks of the current block, each summit as high as its training time, and rises to
   the right so the athlete never stands behind the headline. A long headline gets a darker sky behind it.
 - `mobile/my-plan.json` (ignored by Git) is built into a home-made APK and offered on the setup page.
 
@@ -587,3 +596,22 @@ to the plan needs no phone code and the desktop looks as before.
   shortcuts. The manifest does not offer them to web pages, and a launch from Recents does not repeat one.
 - **Haptics**: a light tick on tabs, days and switches, a firmer one on start and pause; Android's touch-feedback
   setting decides.
+
+### 6.7 One activity on the phone
+
+`history/<rideId>` shows the desktop's ride summary (`renderRideSummary` in `js/app-history.js`). `src/native-activity.js`
+turns it into a phone page after every drawing (`dressDetail` in `src/native-history.js`); the desktop looks as before.
+
+- **The top card** replaces the grid of figures. Three are large: a lift's time, volume and sets; a run's or walk's
+  distance, time and pace; a ride's time, distance and power. Under them how they compare, a coloured strip (sets by
+  muscle, time in power zones, or heart rate on its zones) and the other figures small. A tap on a small one says in a
+  sentence what it means; from ten on, six are in sight and "All … figures" shows the rest.
+- **Nothing is guessed.** A figure without data is left out. An average needs three activities of the same sport in the
+  90 days before; a run or walk without that is compared with the last one, and the caption says which. Estimates (one-rep
+  max, power of a run, load) say so.
+- **A lift** shows every set as a tile, with the effort (RPE) as a line under it. Equal sets that were logged as one share
+  one line, because only one effort is known. On the right of an exercise is the change of its estimated one-rep max (or
+  reps) since the last time; the trophy means more than ever before. The sets come from
+  `VeloStrengthAnalytics.parseExercises(record, rest)`; lines it cannot read stay under "As it was logged".
+- **A ride** keeps best efforts, highlights, plot, zones and the interval diagnosis open. The other blocks are the list
+  "More about this ride" (`fold`): a new block of the desktop stays open until its title is added to `DEPTH`.

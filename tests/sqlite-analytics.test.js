@@ -206,3 +206,57 @@ function tPlaceholder() {
   // fallback helper when test signature doesn't take t (not needed: node:test passes t if param given)
   return { after(fn) { cleanups.push(fn); process.once('exit', () => { for (const f of cleanups) try { f(); } catch {} }); } };
 }
+
+const gymRide = (id, date, exercises, more = {}) => ({ id, source: 'Hevy', activityType: 'strength', sportType: 'WeightTraining', title: 'Gym', date, duration: 3000, exercises, ...more });
+
+test('every set of a gym session is a row of its own, and the lookups show them all', (t) => {
+  const store = new LocalStore({ dir: makeTempDir(t), mirrorDir: null });
+  try {
+    store.migrate(reqOf(store, { settings: {}, rides: [
+      gymRide('g1', '2026-10-05T17:00:00.000Z', ['Squat (Barbell): 60 kg x 6 (RPE 6), 80 kg x 5 (RPE 7), 80 kg x 5 (RPE 8)', 'Plank: 3x40 s']),
+      gymRide('g2', '2026-10-12T17:00:00.000Z', ['Squat (Barbell): 3x5 @ 85 kg (RPE 8)', 'Bench Press (Barbell): 2x6 @ 70 kg']),
+      { id: 'run1', source: 'Strava', activityType: 'run', sportType: 'Run', title: 'Easy run', date: '2026-10-11T07:00:00.000Z', duration: 1800, distanceKm: 5, avgHr: 150 }
+    ] }));
+    const squats = store.db.prepare("SELECT ride_id, set_no, weight_kg, reps, rpe FROM gym_sets WHERE lift = 'Squat (Barbell)' ORDER BY local_day, set_no").all().map((r) => ({ ...r }));
+    assert.deepEqual(squats.map((r) => [r.ride_id, r.set_no, r.weight_kg, r.reps, r.rpe]), [['g1', 1, 60, 6, 6], ['g1', 2, 80, 5, 7], ['g1', 3, 80, 5, 8], ['g2', 1, 85, 5, 8], ['g2', 2, 85, 5, 8], ['g2', 3, 85, 5, 8]]);
+    assert.equal(store.analyticsStatus().totalGymSets, store.db.prepare('SELECT COUNT(*) AS n FROM gym_sets').get().n);
+
+    const hist = aiTools.executeTool(store, 'get_strength_history', { exercise: 'squat' });
+    assert.deepEqual(hist.exercises.map((e) => [e.ride_id, e.sets, e.max_weight_kg]), [['g2', '3x5 @ 85 kg (RPE 8)', 85], ['g1', '1x6 @ 60 kg (RPE 6), 1x5 @ 80 kg (RPE 7), 1x5 @ 80 kg (RPE 8)', 80]]);
+    assert.equal(aiTools.executeTool(store, 'get_strength_history', { leg_only: true }).count, 2);
+    const day = aiTools.executeTool(store, 'get_ride_detail', { ride_id: 'g2' });
+    assert.deepEqual(day.strengthExercises.map((e) => e.sets), ['3x5 @ 85 kg (RPE 8)', '2x6 @ 70 kg']);
+    const run = aiTools.executeTool(store, 'search_rides', { activity_type: 'run' });
+    assert.equal(run.rides[0].min_per_km, 6);
+    assert.equal(aiTools.executeTool(store, 'get_ride_detail', { ride_id: 'run1' }).ride.min_per_km, 6);
+
+    // One question across the sports, answered by one query.
+    const sql = aiTools.executeTool(store, 'run_readonly_sql', { sql: "SELECT r.title, (SELECT COUNT(*) FROM gym_sets g WHERE g.local_day > r.local_day) AS sets_after FROM ride_metrics r WHERE r.activity_type = 'run'" });
+    assert.equal(sql.rows[0].sets_after, 5);
+
+    // Changed and deleted sessions leave no old sets behind.
+    store.update(reqOf(store, { put: [gymRide('g2', '2026-10-12T17:00:00.000Z', ['Squat (Barbell): 1x5 @ 90 kg'])], del: ['g1'] }));
+    assert.deepEqual(store.db.prepare('SELECT ride_id, weight_kg FROM gym_sets').all().map((r) => [r.ride_id, r.weight_kg]), [['g2', 90]]);
+  } finally { store.close(); }
+});
+
+test('a database from before gym_sets gets its sets on opening, without reading the rides again', (t) => {
+  const dir = makeTempDir(t), first = new LocalStore({ dir, mirrorDir: null });
+  first.migrate(reqOf(first, { settings: {}, rides: [gymRide('g1', '2026-10-05T17:00:00.000Z', ['Squat (Barbell): 3x5 @ 80 kg']), { id: 'r1', source: 'FIT Import', title: 'Ride', date: '2026-10-06T07:00:00.000Z', duration: 720, avgWatts: 170, np: 190, ftpAtRide: 200, samples: makeErgSamples() }] }));
+  first.db.exec("DROP TABLE gym_sets; UPDATE ride_metrics SET index_hash = substr(index_hash, 1, length(index_hash) - length('v2g1')) || 'v2' WHERE ride_id = 'g1'; UPDATE ride_metrics SET title = 'kept' WHERE ride_id = 'r1'");
+  first.close();
+  const again = new LocalStore({ dir, mirrorDir: null });
+  try {
+    assert.equal(again.analyticsStatus().totalGymSets, 3);
+    assert.equal(again.db.prepare("SELECT title FROM ride_metrics WHERE ride_id = 'r1'").get().title, 'kept', 'the ride was not indexed again');
+    assert.equal(again.analytics.syncAll().indexed, 0, 'and nothing is left to do');
+  } finally { again.close(); }
+});
+
+test('a list in a result names its columns once, leaves out what was never recorded and stays within the limit', () => {
+  const t = JSON.parse(aiTools.resultText({ count: 2, note: null, rows: [{ a: 1, b: null, c: 'x' }, { a: 2, b: null, c: null }] }));
+  assert.deepEqual(t, { count: 2, rows: { columns: ['a', 'c'], rows: [[1, 'x'], [2, null]] } });
+  assert.deepEqual(JSON.parse(aiTools.resultText({ rows: [{ a: 1 }] })), { rows: [{ a: 1 }] }, 'one row stays readable as it is');
+  const sql = aiTools.TOOL_DEFS.find((d) => d.name === 'run_readonly_sql').description;
+  for (const word of ['gym_sets(ride_id, ex_no, set_no', 'health_readings(', 'ride_samples(']) assert.ok(sql.includes(word), word);
+});

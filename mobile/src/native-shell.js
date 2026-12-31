@@ -74,7 +74,7 @@ export class Shell {
    *  parent      route (or (params) => route) Android back goes to; null makes it a root-level page
    *              (back goes to Ride). Default: the tab's root.
    *  actions     (params) => Node | Node[] for the top bar's right side (at most two 44 px buttons)
-   *  seg         [{ route, label }]: a segmented control under the top bar (sibling pages of one tab)
+   *  seg         [{ route, label }] or () => that: a segmented control under the top bar (sibling pages of one tab)
    *  fullscreen  true hides the top bar and the tab bar (ride screen, onboarding)
    *  onBack()    return true when it handled Android back itself (e.g. "End this ride?")
    *  tab         the tab it belongs to (default: the route's first segment)
@@ -310,10 +310,11 @@ export class Shell {
     const actions = page.actions ? page.actions(params) : null;
     if (actions) for (const n of [].concat(actions)) if (n) bar.querySelector('.av-actions').appendChild(n);
     if (TAB_IDS.some((id) => this.tabs[id].root === this.current.route)) bar.querySelector('.av-actions').appendChild(this.avatar());
-    this.seg.hidden = !page.seg;
+    const seg = (typeof page.seg === 'function' ? page.seg(params) : page.seg) || [];
+    this.seg.hidden = !seg.length;
     this.seg.innerHTML = '';
-    if (page.seg) {
-      for (const s of page.seg) {
+    if (seg.length) {
+      for (const s of seg) {
         const b = this.doc.createElement('button');
         b.type = 'button';
         b.textContent = s.label;

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict'), path = require('node:path');
 const { chromium } = require('playwright');
 const { fixture } = require('./sqlite-fixture.cjs');
+const { samplePlan } = require('./sample-plan.cjs');
 
 const start = Date.now() - 864e5;
 const RIDES = [{ id: 'r0', title: 'Threshold progression — sustained climbing preparation', profileName: 'Rider', date: new Date(start).toISOString(), duration: 1800, durationMin: 30, avgWatts: 172, np: 181, tss: 40, if: .88, kj: 310, avgHr: 140, maxHr: 160, ftpAtRide: 205, source: 'APEX VELO Cockpit',
@@ -32,17 +33,21 @@ const RIDES = [{ id: 'r0', title: 'Threshold progression — sustained climbing 
 
     const routes = await phone.evaluate(() => [...ApexNative.shell.pages.keys()].filter((r) => !/:|^train\/(ask|block)$/.test(r)).concat('history/r0', 'history/lift'));
     assert.ok(routes.length > 25 && !routes.includes('you/devices'), 'all the pages, without Devices');
-    for (const route of routes) {
+    const walk = async (list, lands = (r) => r) => { for (const route of list) {
       await phone.evaluate((r) => ApexNative.shell.go(r), route);
       await phone.waitForTimeout(150);
       const m = await phone.evaluate(() => ({ route: ApexNative.shell.current.route, wider: document.documentElement.scrollWidth - innerWidth, text: document.querySelector('main').innerText.trim().length,
         ride: [...document.querySelectorAll('button, a')].filter((e) => e.checkVisibility() && /start ride|free ride|load ride|cockpit|^pair\b/i.test(e.textContent)).map((e) => e.textContent.trim()) }));
-      assert.equal(m.route, route);
+      assert.equal(m.route, lands(route));
       assert.ok(m.wider <= 0, `${route} scrolls ${m.wider} px sideways`);
       assert.ok(m.text > 20, `${route} is empty`);
       assert.deepEqual(m.ride, [], `${route} offers to ride`);
       if (process.env.SHOTS) await phone.screenshot({ path: path.join(process.env.SHOTS, `iphone-${route.replace(/\//g, '-')}.png`) });
-    }
+    } };
+    // Without a plan the parts of My Training lead to the page that makes one.
+    const parts = ['train/my/week', 'train/my/plan', 'train/my/goals'];
+    assert.ok(parts.every((r) => routes.includes(r)));
+    await walk(routes, (r) => (parts.includes(r) ? 'train/my' : r));
 
     // The coach makes a workout, Save puts it in the library of both, and nothing loads it into a cockpit.
     await phone.evaluate(() => { ApexNative.shell.go('train/coach'); app.openCoach('workout', { send: true }); });
@@ -74,6 +79,10 @@ const RIDES = [{ id: 'r0', title: 'Threshold progression — sustained climbing 
     const before = { ...asked };
     await phone.waitForTimeout(2500);
     assert.ok(asked.phone - before.phone <= 2 && asked.pc - before.pc <= 6, `two idle pages stay quiet (${asked.phone - before.phone} and ${asked.pc - before.pc} requests)`);
+
+    // With a dated plan each part is a page of its own.
+    await phone.evaluate((plan) => app.followYearPlan(VeloYearPlan.read(plan)), JSON.stringify(samplePlan(new Date(Date.now() - ((new Date().getUTCDay() + 6) % 7 + 14) * 864e5).toISOString().slice(0, 10))));
+    await walk(['train/my', ...parts, 'train/my/settings']);
     assert.deepEqual(errors.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)), []);
     console.log(`iPhone app: ${routes.length} screens, changes both ways`);
   } finally { await browser.close(); await (f.close || f.stop)(); }

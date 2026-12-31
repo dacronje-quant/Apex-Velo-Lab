@@ -1,6 +1,6 @@
 // APEX VELO // LAB service worker - network-first for app files so updates are never
 // masked by a stale cache; the cache is only a fallback when offline.
-const CACHE_NAME = 'apex-velo-cache-v84';
+const CACHE_NAME = 'apex-velo-cache-v85';
 const CORE = [
   './css/ftp-history.css', './js/velo-ftp-history.js', './js/velo-ftp-model.js', './js/velo-ride-summary.js', './js/app-ftp-history.js',
   './js/phone-zen.js',
@@ -9,8 +9,8 @@ const CORE = [
   './css/phone-layout.css',
   './js/app-devices.js',
   './app', './manifest-iphone.json',
-  ...['apex-native', 'apex-shell', 'apex-ride', 'apex-train', 'apex-progress', 'apex-polish', 'apex-scene', 'apex-training', 'companion'].map((n) => `./mobile/web/${n}.css`),
-  ...['companion', 'native-shell', 'native-icons', 'native-scene', 'native-scene-draw', 'native-history', 'native-today', 'native-ride-view', 'native-train', 'native-training', 'native-progress', 'native-you', 'native-ui', 'native-sport', 'native-barbell'].map((n) => `./mobile/src/${n}.js`),
+  ...['apex-native', 'apex-shell', 'apex-ride', 'apex-train', 'apex-progress', 'apex-polish', 'apex-scene', 'apex-training', 'apex-activity', 'companion'].map((n) => `./mobile/web/${n}.css`),
+  ...['companion', 'native-shell', 'native-icons', 'native-scene', 'native-scene-draw', 'native-history', 'native-activity', 'native-today', 'native-ride-view', 'native-train', 'native-training', 'native-progress', 'native-you', 'native-ui', 'native-sport', 'native-barbell'].map((n) => `./mobile/src/${n}.js`),
   './', './index.html', './live.html', './manifest.json', './apex-velo-icon.png', './apex-velo-icon-192.png', './apex-velo-icon.ico', './css/style.css', './css/fonts.css', './css/analytics-studio.css', './css/plan-calendar.css', './vendor/chart.umd.min.js', './vendor/qrcode.js',
   './vendor/fonts/inter-latin-400-normal.woff2', './vendor/fonts/inter-latin-500-normal.woff2', './vendor/fonts/inter-latin-600-normal.woff2', './vendor/fonts/inter-latin-700-normal.woff2', './vendor/fonts/inter-latin-800-normal.woff2', './vendor/fonts/inter-latin-wght-normal.woff2',
   './vendor/fonts/jetbrains-mono-latin-400-normal.woff2', './vendor/fonts/jetbrains-mono-latin-500-normal.woff2', './vendor/fonts/jetbrains-mono-latin-600-normal.woff2', './vendor/fonts/jetbrains-mono-latin-700-normal.woff2', './vendor/fonts/jetbrains-mono-latin-800-normal.woff2',

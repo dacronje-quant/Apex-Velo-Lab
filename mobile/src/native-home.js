@@ -27,7 +27,7 @@ export function glanceData({ app, win, today, now = new Date() }) {
   if (r && !['none', 'stale'].includes(r.level)) {
     out.readiness = { level: r.level, label: app.readinessText ? app.readinessText(r) : r.label };
     const figures = r.day === day ? today.recoveryFigures(app, r) : [];
-    out.figures = figures.filter((f) => f.label !== 'Resting HR').map((f) => `${f.label} ${f.value}`).join(' · ');
+    out.figures = figures.filter((f) => f.value && f.label !== 'Resting HR').map((f) => `${f.label} ${f.value}`).join(' · ');
   }
   const bp = app.blockPlanner, mine = win.ApexNative && win.ApexNative.training;
   if (mine && mine.on) {

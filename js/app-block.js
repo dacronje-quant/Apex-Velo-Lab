@@ -50,6 +50,8 @@
       this.on(document.getElementById('trainingBlockCard'), 'click', (e) => {
         const load = e.target.closest('[data-block-load]');
         if (load) { this.loadBlockSession(load.dataset.blockLoad); return; }
+        const back = e.target.closest('[data-block-back]');
+        if (back) { this.blockPlanner.leaveOut(back.dataset.blockBack, false); this.renderTrainingBlock(); this.renderCalendarView(); return; }
         const sg = e.target.closest('[data-sg]');
         if (sg) {
           const accept = sg.dataset.act === 'accept';
@@ -170,14 +172,14 @@
     blockSessionRow(s, today) {
       const F = P().FOCUS[s.focus] || {};
       const st = s.status === 'done' ? `<span class="chip chip-lime chip-xs">Done${s.actualTss ? ` - ${s.actualTss} TSS` : ''}</span>`
-        : s.status === 'missed' ? '<span class="chip chip-xs bs-missed">Missed</span>'
+        : s.status === 'missed' ? '<span class="chip chip-xs bs-missed">Missed</span>' : s.status === 'skipped' ? '<span class="chip chip-ghost chip-xs">Deleted</span>'
           : s.date === today ? '<span class="chip chip-accent chip-xs">Today</span>' : '';
       const canLoad = s.status === 'planned';
       return `<div class="bs-row ${s.status}" style="--fc:${F.color || '#64748b'}">
         <span class="bs-date num">${esc(fmtDay(s.date))}</span>
         <span class="bs-title"><b>${esc(s.title)}</b>${s.adjusted ? '<span class="chip chip-violet chip-xs">Adjusted</span>' : ''}${st}</span>
         <span class="bs-meta num">${s.durationMin} min - ${s.tss} TSS</span>
-        ${canLoad ? `<button type="button" class="btn btn-sm" data-block-load="${esc(s.id)}"><svg class="ic"><use href="#i-play"/></svg>Load</button>` : '<span></span>'}
+        ${canLoad ? `<button type="button" class="btn btn-sm" data-block-load="${esc(s.id)}"><svg class="ic"><use href="#i-play"/></svg>Load</button>` : s.status === 'skipped' ? `<button type="button" class="btn btn-sm" data-block-back="${esc(s.id)}">Put back</button>` : '<span></span>'}
       </div>`;
     },
 
@@ -268,17 +270,17 @@
     plannedCardHtml(s, mini = false) {
       if (s.training) return this.trainingCardHtml(s, mini);
       const F = P().FOCUS[s.focus] || {};
-      const missed = s.status === 'missed';
+      const missed = s.status === 'missed', own = (card) => (this.planDeletable ? this.planDeletable(card, s) : card);
       if (mini) {
-        return `<div class="calendar-ride-card mini planned ${missed ? 'missed' : ''}" data-planned="${esc(s.id)}" title="Planned: ${esc(s.title)} - ${s.durationMin} min${missed ? ' (missed)' : ''}" style="--zc:${F.color || 'var(--line-strong)'}">
+        return own(`<div class="calendar-ride-card mini planned ${missed ? 'missed' : ''}" data-planned="${esc(s.id)}" title="Planned: ${esc(s.title)} - ${s.durationMin} min${missed ? ' (missed)' : ''}" style="--zc:${F.color || 'var(--line-strong)'}">
           <div class="crc-row"><span class="crc-title">${esc(s.title)}</span></div>
-          <div class="crc-meta num">${missed ? 'Missed' : `Plan - ${s.durationMin}m`}</div></div>`;
+          <div class="crc-meta num">${missed ? 'Missed' : `Plan - ${s.durationMin}m`}</div></div>`);
       }
-      return `<div class="calendar-ride-card planned ${missed ? 'missed' : ''}" data-planned="${esc(s.id)}" style="--zc:${F.color || 'var(--line-strong)'}">
+      return own(`<div class="calendar-ride-card planned ${missed ? 'missed' : ''}" data-planned="${esc(s.id)}" style="--zc:${F.color || 'var(--line-strong)'}">
         <div class="crc-row"><span class="crc-title" title="${esc(s.title)}">${esc(s.title)}</span><span class="chip chip-xs ${missed ? 'bs-missed' : 'chip-violet'}">${missed ? 'Missed' : 'Planned'}</span></div>
         <div class="crc-meta num"><span>${s.durationMin} min</span><b>${s.tss} TSS</b></div>
         ${missed ? '' : `<button type="button" class="btn btn-sm crc-load" data-block-load-cal="${esc(s.id)}"><svg class="ic"><use href="#i-play"/></svg>Load</button>`}
-      </div>`;
+      </div>`);
     },
 
     /** Planned sessions (not done) by date, for the calendar views. */

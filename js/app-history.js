@@ -228,6 +228,8 @@
       this.on(document.getElementById('btnRidePrev'), 'click', () => this.stepRideReview(1));
       this.on(document.getElementById('btnRideNext'), 'click', () => this.stepRideReview(-1));
       this.on(document.getElementById('calendarContentArea'), 'click', (e) => {
+        const gone = e.target.closest('[data-plan-del]');
+        if (gone) { e.stopPropagation(); this.deletePlanned(gone.dataset.planDel); return; }
         const del = e.target.closest('.btn-delete-cal-ride, .btn-delete-cal-ride-mini');
         if (del) { e.stopPropagation(); this.deleteRideFromCalendar(del.dataset.id); return; }
         const month = e.target.closest('[data-month]');
@@ -841,7 +843,7 @@
 
       // Comparison vs the rider's previous 90 days
       const t = new Date(record.date).getTime();
-      const window90 = this.completedWorkouts.filter(r => r.id !== record.id && t - new Date(r.date).getTime() > 0 && t - new Date(r.date).getTime() <= 90 * 86400000);
+      const window90 = this.cyclingRides().filter(r => r.id !== record.id && t - new Date(r.date).getTime() > 0 && t - new Date(r.date).getTime() <= 90 * 86400000);
       const avgOf = (f) => { const v = window90.map(f).filter(x => x > 0); return v.length >= 3 ? v.reduce((a, b) => a + b, 0) / v.length : null; };
       const cmp = (val, base) => (val > 0 && base ? `<span class="delta ${val >= base ? 'up' : 'down'}">${val >= base ? '+' : ''}${Math.round(((val - base) / base) * 100)}% vs 90d avg</span>` : '');
       const npVal = record.np || record.avgWatts || 0;

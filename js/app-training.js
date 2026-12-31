@@ -19,6 +19,7 @@
   const HEVY_SENT_KEY = 'apex_hevy_sent'; // { lifting day: { id: session, sig: what was sent } }, on this device only
   const today = () => VeloMetrics.localDateKey(new Date());
   const fmtDay = (day, opts = { weekday: 'long' }) => new Date(T().ms(day)).toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
+  const fullDay = (day) => fmtDay(day, { weekday: 'long', month: 'long', day: 'numeric' });
   const shortDay = (day) => fmtDay(day, { month: 'short', day: 'numeric' });
   const signed = (v, unit = '') => `${v > 0 ? '+' : ''}${v}${unit}`;
 
@@ -55,7 +56,7 @@
             km: Number(r.distanceKm) || (Number(r.totalDistanceMeters) || 0) / 1000, tss: Number(r.tss) || 0, ifac: Number(r.if) || 0, load: Number(r.strengthTss) || 0,
             heavyLegs: sport === 'lift' && !!(r.heavyLegs || Number(r.strengthTss) >= 45), avgHr: Number(r.avgHr) || 0, watts: Number(r.np || r.avgWatts) || 0, lifts: []
           };
-          if (sport === 'lift') try { a.lifts = VeloStrengthAnalytics.parseExercises(r) || []; } catch (e) { /* no set details */ }
+          if (sport === 'lift') try { a.lifts = VeloStrengthAnalytics.parseExercises(r, []) || []; } catch (e) { /* no set details */ }
           cache.set(r, a);
         }
         out.push(a);
@@ -124,15 +125,44 @@
       const own = track ? track.weeks.flatMap((w) => w.sessions).filter((s) => s.status !== 'done') : [];
       const load = (s) => VeloYearPlan.load(VeloYearPlan.intervals(s.ride, { power: s.power })).tss;
       const tss = (s) => (s.sport !== 'ride' ? 0 : s.ride && s.ride !== 'test' ? (plan ? VeloYearPlan.once(plan, `tss ${s.ride} ${s.power || ''}`, () => load(s)) : load(s)) : VeloBlockPlanner.tssFor(s.focus, s.min));
-      return [...near, ...own].map((s) => ({ id: s.id, date: s.date, title: s.title, durationMin: s.min, status: s.status, sport: s.sport, training: true, tss: tss(s), ...(s.year ? { year: true, flag: s.flag, session: s } : {}) }));
+      // A preview of the weekly rules' next week is made again until it begins, so there is nothing in it to delete yet.
+      return [...near, ...own].map((s) => ({ id: s.id, date: s.date, title: s.title, durationMin: s.min, status: s.status, sport: s.sport, training: true, fixed: !!(s.year || state.weeks[String(s.id).slice(0, 10)]), tss: tss(s), ...(s.year ? { year: true, flag: s.flag, session: s } : {}) }));
     },
 
     trainingCardHtml(s, mini = false) {
       if (s.session && this._planCal) return this.planCardHtml(s.session, mini, this._planCal);
       const S = SPORT[s.sport], missed = s.status === 'missed';
-      return `<button type="button" class="calendar-ride-card planned tr-cal ${mini ? 'mini' : ''} ${missed ? 'missed' : ''}" data-training="${esc(s.id)}" style="--zc:${S.color}" title="${esc(s.title)}">
+      return this.planDeletable(`<button type="button" class="calendar-ride-card planned tr-cal ${mini ? 'mini' : ''} ${missed ? 'missed' : ''}" data-training="${esc(s.id)}"${s.date ? ` data-date="${esc(s.date)}"` : ''} style="--zc:${S.color}" title="${esc(s.title)}">
         <span class="crc-row">${icon(S.icon)}<span class="crc-title">${esc(s.title)}</span></span>
-        <span class="crc-meta num">${missed ? 'Missed' : `Plan - ${s.durationMin} min`}</span></button>`;
+        <span class="crc-meta num">${missed ? 'Missed' : `Plan - ${s.durationMin} min`}</span></button>`, s.fixed && s);
+    },
+
+    /** A planned card of the Calendar with its own delete button on it. */
+    planDeletable(card, s) {
+      return s ? `<div class="pc-wrap">${card}<button type="button" class="pc-del" data-plan-del="${esc(s.id)}" aria-label="${esc(`Delete ${s.title}, ${fullDay(s.date)}, from the plan`)}" title="Delete from the plan">${icon('trash')}</button></div>` : card;
+    },
+
+    /** Takes a planned session out of the plan, with a moment to take that back. What the rider trains for asks first. */
+    deletePlanned(id) {
+      const block = this.blockPlanner && this.blockPlanner.block ? this.blockPlanner.findSession(id) : null;
+      const name = (s) => `${String(s.title).replace(/ [\d.]+ km$/, '')} on ${fullDay(s.date)}`;
+      if (block) {
+        const set = (out) => { this.blockPlanner.leaveOut(id, out); this.renderTrainingBlock(); this.renderTraining(); this.renderCalendarView(); };
+        set(true);
+        this.showToast(`Deleted: ${name(block)}.`, 'info', false, { label: 'Undo', run: () => set(false) });
+        return;
+      }
+      const { state } = this.trainingNow(), s = T().sessionsOf(state, String(id).slice(0, 10)).find((x) => x.id === id);
+      if (!s) return;
+      if ((s.event || s.flag || s.role === 'test') && !confirm(`Delete ${s.flag && s.flag !== s.title ? `"${s.flag}", ` : ''}${name(s)}? Your plan is built around it.`)) return;
+      if (!this.changeTrainingSession(id, { removed: true })) return;
+      this.showToast(`Deleted: ${name(s)}.`, 'info', false, { label: 'Undo', run: () => this.changeTrainingSession(id, { removed: false }) });
+    },
+
+    /** What was deleted from a week, folded, with the way back. '' when there is nothing. */
+    trainingRemovedHtml(week) {
+      const list = week.removed || [];
+      return list.length ? `<details class="tr-why tr-removed"><summary>${list.length} deleted session${list.length === 1 ? '' : 's'}</summary><ul class="pc-list pc-moves">${list.map((s) => `<li><div><b>${esc(s.title)}</b><small class="num">${fmtDay(s.date)}, ${VeloYearPlan.hm(s.min)}</small></div><button type="button" class="btn btn-sm" data-tr="undelete" data-id="${esc(s.id)}" aria-label="${esc(`Put back ${s.title}, ${fullDay(s.date)}`)}">Put back</button></li>`).join('')}</ul></details>` : '';
     },
 
     // ---------------------------------------------------------------- events --
@@ -167,6 +197,8 @@
       } else if (act === 'week') { const [lo, hi] = this.trainingWeekLimits(state, env); this._trWeek = Number(v) === 0 ? 0 : Math.max(lo, Math.min(hi, this.trainingWeekOffset(state, env) + Number(v))); this._trOpen = null; this.renderTraining(); }
       else if (act === 'open') { this._trOpen = this._trOpen === id ? null : id; this.renderTraining(); }
       else if (act === 'skip') this.changeTrainingSession(id, { skipped: v === '1' });
+      else if (act === 'delete') this.deletePlanned(id);
+      else if (act === 'undelete') this.changeTrainingSession(id, { removed: false });
       else if (act === 'load') this.loadTrainingRide(id);
       else if (act === 'hevy') this.sendTrainingToHevy(id);
       else if (act === 'tailor') { this.openCoach('lift', { text: '' }); if (this.renderLiftBase) { this.renderLiftBase(id); this.updateCoachGoButton(); } }
@@ -214,15 +246,16 @@
       }
     },
 
-    /** The rider's own change to one session of the current week. */
+    /** The rider's own change to one session: of this week, of a saved one, or of any week of a dated plan. */
     changeTrainingSession(id, patch) {
-      const { state, env } = this.trainingNow(), plan = T().year(state), now = T().mondayOf(env.today), ahead = String(id).slice(0, 10);
-      const monday = plan && ahead > now && plan.byWeek.has(ahead) ? ahead : now; // the weeks ahead of a dated plan can be changed too
-      const week = state.weeks[monday] || (monday > now ? { from: monday, counted: [], sessions: VeloYearPlan.sessions(plan, monday) } : null);
-      if (!week || !week.sessions.some((s) => s.id === id)) return;
+      const { state, env } = this.trainingNow(), plan = T().year(state), now = T().mondayOf(env.today), its = String(id).slice(0, 10), dated = !!plan && plan.byWeek.has(its);
+      const monday = dated || state.weeks[its] ? its : now;
+      const week = state.weeks[monday] || (dated ? (monday > now ? { from: monday, counted: [], sessions: VeloYearPlan.sessions(plan, monday) } : T().buildWeek(state, monday, env)) : null);
+      if (!week || !week.sessions.some((s) => s.id === id)) return false;
       this.saveTraining({ ...state, weeks: { ...state.weeks, [monday]: { ...week, at: Date.now(), sessions: T().withChanges(week.sessions, [{ id, ...patch }], plan) } } });
       this.renderTraining();
       this.renderCalendarView();
+      return true;
     },
 
     saveTrainingOptions() {
@@ -358,7 +391,7 @@
     trainingSubtitle(state, env) {
       const i = T().weekInfo(state, T().mondayOf(env.today)), plan = T().year(state);
       if (plan && env.today < plan.start && state.startedAt >= plan.start) return `${plan.title} - starts on ${fmtDay(plan.start, { weekday: 'long', month: 'long', day: 'numeric' })}`;
-      if (i.year) return i.over ? `${plan.title} - finished` : `${plan.title} - week ${i.index} of ${i.total}${i.block ? `, ${i.block}` : ''}${i.light ? ', an easier week' : ''}`;
+      if (i.year) return i.over ? `${plan.title} - finished` : `${plan.title} - ${i.index ? `week ${i.index} of ${i.total}` : 'first days'}${i.block ? `, ${i.block}` : ''}${i.light ? ', an easier week' : ''}`;
       return `${T().FOCUS[state.options.focus].label} - week ${i.index} of ${i.total}${i.light ? ', a lighter week' : ''}`;
     },
 
@@ -432,7 +465,7 @@
           <div class="btn-row">
             ${x.sport === 'ride' && !rest ? `<button type="button" class="btn btn-primary" data-tr="load" data-id="${esc(s.id)}">${icon('play')}Load ride</button>` : ''}${this.trainingHevyButton(s, state, env)}
             ${changed ? '<button type="button" class="btn" data-tr="keep">Do the planned session</button>' : d.undone ? `<button type="button" class="btn" data-tr="keep">Ease it after all</button>` : ''}
-            ${!s.block ? `<button type="button" class="btn btn-ghost" data-tr="skip" data-v="1" data-id="${esc(s.id)}">Skip</button>` : ''}
+            ${!s.block ? `<button type="button" class="btn btn-ghost" data-tr="skip" data-v="1" data-id="${esc(s.id)}">Skip</button>${this.trainingDeleteButton(s)}` : ''}
           </div>
           ${d.evidence.length ? `<details class="tr-why"><summary>Why</summary><ul>${this.trainingEvidenceHtml(d.evidence)}</ul></details>` : ''}
         </article>`;
@@ -469,12 +502,14 @@
       }).join('');
       const open = week.sessions.find((s) => s.id === this._trOpen);
       const [lo, hi] = this.trainingWeekLimits(state, env), info = week.info, year = info.year && !info.before && !info.over;
-      const meta = year ? [`Week ${info.index}`, info.block, info.kind === 'easy' ? 'easier week' : '', off > 0 ? 'weights follow what you do until then' : `${done} of ${week.sessions.length} done`].filter(Boolean).map(esc).join(' · ')
+      const meta = year ? [info.index ? `Week ${info.index}` : 'First days', info.block, info.kind === 'easy' ? 'easier week' : '', off > 0 ? 'weights follow what you do until then' : `${done} of ${week.sessions.length} done`].filter(Boolean).map(esc).join(' · ')
         : `${off > 0 ? 'A preview: it is planned again from what you do until then' : `${done} of ${week.sessions.length} sessions done`}${info.light ? ' - lighter week' : ''}`;
       return `<section class="card tr-card tr-o4" id="trWeek"><div class="tr-head"><div><h3 class="card-title">${label}</h3><span class="tr-meta">${meta}</span></div>
         <div class="tr-nav">${Math.abs(off) > 1 ? '<button type="button" class="btn btn-sm" data-tr="week" data-v="0">This week</button>' : ''}<button type="button" class="btn btn-sm" id="trPrev" data-tr="week" data-v="-1" aria-label="Previous week"${off <= lo ? ' disabled' : ''}>${icon('left')}</button><button type="button" class="btn btn-sm" id="trNext" data-tr="week" data-v="1" aria-label="Next week"${off >= hi ? ' disabled' : ''}>${icon('right')}</button></div></div>
-        <div class="tr-week">${days}</div>${open ? this.trainingDetailHtml(open, week, state, env) : ''}</section>`;
+        <div class="tr-week">${days}</div>${open ? this.trainingDetailHtml(open, week, state, env) : ''}${this.trainingRemovedHtml(week)}</section>`;
     },
+
+    trainingDeleteButton(s) { return `<button type="button" class="btn btn-ghost" data-tr="delete" data-id="${esc(s.id)}" aria-label="${esc(`Delete ${s.title}, ${fullDay(s.date)}, from the plan`)}">${icon('trash')}Delete</button>`; },
 
     /** One session of the week: planned next to done, or its content with the ways to change it. */
     trainingDetailHtml(s, week, state, env) {
@@ -493,9 +528,9 @@
       }
       const days = Array.from({ length: 7 }, (_, i) => T_.addDays(week.monday, i)).filter((d) => d >= env.today || d === s.date);
       const change = current && !s.block ? `${s.status !== 'skipped' ? `<label class="tr-move"><span>Move to</span><select class="input-field" id="trMove" data-tr-move="${esc(s.id)}">${days.map((d) => `<option value="${d}"${d === s.date ? ' selected' : ''}>${fmtDay(d)}</option>`).join('')}</select></label>` : ''}
-        <button type="button" class="btn" data-tr="skip" data-v="${s.status === 'skipped' ? '0' : '1'}" data-id="${esc(s.id)}">${s.status === 'skipped' ? 'Put it back' : 'Skip'}</button>` : '';
+        <button type="button" class="btn" data-tr="skip" data-v="${s.status === 'skipped' ? '0' : '1'}" data-id="${esc(s.id)}">${s.status === 'skipped' ? 'Put it back' : 'Skip'}</button>` : '', remove = !s.block && (s.year || week.saved) ? this.trainingDeleteButton(s) : '';
       return `<div class="tr-detail"><h4>${esc(s.title)}, ${fmtDay(s.date)}, ${VeloYearPlan.hm(s.min)}</h4>${this.trainingDoseHtml(s, state, env, s.sport === 'lift' && !!this.trainingLift(s, state, env)?.eased)}
-        <div class="btn-row">${s.sport === 'ride' && s.status === 'planned' ? `<button type="button" class="btn btn-primary" data-tr="load" data-id="${esc(s.id)}">${icon('play')}Load ride</button>` : ''}${this.trainingHevyButton(s, state, env)}${change}</div></div>`;
+        <div class="btn-row">${s.sport === 'ride' && s.status === 'planned' ? `<button type="button" class="btn btn-primary" data-tr="load" data-id="${esc(s.id)}">${icon('play')}Load ride</button>` : ''}${this.trainingHevyButton(s, state, env)}${change}${remove}</div></div>`;
     },
 
     trainingCheckinHtml(state, env) {

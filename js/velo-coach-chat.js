@@ -18,8 +18,8 @@
   const INTENTS = {
     chat: {
       label: 'Ask about my training', short: 'Ask', icon: 'i-chat', send: 'Ask', sendShort: 'Ask',
-      placeholder: 'Ask about your rides, lifting, fitness or recovery...', placeholderShort: 'Ask about your training...',
-      help: 'Questions, analysis and advice from your rides, power, heart rate and recovery.'
+      placeholder: 'Ask about your rides, gym sessions, runs or recovery...', placeholderShort: 'Ask about your training...',
+      help: 'Questions, analysis and advice from your rides, gym sessions, runs and recovery.'
     },
     workout: {
       label: 'Create a ride', short: 'Ride', icon: 'i-bolt', send: 'Create ride', sendShort: 'Create',
