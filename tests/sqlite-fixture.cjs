@@ -4,7 +4,7 @@ const root = path.resolve(__dirname, '..');
 async function fixture(kind = 'node') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-sqlite-ui-'));
   const appDir = path.join(dir, 'app'); fs.mkdirSync(appDir);
-  for (const name of ['index.html','live.html','sw.js','manifest.json','apex-velo-icon.png','apex-velo-icon-192.png','apex-velo-icon.ico','server.js','start_server.ps1','Launch-Apex-Velo.bat','.env.example','js','css','vendor','scripts']) {
+  for (const name of ['index.html','live.html','sw.js','manifest.json','apex-velo-icon.png','apex-velo-icon-192.png','apex-velo-icon.ico','server.js','start_server.ps1','Launch-Apex-Velo.bat','.env.example','js','css','vendor','scripts','manifest-iphone.json','mobile/src','mobile/web']) {
     fs.cpSync(path.join(root,name),path.join(appDir,name),{recursive:true});
   }
   fs.mkdirSync(path.join(appDir,'data')); fs.copyFileSync(path.join(root,'data/sample_sweetspot_ride.tcx'),path.join(appDir,'data/sample_sweetspot_ride.tcx'));

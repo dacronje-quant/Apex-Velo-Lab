@@ -461,7 +461,7 @@
       const card = document.getElementById('anaCardRawHealth');
       const tilesBox = document.getElementById('rawHealthTiles');
       if (!card || !tilesBox) return;
-      if (!window.VeloStorage?.enabled || document.documentElement.classList.contains('apex-native') || window.__APEX_TEST_MODE__ || window.__APEX_DEMO_MODE__) {
+      if (!window.VeloStorage?.enabled || (document.documentElement.classList.contains('apex-native') && !document.documentElement.classList.contains('apex-companion')) || window.__APEX_TEST_MODE__ || window.__APEX_DEMO_MODE__) {
         card.hidden = true;
         return;
       }

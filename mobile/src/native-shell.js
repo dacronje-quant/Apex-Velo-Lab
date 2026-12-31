@@ -42,7 +42,9 @@ export function matchRoute(pattern, route) {
 
 export class Shell {
   /** `getApp()` returns window.app (created after this module runs); `exit()` leaves the app (Android back at the Ride root). */
-  constructor({ doc = document, win = window, getApp = () => win.app, exit = () => {} } = {}) {
+  constructor({ doc = document, win = window, getApp = () => win.app, exit = () => {}, companion = false } = {}) {
+    /** The iPhone app (companion.js): everything but riding and pairing, which stay on the PC. */
+    this.companion = companion;
     this.doc = doc; this.win = win; this.getApp = getApp; this.exit = exit;
     this.tabs = {};
     for (const id of Object.keys(TAB_DEFAULTS)) this.tabs[id] = { id, ...TAB_DEFAULTS[id] };
@@ -328,9 +330,9 @@ export class Shell {
   avatar() {
     const app = this.getApp();
     const name = ((app && app.activeProfile && app.activeProfile.name) || '').trim();
-    const b = this.button({ icon: 'i-user', label: 'Your profile, devices and settings', id: 'avProfileBtn', className: 'av-avatar', onClick: () => this.go('you') });
+    const b = this.button({ icon: 'i-user', label: this.companion ? 'Your profile and settings' : 'Your profile, devices and settings', id: 'avProfileBtn', className: 'av-avatar', onClick: () => this.go('you') });
     if (name) b.textContent = name.charAt(0).toUpperCase();
-    else if (!app) this.whenApp((a) => { const n = ((a && a.activeProfile && a.activeProfile.name) || '').trim(); if (n) b.textContent = n.charAt(0).toUpperCase(); });
+    else if (!app) this.whenApp(() => { const a = this.getApp(), n = ((a && a.activeProfile && a.activeProfile.name) || '').trim(); if (n) b.textContent = n.charAt(0).toUpperCase(); });
     return b;
   }
 
@@ -443,8 +445,8 @@ export function registerInterimPages(shell) {
  * routes), registers the interim pages and installs the chrome at DOMContentLoaded, after js/app.js has made
  * window.app. Returns the shell (window.ApexNative.shell).
  */
-export function installShell({ win = window, exit } = {}) {
-  const shell = new Shell({ doc: win.document, win, exit });
+export function installShell({ win = window, exit, companion = false } = {}) {
+  const shell = new Shell({ doc: win.document, win, exit, companion });
   registerInterimPages(shell);
   shell.mapView('cockpit', 'ride');
   win.addEventListener('DOMContentLoaded', () => {

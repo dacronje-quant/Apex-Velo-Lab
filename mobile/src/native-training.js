@@ -108,6 +108,7 @@ export class MyTraining {
 
   /** A plan file built into this copy of the app (mobile/my-plan.json, never in the repository): offered on the setup page. */
   async offer() {
+    if (this.shell.companion) return; // the iPhone app follows the plan the PC has
     try {
       const r = await this.win.fetch('mobile/my-plan.json');
       if (!r.ok) return;
@@ -324,7 +325,7 @@ export class MyTraining {
       ${bar ? this.barHtml(bar) : ''}
       ${rest ? '' : s.sport === 'ride' ? stageProfile(this.rideSteps(s, x), this.win.VeloMetrics) : ''}${rest ? '' : this.dose(x, state, env, eased)}
       <div class="btn-row av-tr-actions">
-        ${x.sport === 'ride' && !rest ? `<button type="button" class="btn btn-start av-big" data-tr="load" data-id="${esc(s.id)}">${icon('i-play')}Start ride</button>` : hevy}
+        ${x.sport === 'ride' && !rest ? this.shell.companion ? '<p class="av-note">Start this ride on your PC.</p>' : `<button type="button" class="btn btn-start av-big" data-tr="load" data-id="${esc(s.id)}">${icon('i-play')}Start ride</button>` : hevy}
         ${changed ? '<button type="button" class="btn" data-tr="keep">Do the planned session</button>' : d.undone ? '<button type="button" class="btn" data-tr="keep">Ease it after all</button>' : ''}
         ${!s.block ? `<button type="button" class="btn" data-tr="skip" data-v="1" data-id="${esc(s.id)}">Skip</button>` : ''}
       </div>

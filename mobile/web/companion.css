@@ -1,0 +1,27 @@
+/* The iPhone app (mobile/src/companion.js): what differs from the Android app, on top of its stylesheets. */
+
+/* Riding and pairing happen on the PC. */
+.apex-companion :is([data-tr="load"], [data-block-load], [data-block-load-cal], [data-coach-act="ride"], #avDevicesChip, #btnSyncHealthFitHistory) { display: none !important; }
+
+/* iOS zooms the page into any field with text under 16 px. */
+.apex-companion :is(input:not([type=checkbox], [type=radio], [type=range]), select, textarea) { font-size: 16px !important; }
+.apex-companion { -webkit-text-size-adjust: 100%; }
+.apex-companion body { -webkit-tap-highlight-color: transparent; }
+.apex-companion :is(button, summary, .av-row, .av-tabbar) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* On-screen keyboard: the tab bar makes room and the message box sits right above the keys. */
+.apex-companion.av-keyboard .av-tabbar { display: none; }
+.apex-companion.av-keyboard body #view-ai-coach .coach-composer { bottom: calc(var(--av-keyboard) + 8px) !important; }
+.apex-companion.av-keyboard .av-sheet-bg { padding-bottom: var(--av-keyboard); }
+
+/* The sync cards of the PC's History page, on their own pages under Connections. */
+.apex-companion .av-you .av-host > .card { margin: 0; }
+.apex-companion .av-you .strava-sync-row { flex-direction: column; align-items: stretch; gap: 12px; }
+.apex-companion .av-you .strava-sync-row > * { flex: none; }
+.apex-companion .av-you .strava-sync-row .field { width: 100%; }
+.apex-companion .av-you .strava-sync-strength { display: grid; gap: 4px; }
+.apex-companion .av-you .strava-sync-strength .toggle { min-height: 44px; justify-content: flex-start; align-items: center; }
+.apex-companion .av-you .toggle > input[type=checkbox] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+/* A workout from the coach: Save puts it in the library, which is the PC's too. */
+.apex-companion [data-coach-act="save"]:not(:disabled) { background: var(--av-accent); color: var(--av-on-accent); }

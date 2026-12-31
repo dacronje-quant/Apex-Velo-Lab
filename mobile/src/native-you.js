@@ -53,6 +53,9 @@ const CSS = `
   background: var(--av-tonal); color: var(--av-on-tonal); }
 `;
 
+/** The same in the iPhone app (companion.js), where the connections are the PC's own. */
+const COMPANION_ROUTES = { ...SECTION_ROUTES, ride: 'you', sync: 'you/connections', health: 'you/connections/health', files: 'you/data', importfolder: 'you/data' };
+
 /** The server's first name from its address ("mac-mini" of https://mac-mini.tailnet.ts.net); an IP address stays whole. */
 export function hostName(url) {
   let host = '';
@@ -83,7 +86,7 @@ function splitRow(shell, row, action) {
  * `services` are the Android layer's objects (strava, icu, healthConnect, ai) used for the status lines.
  */
 export function installYou({ shell, win = window, services = {} }) {
-  const doc = win.document;
+  const doc = win.document, pc = shell.companion; // the iPhone app: no devices, and the PC's connections
   const app = () => shell.getApp();
   const $ = (id) => doc.getElementById(id);
   const style = doc.createElement('style');
@@ -116,11 +119,11 @@ export function installYou({ shell, win = window, services = {} }) {
     prof.insertAdjacentHTML('afterbegin', `<span class="av-you-avatar" aria-hidden="true">${esc((p.name || 'R').trim().charAt(0).toUpperCase())}</span>`);
     list.appendChild(prof);
     for (const r of [
-      { icon: 'i-bluetooth', title: 'Devices', sub: 'Trainer, power meter, heart rate, fan', route: 'you/devices' },
-      { icon: 'i-av-server', title: 'Connections', sub: 'Home server, Hevy, Apple Health, Strava, AI coach', route: 'you/connections' },
-      { icon: 'i-folder', title: 'Your data', sub: 'Import, watched folder, backup, ride files', route: 'you/data' },
-      { icon: 'i-gear', title: 'App settings', sub: 'Sky, audio cues, simulator', route: 'you/app' },
-      { icon: 'i-book', title: 'Help & about', sub: 'Training guide, licences', route: 'you/help' }
+      ...(pc ? [] : [{ icon: 'i-bluetooth', title: 'Devices', sub: 'Trainer, power meter, heart rate, fan', route: 'you/devices' }]),
+      { icon: 'i-av-server', title: 'Connections', sub: `${pc ? '' : 'Home server, '}Hevy, Apple Health, Strava, AI coach`, route: 'you/connections' },
+      { icon: 'i-folder', title: 'Your data', sub: pc ? 'Import rides, export, backups' : 'Import, watched folder, backup, ride files', route: 'you/data' },
+      { icon: 'i-gear', title: 'App settings', sub: pc ? 'Sky' : 'Sky, audio cues, simulator', route: 'you/app' },
+      { icon: 'i-book', title: pc ? 'Help' : 'Help & about', sub: pc ? 'Training terms explained' : 'Training guide, licences', route: 'you/help' }
     ]) list.appendChild(shell.row({ ...r, id: 'avYou-' + r.route.split('/')[1], onClick: () => shell.go(r.route) }));
   };
   shell.registerPage('you', { title: 'You', el: root, parent: shell.tabs.ride.root, mount: renderRoot });
@@ -163,7 +166,7 @@ export function installYou({ shell, win = window, services = {} }) {
   // ------------------------------------------------------------------ Devices --
   const KINDS = [['trainer', 'Trainer / smart bike'], ['pedals', 'Power meter'], ['hr', 'Heart rate'], ['fan', 'Fan']];
   const devices = page('<div class="card av-list" id="avDeviceList"></div><p class="av-note">Tap a device for calibration, PowerMatch, its name, replacing or forgetting it.</p>');
-  shell.registerPage('you/devices', {
+  if (!pc) shell.registerPage('you/devices', {
     title: 'Devices', el: devices,
     mount: () => {
       const list = devices.querySelector('#avDeviceList');
@@ -185,6 +188,7 @@ export function installYou({ shell, win = window, services = {} }) {
   const status = { strava: '', hc: '', icu: '', ai: '' };
   let connsRun = 0;
   const renderConns = async () => {
+    if (pc) return renderPcConns();
     const run = ++connsRun;
     const ask = (service, method = 'status') => Promise.resolve().then(() => services[service] && services[service][method]()).catch(() => null);
     const hasHc = !!$('nativeHc');
@@ -236,6 +240,24 @@ export function installYou({ shell, win = window, services = {} }) {
     out.querySelector('#avConnAiRow small').textContent = status.ai;
     out.querySelector('#avConnAiBtn').textContent = ai?.configured ? 'Manage' : 'Set up';
   };
+  /** The iPhone app: what the PC is connected to, and what last arrived. Each opens the PC's own card for it. */
+  const renderPcConns = async () => {
+    const run = ++connsRun;
+    conns.innerHTML = `<div class="card av-list" id="avConnServer"></div><p class="av-note">Your PC (${esc(hostName(win.location.href))}) does the syncing and keeps the keys. What you change here is on the PC at once.</p>`;
+    const list = conns.firstChild, a = app();
+    const latest = latestBySource({ activities: (a && a.completedWorkouts) || [], wellness: [] });
+    const day = a && (a.healthDays || []).at(-1);
+    const rows = [
+      { icon: 'i-heart', title: 'Apple Health', sub: day ? `Latest day ${day.day}` : 'Nothing received yet', route: 'you/connections/health', id: 'avConnApple' },
+      { icon: 'i-dumbbell', title: 'Hevy', sub: latest.hevy ? latest.hevy.text : 'No lifts received yet', route: 'you/connections/hevy', id: 'avConnHevy' },
+      { icon: 'i-upload', title: 'Strava', sub: 'Checking…', route: 'you/connections/strava', id: 'avConnStrava' },
+      { icon: 'i-sparkles', title: 'AI coach', sub: 'Checking…', route: 'you/connections/ai', id: 'avConnAiRow' }
+    ];
+    for (const { route, ...r } of rows) list.appendChild(shell.row({ ...r, onClick: () => shell.go(route) }));
+    const say = (id, text) => { if (run === connsRun) list.querySelector(`#${id} small`).textContent = text; };
+    services.strava.status().then((s) => say('avConnStrava', [s.connected ? 'Connected' : 'Not connected', latest.strava && latest.strava.text].filter(Boolean).join(' · ')), () => say('avConnStrava', 'Your PC could not be reached'));
+    services.ai.status().then((s) => say('avConnAiRow', Object.values(s.providers || {}).some((p) => p.configured) || s.configured ? 'Ready' : 'Needs an API key on your PC'), () => say('avConnAiRow', 'Your PC could not be reached'));
+  };
   /** The last weeks of recovery days per source from the phone database ([] without one). */
   const recentWellness = async () => {
     if (!services.store) return [];
@@ -244,19 +266,32 @@ export function installYou({ shell, win = window, services = {} }) {
   };
   shell.registerPage('you/connections', { title: 'Connections', el: conns, mount: () => { renderConns().catch((e) => console.error(e)); } });
 
+  if (pc) {
+    // The PC's cards from History > Import & Sync and Settings, each on its own page.
+    for (const [key, title, sec, ...ids] of [['hevy', 'Hevy', '', 'hevySyncCard'], ['strava', 'Strava', '', 'stravaSyncCard'], ['health', 'Apple Health', 'health', 'healthSyncCard', 'healthSettings']]) {
+      const el = page('<div class="av-host"></div>');
+      shell.registerPage(`you/connections/${key}`, { title, el, parent: 'you/connections', mount: () => {
+        for (const id of ids) { const n = $(id); if (n && !el.contains(n)) { if (n.matches('.card')) el.firstChild.appendChild(n); else { const box = doc.createElement('div'); box.className = 'card'; box.appendChild(n); el.appendChild(box); } } }
+        if (sec) section(sec);
+        const a = app();
+        if (key === 'hevy' && a && a.refreshHevyStatus) a.refreshHevyStatus();
+        if (key === 'health' && a && a.renderHealthSyncCard) a.renderHealthSyncCard();
+      } });
+    }
+  }
   const syncPage = page('<div class="card" id="avSyncBox"></div>');
-  shell.registerPage('you/connections/sync', { title: 'Home server', el: syncPage, parent: 'you/connections', mount: () => { adopt(syncPage.firstChild, 'nativeSyncSettings'); section('sync'); } });
+  if (!pc) shell.registerPage('you/connections/sync', { title: 'Home server', el: syncPage, parent: 'you/connections', mount: () => { adopt(syncPage.firstChild, 'nativeSyncSettings'); section('sync'); } });
 
   const strava = page('<div class="card" id="avStravaBox"></div>');
-  shell.registerPage('you/connections/strava', { title: 'Strava', el: strava, parent: 'you/connections', mount: () => { adopt(strava.firstChild, 'nativeStravaSettings'); section('strava'); } });
+  if (!pc) shell.registerPage('you/connections/strava', { title: 'Strava', el: strava, parent: 'you/connections', mount: () => { adopt(strava.firstChild, 'nativeStravaSettings'); section('strava'); } });
 
   const icuPage = page('<div class="card" id="avIcuBox"></div>');
-  shell.registerPage('you/connections/icu', {
+  if (!pc) shell.registerPage('you/connections/icu', {
     title: 'intervals.icu', el: icuPage, parent: 'you/connections',
     mount: () => { const hc = $('nativeHc'); if (hc) adopt(hcPage.firstChild, 'nativeHc'); adopt(icuPage.firstChild, 'healthSettings'); section('health'); }
   });
   const hcPage = page('<div class="card" id="avHcBox"></div>');
-  shell.registerPage('you/connections/healthconnect', {
+  if (!pc) shell.registerPage('you/connections/healthconnect', {
     title: 'Health Connect', el: hcPage, parent: 'you/connections',
     mount: () => { adopt(hcPage.firstChild, 'nativeHc'); adopt(icuPage.firstChild, 'healthSettings'); section('health'); }
   });
@@ -266,6 +301,7 @@ export function installYou({ shell, win = window, services = {} }) {
     title: 'AI coach', el: ai, parent: 'you/connections',
     mount: () => {
       adopt(ai.querySelector('#avAiBox'), 'aiCoachConfigCard');
+      if (pc) { ai.querySelector('#avAiAdvanced').hidden = true; ai.querySelector('#avAiBox').open = true; section('ai'); return; } // the keys are on the PC
       adopt(ai.querySelector('#avAiAdvanced'), 'nativeAiKeys');
       section('ai');
       // Without a key for the chosen provider the coach cannot run, so the keys are shown rather than folded.
@@ -285,10 +321,12 @@ export function installYou({ shell, win = window, services = {} }) {
     { icon: 'i-save', title: 'Export backup', sub: 'Rides and settings; sign in again after restoring', onClick: clickId('btnExportJsonHistory'), id: 'avDataBackup' }
   ]) dataActions.appendChild(shell.row(r));
   // Backups on this phone (the phone database's snapshots): only with the phone database.
-  const backupsRow = shell.row({ icon: 'i-refresh', title: 'Backups', sub: 'Copies kept on this phone: back up now, restore', onClick: () => shell.go('you/data/backups'), id: 'avDataBackups' });
+  const backupsRow = shell.row({ icon: 'i-refresh', title: 'Backups', sub: `Copies kept on ${pc ? 'your PC' : 'this phone'}: back up now, restore`, onClick: () => shell.go('you/data/backups'), id: 'avDataBackups' });
   dataActions.appendChild(backupsRow);
-  data.querySelector('#avDataDanger').appendChild(shell.row({ icon: 'i-trash', title: 'Clear all history', sub: 'Deletes every ride on this phone', onClick: clickId('btnClearAllWorkoutsTable'), id: 'avDataClear' }));
+  data.querySelector('#avDataDanger').appendChild(shell.row({ icon: 'i-trash', title: 'Clear all history', sub: pc ? 'Deletes every ride, on your PC too' : 'Deletes every ride on this phone', onClick: clickId('btnClearAllWorkoutsTable'), id: 'avDataClear' }));
+  if (pc) { data.querySelector('#avDataFiles').previousElementSibling.remove(); data.querySelector('#avDataFiles').remove(); data.querySelector('#avDataAdvanced > summary').textContent = 'Advanced · clear history'; }
   const placeData = () => {
+    if (pc) return; // the sync cards have their own pages
     adopt(data.querySelector('#avDataFolder'), 'nativeImportSettings');
     adopt(data.querySelector('#avDataFiles'), 'nativeFileSettings');
     const adv = data.querySelector('#avDataAdvanced');
@@ -350,6 +388,8 @@ export function installYou({ shell, win = window, services = {} }) {
       const a = app();
       const list = appPage.querySelector('#avAppList'), adv = appPage.querySelector('#avAppAdvList');
       list.innerHTML = ''; adv.innerHTML = '';
+      list.hidden = appPage.querySelector('#avAppAdvanced').hidden = pc;
+      if (pc) return; // cues and the simulator belong to riding
       list.appendChild(switchRow('avAudioCues', 'Audio cues', 'Beeps at interval changes', () => a && a.audio && !a.audio.muted, () => { if (a && a.audio) a.audio.toggleMute(); }));
       const ridePlugin = win.ApexNative && win.ApexNative.ride && win.ApexNative.ride.plugin;
       if (ridePlugin && typeof ridePlugin.openBatterySettings === 'function') {
@@ -361,9 +401,10 @@ export function installYou({ shell, win = window, services = {} }) {
 
   // ------------------------------------------------------------------ Help & about --
   const help = page('<div class="card av-list" id="avHelpList"></div><p class="av-label">About</p><div class="card" id="avHelpAbout"></div>');
-  help.querySelector('#avHelpList').appendChild(shell.row({ icon: 'i-bluetooth', title: 'Pairing help', sub: 'Connect your trainer and sensors', onClick: () => shell.go('you/devices'), id: 'avHelpPairing' }));
+  if (pc) { help.querySelector('.av-label').remove(); help.querySelector('#avHelpAbout').remove(); }
+  else help.querySelector('#avHelpList').appendChild(shell.row({ icon: 'i-bluetooth', title: 'Pairing help', sub: 'Connect your trainer and sensors', onClick: () => shell.go('you/devices'), id: 'avHelpPairing' }));
   help.querySelector('#avHelpList').appendChild(shell.row({ icon: 'i-book', title: 'Training guide', sub: 'Training terms explained in plain words', onClick: () => shell.go('you/help/guide'), id: 'avHelpGuide' }));
-  shell.registerPage('you/help', { title: 'Help & about', el: help, mount: () => adopt(help.querySelector('#avHelpAbout'), 'nativeAboutSettings') });
+  shell.registerPage('you/help', { title: pc ? 'Help' : 'Help & about', el: help, mount: () => adopt(help.querySelector('#avHelpAbout'), 'nativeAboutSettings') });
   const guide = page('<div class="card" id="avGuideBox"></div>');
   shell.registerPage('you/help/guide', { title: 'Training guide', el: guide, parent: 'you/help', mount: () => {
     const g = doc.querySelector('.settings-section[data-sec="guide"]');
@@ -377,9 +418,9 @@ export function installYou({ shell, win = window, services = {} }) {
     const P = App_ && App_.prototype;
     if (!P) return;
     // Settings is now the You tab: every app.openSettings(section) opens the page that holds the section.
-    P.openSettings = function (sec) { shell.go(SECTION_ROUTES[sec] || 'you'); };
+    P.openSettings = function (sec) { shell.go((pc ? COMPANION_ROUTES : SECTION_ROUTES)[sec] || 'you'); };
     // Messages in js/ that point to a setting name its You page (js/app-settings.js settingsLabel).
-    P.settingsLabels = { ai: 'You > Connections > AI coach', health: 'You > Connections > intervals.icu',
+    P.settingsLabels = pc ? { ai: 'You > Connections > AI coach', health: 'You > Connections > Apple Health', appleHealth: 'Set up Apple Health in You > Connections' } : { ai: 'You > Connections > AI coach', health: 'You > Connections > intervals.icu',
       appleHealth: 'Connect your home server, Health Connect or intervals.icu in You > Connections' };
     const openModal = P.openModal, closeModal = P.closeModal;
     P.openModal = function (id, ...rest) {

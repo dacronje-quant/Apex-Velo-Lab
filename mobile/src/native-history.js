@@ -302,7 +302,7 @@ export function installHistory(shell, { win = window } = {}) {
       if (m) v.innerHTML = `${esc(m[1])}<small> ${esc(m[2])}</small>`;
     }
     const title = root.querySelector('#modalRideTitle');
-    if (title) title.textContent = workoutName(ride.title || 'Ride');
+    if (title) setTitle(title, workoutName(ride.title || 'Ride'));
     for (const grid of root.querySelectorAll('.peak-grid')) grid.hidden = !grid.querySelector('.metric-cell:not([hidden])');
     const noStream = root.querySelector('.summary-only');
     if (noStream) noStream.innerHTML = '<p class="av-note">This activity has no second-by-second data, so there are no charts or peaks.</p>';
@@ -314,6 +314,9 @@ export function installHistory(shell, { win = window } = {}) {
       if (panel) panel.hidden = !(ride.strava && ON_STRAVA.has(ride.strava.state)) && !(a && a.canSendToStrava && a.canSendToStrava(ride));
     }
   }
+
+  /** The poster-sized title; a long one is set smaller, so no word is broken. */
+  function setTitle(el, text) { el.textContent = text; el.classList.toggle('long', text.length > 24 || /\S{11}/.test(text)); }
 
   function editRide(ride) {
     const a = app();
@@ -330,7 +333,7 @@ export function installHistory(shell, { win = window } = {}) {
       if (notes) ride.notes = notes; else delete ride.notes;
       shell.closeSheet();
       const titleEl = doc.getElementById('modalRideTitle');
-      if (titleEl) titleEl.textContent = ride.title || 'Workout';
+      if (titleEl) setTitle(titleEl, ride.title || 'Workout');
       renderNotes(ride);
       if (a) {
         await a.saveHistory();
