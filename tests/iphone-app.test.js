@@ -40,6 +40,13 @@ test('the iPhone page is index.html with the phone screens, and every file it ad
   }
 });
 
+test('the iPhone app has every phone style that the Android app has', () => {
+  const build = fs.readFileSync(path.join(root, 'mobile/scripts/build-web.cjs'), 'utf8'), page = buildPage(fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
+  const android = [...build.matchAll(/href="mobile\/(apex-[a-z]+)\.css"/g)].map((m) => m[1]);
+  assert.ok(android.length > 5);
+  assert.deepEqual([...page.matchAll(/href="mobile\/web\/(apex-[a-z]+)\.css"/g)].map((m) => m[1]), android, 'the same files in the same order');
+});
+
 test('the iPhone app opens on this PC and over Tailscale only', { timeout: 60000 }, async (t) => {
   const before = { a: process.env.APEX_ALLOW_TAILSCALE, h: process.env.APEX_TAILSCALE_HOST };
   process.env.APEX_ALLOW_TAILSCALE = '1'; process.env.APEX_TAILSCALE_HOST = HOST;

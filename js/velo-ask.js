@@ -2,10 +2,11 @@
  * APEX VELO // LAB - Ask: the training-data summary an AI answers questions from (pure, no DOM).
  *
  * The app gathers plain numbers for the chosen period (js/app-ask.js); build() turns them into a compact,
- * labelled text block: who the rider is, today's form, the CP model, period totals against the period
- * before, week by week, power bests, zones, aerobic signs, balance, recovery, other sports and every ride.
+ * labelled text block: who the rider is, today's form, the CP model, period totals of every sport against the
+ * period before, week by week, power bests, zones, aerobic signs, balance, recovery, and every activity one by
+ * one: gym sessions with each set, runs with pace and heart rate, rides, other sports.
  * Only measured values appear - a missing value is "-", never a guess. The block stays under MAX_CHARS
- * by listing fewer of the oldest rides (and saying so).
+ * by listing fewer of the oldest activities (and saying so).
  */
 class VeloAsk {
   static DAY = 86400000;
@@ -31,7 +32,9 @@ class VeloAsk {
     'Is my left/right pedal balance OK?',
     'What should I focus on next?',
     'Give me a full analysis of this period: what went well, what did not, and what to change.',
-    'Suggest three sessions for next week with targets.'
+    'Suggest three sessions for next week with targets.',
+    'How are my main lifts progressing, and what should I change?',
+    'Do my gym days, runs and rides fit together, or does one hold back the others?'
   ];
 
   static dayKey(d) {
@@ -73,7 +76,23 @@ class VeloAsk {
     const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
     return m === 60 ? `${h + 1}:00` : `${h}:${String(m).padStart(2, '0')}`;
   }
+  static pace(sec, km) {
+    if (!(sec > 0) || !(km > 0)) return '-';
+    const s = Math.round(sec / km);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
   static row(cells) { return cells.join(' | '); }
+
+  /** Every exercise of the period in one line: how often, and its best set at the start and at the end. */
+  static exercises(lifts, max = 25) {
+    const by = new Map();
+    for (const l of lifts.slice().reverse()) for (const e of l.exercises || []) { if (!by.has(e.name)) by.set(e.name, []); by.get(e.name).push({ date: l.date, ...e }); }
+    const best = (e) => (e.kg > 0 ? `${VeloAsk.n(e.kg, e.kg % 1 ? 1 : 0)} kg x ${VeloAsk.n(e.reps)} (${e.date})` : `${VeloAsk.n(e.reps)} reps (${e.date})`);
+    return [...by].sort((a, b) => b[1].length - a[1].length).slice(0, max).map(([name, l]) => {
+      const top = l.reduce((a, b) => ((b.e1rm || 0) > (a.e1rm || 0) ? b : a));
+      return VeloAsk.row([VeloAsk.clean(name), l.length, l.reduce((a, e) => a + (e.sets || 0), 0), best(l[0]), best(l[l.length - 1]), best(top), top.e1rm > 0 ? VeloAsk.n(top.e1rm) : '-']);
+    });
+  }
   static clean(s) { return String(s ?? '').replace(/[|\s]+/g, ' ').trim().slice(0, 60); }
 
   /** Builds the text block. See js/app-ask.js askInput() for the shape of `x`. */
@@ -98,10 +117,16 @@ class VeloAsk {
     out.push('', 'PERIOD TOTALS (cycling):', `- this period: ${tot(t.cur)}`);
     if (t.prev) out.push(`- the ${P.days} days before (${t.prevFrom} to ${t.prevTo}): ${tot(t.prev)}`);
     if (t.cur) out.push(`- rides with power data: ${t.cur.withPower}; with heart rate: ${t.cur.withHr}`);
+    const lifts = x.lifts || [], runs = x.runs || [], sp = t.sport || {};
+    const gym = (o) => `${o.n} sessions, ${VeloAsk.n(o.hours, 1)} h, ${VeloAsk.n(o.sets)} sets, ${VeloAsk.n(o.volumeKg)} kg lifted in all`, run = (o) => `${o.n} runs, ${VeloAsk.n(o.hours, 1)} h, ${VeloAsk.n(o.km, 1)} km`;
+    const both = (name, text, k) => { const a = sp.cur && sp.cur[k], b = sp.prev && sp.prev[k]; if ((a && a.n) || (b && b.n)) out.push(`PERIOD TOTALS (${name}): this period ${a && a.n ? text(a) : 'none'}${sp.prev ? `; the ${P.days} days before ${b && b.n ? text(b) : 'none'}` : ''}.`); };
+    both('gym', gym, 'lifts');
+    both('running', run, 'runs');
 
     if (x.weeks && x.weeks.length) {
-      out.push('', 'WEEKS (Monday start): week | rides | hours | TSS | kJ | CTL at week end');
-      x.weeks.forEach(w => out.push(VeloAsk.row([w.start, w.rides, VeloAsk.n(w.hours, 1), VeloAsk.n(w.tss), VeloAsk.n(w.kj), VeloAsk.n(w.ctl, 1)])));
+      const more = lifts.length || runs.length;
+      out.push('', `WEEKS (Monday start): week | rides | hours | TSS | kJ | CTL at week end${more ? ' | gym sessions | gym sets | runs | run km' : ''}`);
+      x.weeks.forEach(w => out.push(VeloAsk.row([w.start, w.rides, VeloAsk.n(w.hours, 1), VeloAsk.n(w.tss), VeloAsk.n(w.kj), VeloAsk.n(w.ctl, 1), ...(more ? [VeloAsk.n(w.lifts || 0), VeloAsk.n(w.sets || 0), VeloAsk.n(w.runs || 0), VeloAsk.n(w.runKm || 0, 1)] : [])])));
     }
     if (x.bests && x.bests.length) {
       out.push('', `POWER BESTS (this period / all-time): ${x.bests.map(b => `${b.label} ${b.period ? b.period + ' W' : '-'} / ${b.allTime ? b.allTime + ' W' : '-'}`).join('; ')}.`);
@@ -121,10 +146,20 @@ class VeloAsk {
       x.health.forEach(h => out.push(VeloAsk.row([h.week, VeloAsk.n(h.rhr), VeloAsk.n(h.hrv), VeloAsk.n(h.sleep, 1)])));
     }
     if (x.others && x.others.length) {
-      out.push('', `OTHER ACTIVITIES (${x.others.length}): ${x.others.slice(0, 60).map(o => `${o.date} ${VeloAsk.clean(o.type)}${o.title ? ' "' + VeloAsk.clean(o.title) + '"' : ''} ${VeloAsk.dur(o.dur)}`).join('; ')}${x.others.length > 60 ? '; ...' : ''}.`);
+      out.push('', `OTHER ACTIVITIES (${x.others.length}): ${x.others.slice(0, 60).map(o => `${o.date} ${VeloAsk.clean(o.type)}${o.title ? ' "' + VeloAsk.clean(o.title) + '"' : ''} ${VeloAsk.dur(o.dur)}${o.km > 0 ? ` ${VeloAsk.n(o.km, 1)} km` : ''}${o.avgHr > 0 ? ` ${VeloAsk.n(o.avgHr)} bpm` : ''}`).join('; ')}${x.others.length > 60 ? '; ...' : ''}.`);
     }
 
-    // Rides last: the longest part, trimmed from the oldest end when the block would be too long.
+    if (lifts.length) {
+      const all = VeloAsk.exercises(lifts);
+      if (all.length) out.push('', 'EXERCISES IN THIS PERIOD (most often done first): exercise | sessions | sets | best set the first time | best set the last time | best set of all | estimated 1RM kg', ...all);
+    }
+
+    // The activities one by one come last: the longest part, trimmed from the oldest end when the block would be too long.
+    const gymHead = 'GYM SESSIONS (newest first): date | title | time h:mm | kg lifted in all | avg HR | every exercise with its sets x reps @ weight (RPE)';
+    const had = (v) => (Number(v) > 0 ? VeloAsk.n(v) : '-'); // 0 means it was not recorded
+    const gymRows = lifts.map(l => VeloAsk.row([l.date, VeloAsk.clean(l.title) || 'Gym', VeloAsk.dur(l.dur), had(l.volumeKg), had(l.avgHr), (l.exercises || []).map(e => `${VeloAsk.clean(e.name)}: ${String(e.text || '').replace(/[|\s]+/g, ' ').slice(0, 400)}`).join('; ') || 'exercises not recorded']));
+    const runHead = 'RUNS (newest first): date | title | time h:mm | km | pace min/km | avg/max HR | avg W | climb m';
+    const runRows = runs.map(v => VeloAsk.row([v.date, VeloAsk.clean(v.title) || 'Run', VeloAsk.dur(v.dur), VeloAsk.n(v.km, 1), VeloAsk.pace(v.dur, v.km), `${had(v.avgHr)}/${had(v.maxHr)}`, had(v.watts), had(v.up)]));
     const head = ['', 'RIDES (newest first): date | title | time h:mm | km | avg W | NP | IF | TSS | kJ | avg/max HR | rpm | left % | EF | HR drift % | best 5 min / 20 min W | easy/medium/hard time %'];
     const rows = (x.rides || []).map(v => VeloAsk.row([
       v.date, VeloAsk.clean(v.title) || 'Ride', VeloAsk.dur(v.dur), VeloAsk.n(v.km, 1), VeloAsk.n(v.avgW), VeloAsk.n(v.np), VeloAsk.n(v.ifac, 2), VeloAsk.n(v.tss), VeloAsk.n(v.kj),
@@ -132,15 +167,15 @@ class VeloAsk {
       `${VeloAsk.n(v.p5)} / ${VeloAsk.n(v.p20)}`, v.zone3 ? v.zone3.join('/') : '-'
     ]));
     const meanings = x.meanings && x.meanings.length ? ['', `MEANINGS: ${x.meanings.map(([a, b]) => `${a} = ${b}`).join('; ')}.`] : [];
-    let base = out.concat(head).join('\n');
     const tail = meanings.join('\n');
-    let keep = Math.min(rows.length, VeloAsk.MAX_RIDE_ROWS);
-    const size = (k) => base.length + rows.slice(0, k).reduce((a, s) => a + s.length + 1, 0) + tail.length + 120;
-    while (keep > 0 && size(keep) > VeloAsk.MAX_CHARS) keep = Math.floor(keep * 0.9);
-    const listed = rows.slice(0, keep);
-    if (!rows.length) listed.push('(no rides in this period)');
-    if (keep < rows.length) listed.push(`(${rows.length - keep} older rides in this period are not listed; the totals and weeks above include them)`);
-    return [base, listed.join('\n'), tail].filter(Boolean).join('\n');
+    // All sports are cut at the same day, so what is listed is complete from that day on.
+    const every = [...rows.slice(0, VeloAsk.MAX_RIDE_ROWS).map((s, i) => ({ k: 'ride', at: x.rides[i].date, s })), ...gymRows.map((s, i) => ({ k: 'gym', at: lifts[i].date, s })), ...runRows.map((s, i) => ({ k: 'run', at: runs[i].date, s }))].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    let room = VeloAsk.MAX_CHARS - out.join('\n').length - head.join('\n').length - gymHead.length - runHead.length - tail.length - 500;
+    const kept = { ride: [], gym: [], run: [] };
+    for (const r of every) { room -= r.s.length + 1; if (room < 0) break; kept[r.k].push(r.s); }
+    const table = (list, all, name) => (list.length < all.length ? [...list, `(${all.length - list.length} older ${name} in this period are not listed; the totals and weeks above include them)`] : list);
+    const part = (h, list, all, name) => (all.length ? ['', h, ...table(list, all, name)] : []);
+    return [...out, ...part(gymHead, kept.gym, gymRows, 'gym sessions'), ...part(runHead, kept.run, runRows, 'runs'), ...head, ...(rows.length ? table(kept.ride, rows, 'rides') : ['(no rides in this period)']), ...(tail ? [tail] : [])].join('\n');
   }
 }
 

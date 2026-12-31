@@ -357,6 +357,10 @@ body[data-av-prog] .ftp-metrics-controls label { padding: 0 14px; border-radius:
 .apex-native .av-plan-rail .coach-status-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .apex-native .av-plan-rail .coach-status-line > span:not(.readiness-chip) { display: flex; justify-content: space-between; min-height: 40px; align-items: center; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font-size: 14px; }
 .apex-native .av-plan-rail .readiness-chip { grid-column: 1 / -1; justify-content: flex-start; border: 0; background: var(--surface-2); border-radius: 14px; padding: 0 14px; }
+.apex-native .av-plan-rail .av-folded :is(.coach-status-line > span:not(.readiness-chip), #aiCoachInsights) { display: none; }
+.av-numbers { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; margin: 6px 0 -8px; padding: 0; border: 0; background: none; color: var(--av-on-tonal); font: 650 15.5px var(--font-sans); cursor: pointer; }
+.av-numbers::after { content: ''; width: 9px; height: 9px; margin: -4px 5px 0 0; border: solid currentColor; border-width: 0 2.2px 2.2px 0; transform: rotate(45deg); transition: transform .2s ease; }
+.av-numbers[aria-expanded="true"]::after { margin-top: 5px; transform: rotate(225deg); }
 .apex-native .av-plan-rail #aiCoachInsights .insight { padding: 8px 0; border: 0; background: none; text-align: left; }
 .apex-native .av-plan-rail #aiCoachInsights .insight :is(small, b) { text-align: left; letter-spacing: 0; }
 .apex-native .av-plan-rail #aiCoachInsights .insight small { font-size: 13px; color: var(--text-2); }

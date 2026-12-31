@@ -459,7 +459,7 @@ GOAL: ${goal.label} - ${goal.summary}
 AVAILABILITY: ${opts.hoursPerWeek} h/week on ${dayNames}${opts.longDay !== null ? `; long ride on ${VeloBlockPlanner.DAY_NAMES[opts.longDay]}` : ''}. Block starts ${opts.startDate}.
 ${opts.aiChoosesHours ? `AI-CHOSEN WEEKLY TIME: The rider left weekly hours blank. Choose recommendedHours for each week from the history, goal and recovery below. Starting allowance ${opts.timeBounds.baselineHours} h; overall ceiling ${opts.timeBounds.ceilingHours} h/week. Build gradually, never more than 10% above the previous build-week allowance; recovery and test weeks are shorter. recommendedHours is the allowance BEFORE the app reduces recovery/test weeks to 65%. Explain the choice in plain language in summary. This is an estimate, not proof of an optimal duration. ${opts.timeBounds.reason}` : 'The entered hours are a maximum, not a requirement to fill every week.'}
 CURRENT STATE: CTL ${ctx.ctl.toFixed(1)}, ATL ${ctx.atl.toFixed(1)}, TSB ${ctx.tsb.toFixed(1)} (${ctx.formZone}); last 7 days ${ctx.sevenDayTss} TSS.
-NON-CYCLING ACTIVITIES (from Strava, last ${ctx.lookbackDays} days, newest first):
+NON-CYCLING ACTIVITIES (gym, runs and other sports from Hevy and Strava, last ${ctx.lookbackDays} days, newest first):
 ${ctx.otherActivities && ctx.otherActivities.line ? ctx.otherActivities.line : '- None recorded.'}
 ${ctx.training ? `${ctx.training}\n` : ''}LAST ${ctx.lookbackDays} DAYS: ${h.ridesWin} rides, ${h.hoursPerWeekWin} h/week, intensity mix easy ${h.lowIntensityPct ?? 'n/a'}% / tempo-SweetSpot ${h.midIntensityPct ?? 'n/a'}% / threshold+ ${h.highIntensityPct ?? 'n/a'}%; days since last hard ride ${h.daysSinceHard ?? 'n/a'}; power profile ${h.profileType || 'n/a'}.
 ${ctx.notes ? `RIDER'S OWN WORDS (events, constraints and wishes - these outrank the defaults below; shape the block around them and say in summary how you did):\n"""\n${ctx.notes}\n"""\n` : ''}DEFAULT STRUCTURE (adjust it freely for this rider): ${skel.map((s, i) => `W${i + 1} ${s.type}`).join(', ')}.
@@ -595,6 +595,13 @@ Exactly ${opts.weeks} weeks; the last week has type "test". targetTss is the wee
   // ----------------------------------------------------------------- review --
   allSessions() { return this.block ? this.block.weeks.flatMap(w => w.sessions) : []; }
   findSession(id) { return this.allSessions().find(s => s.id === id) || null; }
+  /** The rider deletes one session of the plan, or puts it back: open, or missed when its day is over. */
+  leaveOut(id, out, now = new Date()) {
+    const s = this.findSession(id);
+    if (!s) return;
+    s.status = out ? 'skipped' : s.date < VeloBlockPlanner.key(now) ? 'missed' : 'planned';
+    this.save();
+  }
   weekOf(date) { return this.block ? this.block.weeks.find(w => date >= w.start && date <= VeloBlockPlanner.addDays(w.start, 6)) || null : null; }
 
   /** Planned sessions by date key (for the calendar). */

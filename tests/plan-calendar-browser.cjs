@@ -57,6 +57,25 @@ const { samplePlan } = require('./sample-plan.cjs');
     assert.equal(await key(), '2027-01-14', 'an undone change is not made again');
     assert.ok(await page.locator('#calPlan [data-tr="plan-adjust"]').isChecked());
 
+    // Every planned card has a Delete: only that session goes, the others and what was done stay; Undo and "Put back" return it.
+    const cards = () => page.locator('#calendarGrid .pc-wrap').count(), n = await cards(), first = page.locator('#calendarGrid [data-plan-del]').first(), id = await first.getAttribute('data-plan-del');
+    const removed = () => page.evaluate(() => Object.values(app.trainingState().weeks).flatMap((w) => w.sessions).filter((s) => s.removed).map((s) => s.id));
+    assert.ok(n >= 2, `${n} planned cards`);
+    await page.locator('#calendarGrid .pc-wrap').first().hover(); await first.click();
+    assert.deepEqual(await removed(), [id]);
+    assert.equal(await cards(), n - 1);
+    assert.ok(await page.locator('#view-calendar').evaluate((v) => v.classList.contains('active')), 'the card is deleted, not opened');
+    await page.locator('.toast-action').last().click();
+    assert.deepEqual(await removed(), []); assert.equal(await cards(), n);
+    await page.locator(`#calendarGrid [data-plan-del="${id}"]`).focus(); await page.keyboard.press('Enter');
+    assert.deepEqual(await removed(), [id], 'by keyboard too');
+    await page.reload(); await page.waitForFunction(() => window.app && VeloStorage.enabled); await show('1week');
+    assert.equal(await cards(), n - 1, 'still gone after a restart');
+    await page.evaluate(() => app.switchTab('training'));
+    await page.locator('#trWeek .tr-removed > summary').click(); await page.locator('#trWeek [data-tr="undelete"]').click();
+    assert.deepEqual(await removed(), []);
+    await show('1week'); assert.equal(await cards(), n);
+
     // The month and the year.
     await show('1month');
     assert.ok(await page.locator('#calendarContentArea .pc-card').count() >= 10);

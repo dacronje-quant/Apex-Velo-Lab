@@ -45,6 +45,7 @@
   ];
   const PLAN_EXAMPLES = ['8 weeks to raise my FTP', 'Gran fondo in 10 weeks, 4 rides a week', '6 hours a week, no rides on Friday'];
   const ASK_EXAMPLES = [0, 1, 3, 7];  // indexes into VeloAsk.SUGGESTIONS
+  const LIFTER_EXAMPLES = [0, 1, 10];  // the same for a rider who also lifts
 
   /** Keeps stored messages the thread can show; anything else (an older version's leftovers) is dropped. */
   function storedMessage(m) {
@@ -241,8 +242,8 @@
       if (own) { hint = `Your plan "${esc(this.yearPlan().title)}" · ${engine}`; send = narrow ? OWN_PLAN.sendShort : OWN_PLAN.send; }
       else if (intent === 'chat') {
         const r = this.askRange ? this.askRange() : null;
-        const n = r ? this.cyclingRides().filter((x) => { const t = Date.parse(x.date); return t >= r.from.getTime() && t <= r.to.getTime(); }).length : 0;
-        hint = r ? `Looking at ${esc(r.label.toLowerCase())} · ${n} ride${n === 1 ? '' : 's'} · ${engine}` : engine;
+        const has = r ? this.askCounts(r).filter((t) => !/ other$/.test(t)).join(' · ') : '';
+        hint = r ? `Looking at ${esc(r.label.toLowerCase())} · ${has || 'no activities'} · ${engine}` : engine;
       } else if (intent === 'workout') {
         const dur = val('selectAiCoachDuration');
         const focusSel = $('selectAiCoachFocus');
@@ -656,7 +657,7 @@
 
     coachWelcomeHtml() {
       const I = CC().INTENTS;
-      const ask = ASK_EXAMPLES.slice(0, 3).map((n) => VeloAsk.SUGGESTIONS[n]).filter(Boolean)
+      const ask = ((this.completedWorkouts || []).some((r) => r.activityType === 'strength') ? LIFTER_EXAMPLES : ASK_EXAMPLES).slice(0, 3).map((n) => VeloAsk.SUGGESTIONS[n]).filter(Boolean)
         .map((s) => `<button type="button" class="ask-chip" data-suggest="${esc(s)}">${esc(s)}</button>`).join('');
       const work = WORKOUT_EXAMPLES.slice(0, 3).map((x) => `<button type="button" class="ask-chip" data-example="workout" data-text="${esc(x.text)}">${esc(x.label)}</button>`).join('');
       const lift = LIFT_EXAMPLES.map((x) => `<button type="button" class="ask-chip" data-example="lift" data-text="${esc(x.text)}">${esc(x.label)}</button>`).join('');

@@ -51,6 +51,7 @@ The file never changes and events keep their dates. Later weeks in the Calendar 
 
 - **Week, month, year**: sessions and time done of those due so far, by sport, what was missed or left out, and the next tests and events with whether you are on track for them.
 - **Days**: a tick under an activity names the session it stands for. A click on a planned session opens it in My Training.
+- **Delete**: the bin on a planned session takes just that one out of the plan, with **Undo** for a moment. Events, tests and other marked days ask first. In My Training every session has **Delete** next to **Skip**: a skipped session stays in sight as left out, a deleted one is gone from the week, the totals and what the coach sees. **Deleted sessions** under the week puts them back.
 - **Year**: a bar per week, planned and done.
 
 ## The coach
@@ -58,10 +59,11 @@ The file never changes and events keep their dates. Later weeks in the Calendar 
 **Your coach** in My Training says how the last week went, what was adjusted and what it proposes.
 
 - **Once a week**, after a week of the plan has ended, the AI looks at it by itself. It uses your own AI key. Switch it off with **Weekly review by the AI coach** in the settings.
-- **Something changed?** Type it ("away next week", "my knee hurts") and press **Update my plan**. **Plan** in the coach chat does the same.
-- **Without an AI key** the rules above still work and the box understands a few plain words: away, busy, ill, or pain when running.
+- **Something changed?** Type it ("away next week", "my knee hurts", "add a ride on 1 and 3 January") and press **Update my plan**. **Plan** in the coach chat does the same.
+- **Without an AI key** the rules above still work and the box understands a few plain words: away, busy, ill, pain when running, or a ride, run or gym session to add on a day you name.
+- **What it sees**: every activity of the last six weeks, whatever the sport, gym sessions with each set. On the PC, and on a phone that uses the PC's AI key, it can also look things up in the whole history.
 
-The AI can only propose: move, leave out, replace a ride or run, change sets or weights, or make a week easier. Each proposal is checked before you see it. Too big a step, two hard days next to each other, another week, an event or an unknown session is refused and listed under **Not used**.
+The AI can only propose: move, leave out, replace a ride or run, change sets or weights, make a week easier and, when you ask for it, add a session or put a skipped one back. A new session is held to what your last weeks allow, and the reason says when it is shorter than you asked. Each proposal is checked before you see it. Too big a step, two hard days next to each other, another week, an event or an unknown session is refused and listed under **Not used** (**Not possible** when you had asked for it), each with its reason.
 
 It can change this week and the next three. For longer changes, load a new file.
 

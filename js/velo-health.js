@@ -434,11 +434,18 @@
    *  - Resting HR: today against your 30-day average; +5 bpm is a flag, +8 a strong one.
    *  - Sleep: under 6 h (or 1.5 h under your average) is a flag, under 5 h a strong one.
    * 0 flags = green, 1-2 = amber, 3+ = red. Needs 7 nights of HRV first.
+   * hrv, rhr and sleep also carry the normal range that goes with these limits (normalLow, normalHigh).
+   *
+   * Readings after 18:00 are filed to the coming night. Until that night arrives they are all its day has: such a day
+   * is not used while the day before has a real night, else an evening reading would pass for last night's HRV.
    */
   function readiness(days, today) {
     const map = byDay(days);
     let day = today;
-    if (!map[day] || (map[day].hrv === null && map[day].rhr === null && map[day].sleepH === null)) day = addDays(today, -1);
+    const has = (v) => v !== null && v !== undefined;
+    const night = (r) => !!r && (has(r.sleepH) || has(r.rhr) || (has(r.hrv) && r.hrvSrc !== 'day'));
+    if (!map[day] || (map[day].hrv === null && map[day].rhr === null && map[day].sleepH === null)
+      || (!night(map[day]) && night(map[addDays(today, -1)]))) day = addDays(today, -1);
     const rec = map[day];
     const b = baselines(days, day);
     const hrvNights = inRange(map, addDays(day, -60), day, 'hrv').length;
@@ -459,12 +466,16 @@
     }
     if (rec.rhr !== null && b.rhrMean !== null && b.rhrN >= 5) {
       const d = Math.round(rec.rhr - b.rhrMean);
-      base.rhr = { today: rec.rhr, base: Math.round(b.rhrMean), delta: d };
+      base.rhr = { today: rec.rhr, base: Math.round(b.rhrMean), delta: d, normalLow: Math.floor(b.rhrMean - 4.5) + 1, normalHigh: Math.ceil(b.rhrMean + 4.5) - 1 };
       if (d >= 8) { flags += 2; reasons.push(`Resting HR ${rec.rhr} bpm is ${d} above your ${Math.round(b.rhrMean)} bpm average`); }
       else if (d >= 5) { flags++; reasons.push(`Resting HR ${rec.rhr} bpm is ${d} above your ${Math.round(b.rhrMean)} bpm average`); }
     }
     if (rec.sleepH !== null) {
       base.sleep = { last: rec.sleepH, avg: b.sleepMean !== null ? round1(b.sleepMean) : null };
+      if (b.sleepMean !== null && b.sleepN >= 5) {
+        base.sleep.normalLow = round1(Math.max(6, b.sleepMean - 1.5));
+        base.sleep.normalHigh = round1(Math.max(7, b.sleepMean + 1.5));
+      }
       if (rec.sleepH < 5) { flags += 2; reasons.push(`Only ${fmtH(rec.sleepH)} of sleep`); }
       else if (rec.sleepH < 6 || (b.sleepMean !== null && b.sleepN >= 5 && rec.sleepH < b.sleepMean - 1.5)) { flags++; reasons.push(`Short sleep: ${fmtH(rec.sleepH)}${b.sleepMean !== null ? ` (average ${fmtH(b.sleepMean)})` : ''}`); }
     }

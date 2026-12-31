@@ -43,8 +43,15 @@
     },
 
     askRange(now = new Date()) {
-      const first = this.cyclingRides().reduce((m, r) => { const t = Date.parse(r.date); return Number.isFinite(t) && (m === null || t < m) ? t : m; }, null);
+      const first = this.countedWorkouts().reduce((m, r) => { const t = Date.parse(r.date); return Number.isFinite(t) && (m === null || t < m) ? t : m; }, null);
       return VeloAsk.range(this.askPeriod, now, { fromKey: this.askFrom, toKey: this.askTo, firstTs: first });
+    },
+
+    /** What the period holds, in words: ["12 rides", "8 gym sessions", "5 runs"]. */
+    askCounts(range = this.askRange()) {
+      const from = range.from.getTime(), to = range.to.getTime(), n = { ride: 0, lift: 0, run: 0, other: 0 };
+      for (const r of this.countedWorkouts()) { const t = Date.parse(r.date); if (t >= from && t <= to) n[VeloMetrics.isCycling(r) ? 'ride' : r.activityType === 'strength' ? 'lift' : r.activityType === 'run' ? 'run' : 'other']++; }
+      return [[n.ride, 'ride', 'rides'], [n.lift, 'gym session', 'gym sessions'], [n.run, 'run', 'runs'], [n.other, 'other', 'other']].filter(([k]) => k).map(([k, one, many]) => `${k} ${k === 1 ? one : many}`);
     },
 
     setAskPeriod(key) {
@@ -87,9 +94,10 @@
       const withPower = rides.filter(x => VeloRideSummary.has(x) || Number(x.np) > 0 || Number(x.avgWatts) > 0).length;
       const scope = document.getElementById('askScope');
       if (scope) {
-        scope.innerHTML = rides.length
-          ? `<b class="num">${rides.length}</b> ride${rides.length === 1 ? '' : 's'} &middot; <b class="num">${hours.toFixed(1)}</b> h &middot; ${esc(fmtDay(r.from))} - ${esc(fmtDay(r.to))}${withPower < rides.length ? ` &middot; ${withPower} with power` : ''}`
-          : `No rides from ${esc(fmtDay(r.from))} to ${esc(fmtDay(r.to))} - pick a longer period`;
+        const more = this.askCounts(r).filter(t => !/ rides?$/.test(t)).map(t => ` &middot; ${t.replace(/^\d+/, n => `<b class="num">${n}</b>`)}`).join('');
+        scope.innerHTML = rides.length || more
+          ? `<b class="num">${rides.length}</b> ride${rides.length === 1 ? '' : 's'}${rides.length ? ` (<b class="num">${hours.toFixed(1)}</b> h${withPower < rides.length ? `, ${withPower} with power` : ''})` : ''}${more} &middot; ${esc(fmtDay(r.from))} - ${esc(fmtDay(r.to))}`
+          : `No activities from ${esc(fmtDay(r.from))} to ${esc(fmtDay(r.to))} - pick a longer period`;
       }
       const peek = document.getElementById('askDataPeek');
       if (peek && peek.open) this.renderAskPeek();
@@ -200,8 +208,26 @@
         [...byWeek.keys()].sort().forEach(k => { const list = byWeek.get(k); health.push({ week: k, rhr: avg(list, 'rhr'), hrv: avg(list, 'hrv'), sleep: avg(list, 'sleepH') }); });
       }
 
-      const others = (this.completedWorkouts || []).filter(r => !VeloMetrics.isCycling(r) && within(r, fromT, toT)).sort((a, b) => when(b) - when(a))
-        .map(r => ({ date: VeloAsk.dayKey(new Date(r.date)), type: r.sportType || r.activityType || 'activity', title: r.title || '', dur: Number(r.duration) || 0 }));
+      // Gym sessions with every set, runs, and what is neither: this period, and the one before for the totals.
+      const rest = this.countedWorkouts().filter(r => !VeloMetrics.isCycling(r)), sportOf = (r) => (r.activityType === 'strength' ? 'lifts' : r.activityType === 'run' ? 'runs' : 'others');
+      const num = (v) => Number(v) || 0, sum = (list, f) => list.reduce((a, o) => a + num(f(o)), 0);
+      const rowOf = (r) => {
+        const base = { t: when(r), date: VeloAsk.dayKey(new Date(r.date)), type: r.sportType || r.activityType || 'activity', title: r.title || '', dur: num(r.duration), km: num(r.distanceKm) || num(r.totalDistanceMeters) / 1000, avgHr: num(r.avgHr) };
+        if (sportOf(r) === 'runs') return { ...base, maxHr: num(r.maxHr), watts: num(r.avgWatts || r.np), up: num(r.elevationGainM) };
+        if (sportOf(r) !== 'lifts') return base;
+        let ex = [];
+        try { ex = VeloStrengthAnalytics.parseExercises(r, []) || []; } catch (e) { /* no set details */ }
+        const exercises = ex.map(e => ({ name: e.rawTitle || e.title, sets: e.sets, text: VeloStrengthAnalytics.setsText(e), kg: e.bestSetWeightKg || e.bestWeightKg, reps: e.bestReps, e1rm: e.bestE1rmKg }));
+        return { ...base, exercises, sets: sum(ex, e => e.sets), volumeKg: sum(ex, e => e.volumeKg) };
+      };
+      const between = (key, a, b) => rest.filter(r => sportOf(r) === key && within(r, a, b)).sort((p1, p2) => when(p2) - when(p1)).map(rowOf);
+      const lifts = between('lifts', fromT, toT), runs = between('runs', fromT, toT), others = between('others', fromT, toT);
+      const sportTotals = (l, u) => ({ lifts: { n: l.length, hours: sum(l, o => o.dur) / 3600, sets: sum(l, o => o.sets), volumeKg: sum(l, o => o.volumeKg) }, runs: { n: u.length, hours: sum(u, o => o.dur) / 3600, km: sum(u, o => o.km) } });
+      const sport = { cur: sportTotals(lifts, runs), prev: range.key === 'all' ? null : sportTotals(between('lifts', fromT - span, fromT - 1), between('runs', fromT - span, fromT - 1)) };
+      weeks.forEach(w => {
+        const a = new Date(`${w.start}T00:00:00`), b = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 7).getTime(), its = (list) => list.filter(o => o.t >= a.getTime() && o.t < b);
+        w.lifts = its(lifts).length; w.sets = sum(its(lifts), o => o.sets); w.runs = its(runs).length; w.runKm = sum(its(runs), o => o.km);
+      });
       const ftpChanges = (Array.isArray(p.ftpHistory) ? p.ftpHistory : []).filter(e => { const t = Date.parse(e.date); return t >= fromT && t <= toT; })
         .map(e => ({ date: VeloAsk.dayKey(new Date(e.date)), from: e.from, to: e.ftp }));
 
@@ -229,8 +255,8 @@
         form, readiness, training: this.trainingBrief ? this.trainingBrief() : '',
         model: model && model.ok ? { cp: model.cp, w: model.w, pmax: model.pmax, from: VeloAsk.dayKey(new Date(model.from)), to: VeloAsk.dayKey(new Date(model.to)) } : null,
         modelNote: model && model.reason === 'coverage' ? 'needs a ride of 20 min or more with hard efforts in the 90 days up to the end of the period' : 'not enough maximal efforts with power in the 90 days up to the end of the period',
-        totals: { cur: totals(rides), prev: range.key === 'all' ? null : totals(prev), prevFrom: VeloAsk.dayKey(prevFrom), prevTo: VeloAsk.dayKey(prevTo) },
-        weeks, bests, zones, aerobic, balance, health, others, ftpChanges,
+        totals: { cur: totals(rides), prev: range.key === 'all' ? null : totals(prev), prevFrom: VeloAsk.dayKey(prevFrom), prevTo: VeloAsk.dayKey(prevTo), sport },
+        weeks, bests, zones, aerobic, balance, health, lifts, runs, others, ftpChanges,
         rides: rideRows,
         meanings: MEANING_KEYS.map(([a, k]) => [a, VeloGlossary.plain(k)])
       };

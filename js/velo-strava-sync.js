@@ -277,7 +277,9 @@ class VeloStravaSync {
       if (n(r.avgHr) > 0) facts.push(`avg HR ${r.avgHr}${n(r.maxHr) > 0 ? `, max ${r.maxHr}` : ''} bpm`);
       if (n(r.sufferScore) > 0) facts.push(`Strava relative effort ${r.sufferScore}`);
       if (n(r.totalCalories) > 0) facts.push(`${r.totalCalories} kcal`);
-      const notes = clean(r.description || (r.exercises || []).join('; '), 300);
+      // A gym session is its sets: long enough for all of them.
+      const lift = r.activityType === 'strength' && Array.isArray(r.exercises) && r.exercises.length;
+      const notes = lift ? clean(r.exercises.join('; '), 900) : clean(r.description, 300);
       return `- ${when}: ${r.sportType || r.activityType} "${clean(r.title, 80)}" (${facts.join(', ')})${notes ? ` - notes: ${notes}` : ''}`;
     });
     const more = list.length > max ? `\n- ...and ${list.length - max} older ones` : '';

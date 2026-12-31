@@ -1,0 +1,106 @@
+/* One activity (mobile/src/native-activity.js): its figures, a lift set by set, a ride's deeper analysis as a list. */
+
+/* --- The figures --- */
+.apex-native #modalRideDetails > .av-act-top { order: -4; }
+.apex-native #modalRideDetails > .av-bar-card { order: -3; }
+.apex-native #modalRideDetails > .av-act-depth { order: 4; }
+.apex-native .av-act-top { padding: 20px 18px 10px; }
+.av-act-main { display: flex; justify-content: space-between; gap: 14px; }
+.av-act-main > * { min-width: 0; }
+.av-act-main > button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.av-act-main > button[aria-expanded="true"] > span { color: var(--av-on-tonal); }
+.av-act-main + .av-act-tip { margin: 12px 0 4px; }
+.av-act-main span, .av-act-fig span { display: block; font-size: 13.5px; line-height: 1.3; font-weight: 500; color: var(--text-2); }
+.apex-native .av-act-main b { display: block; margin-top: 5px; font: 850 clamp(34px, 10.4vw, 44px)/.95 var(--font-display); letter-spacing: -.01em; color: var(--text-1); white-space: nowrap; }
+.apex-native .av-act-main b small { margin-left: 3px; font: 600 14px var(--font-sans); letter-spacing: 0; color: var(--text-2); }
+.apex-native .av-act-main em { display: block; margin-top: 6px; font: 600 13.5px/1.3 var(--font-sans); color: var(--text-1); }
+.av-act-against { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+.av-act-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.av-act-chips span { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px 7px 10px; border-radius: 14px; background: rgba(255, 255, 255, .08); font-size: 14px; line-height: 1.3; font-weight: 600; color: var(--text-1); }
+.av-act-chips .ic { flex: none; width: 17px; height: 17px; color: var(--av-sun-2); }
+
+.av-act-strip { margin-top: 18px; }
+.av-act-bar { position: relative; display: flex; gap: 3px; height: 12px; }
+.av-act-bar i { flex: 1 1 0; min-width: 3px; border-radius: 4px; background: var(--c); }
+.av-act-bar i:first-child { border-radius: 7px 4px 4px 7px; } .av-act-bar i:nth-last-child(1 of i) { border-radius: 4px 7px 7px 4px; }
+.av-act-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; font-size: 13.5px; line-height: 1.4; color: var(--text-2); }
+.av-act-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.av-act-legend span > i { width: 9px; height: 9px; border-radius: 3px; background: var(--c); }
+.av-act-legend b { font-weight: 700; color: var(--text-1); }
+/* Heart rate: the zones, a dot for the average and a line for the highest. */
+.av-act-strip.hr .av-act-bar i { background: rgba(255, 92, 134, .2); }
+.av-act-strip.hr .av-act-bar i.here { background: rgba(255, 92, 134, .55); }
+.av-act-strip.hr u { position: absolute; top: -3px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(255, 92, 134, .5); }
+.av-act-strip.hr s { position: absolute; top: -4px; width: 4px; height: 20px; margin-left: -2px; border-radius: 2px; background: #ff5c86; }
+.av-act-strip.hr .av-act-legend { justify-content: space-between; margin-top: 13px; }
+
+.av-act-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 6px; }
+.av-act-fig { display: flex; flex-direction: column; justify-content: flex-start; min-height: 64px; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.av-act-fig[hidden] { display: none; }
+.apex-native .av-act-fig b { margin-top: auto; padding-top: 3px; font: 800 24px/1.05 var(--font-display); color: var(--text-1); white-space: nowrap; }
+.apex-native .av-act-fig b small { margin-left: 3px; font: 600 12.5px var(--font-sans); color: var(--text-2); }
+.av-act-fig[aria-expanded="true"] span { color: var(--av-on-tonal); }
+.av-act-tip { grid-column: 1 / -1; margin: 0 0 8px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, .08); font-size: 14.5px; line-height: 1.45; color: var(--text-1); }
+.av-act-all { width: 100%; min-height: 48px; border: 0; background: none; color: var(--av-on-tonal); font: 650 15px var(--font-sans); cursor: pointer; }
+
+/* A ride's best efforts: one row. */
+.apex-native #modalRideDetails .peak-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 16px 18px; border-radius: 28px; background: linear-gradient(180deg, var(--av-card-top), var(--bg-3)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.apex-native #modalRideDetails .peak-grid::before { content: 'Best efforts'; grid-column: 1 / -1; font: 800 23px/1.1 var(--font-display); color: var(--text-1); }
+.apex-native #modalRideDetails .peak-grid .metric-cell { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.apex-native #modalRideDetails .peak-grid .metric-cell-lbl { font-size: 13.5px; }
+.apex-native #modalRideDetails .peak-grid .metric-cell-val { font-size: 25px; overflow: visible; }
+.apex-native #modalRideDetails .peak-grid .metric-cell-val small { display: block; margin: 5px 0 0; font-size: 12px; line-height: 1.3; }
+
+/* --- A lift, set by set --- */
+.apex-native :is(.av-lift, .av-act-depth, .av-act-said) { padding: 18px; }
+.apex-native :is(.av-lift, .av-act-depth, .av-act-said) > h3 { margin: 0; font: 800 27px/1.1 var(--font-display); color: var(--text-1); }
+.av-act-said p { margin: 10px 0 0; font-size: 15.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-1); }
+.av-lift ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.av-lift ul > li { padding: 14px 0; border-top: 1px solid var(--line); }
+.av-lift ul > li:first-child { border-top: 0; }
+.av-lift-head { display: flex; align-items: baseline; gap: 9px; }
+.av-lift-head > i { flex: none; align-self: flex-start; width: 10px; height: 10px; margin-top: 7px; border-radius: 3px; background: var(--c); }
+.av-lift-head b { flex: 1; min-width: 0; font-size: 17px; font-weight: 650; line-height: 1.35; color: var(--text-1); }
+.av-lift-head b small { font-size: 14px; font-weight: 500; color: var(--text-2); }
+.av-lift-trend { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 14.5px; font-weight: 650; color: var(--text-2); }
+.av-lift-trend.up { color: var(--lime); }
+.av-lift-trend.best { padding: 3px 10px 3px 8px; border-radius: 11px; color: #1d1712; background: linear-gradient(180deg, var(--av-sun-1), var(--av-sun-2)); }
+.av-lift-trend .ic { width: 15px; height: 15px; }
+.av-sets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 6px; margin-top: 11px; }
+.av-set-group { grid-column: span var(--n); position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 6px; align-content: start; }
+.av-set { display: flex; flex-direction: column; align-items: center; padding: 9px 2px 8px; border-radius: 14px; background: rgba(255, 255, 255, .06); }
+.av-set.best { background: rgba(255, 255, 255, .15); }
+.apex-native .av-set b { font: 800 23px/1 var(--font-display); color: var(--text-1); white-space: nowrap; }
+.apex-native .av-set b small { margin-left: 2px; font: 600 12px var(--font-sans); color: var(--text-2); }
+.av-set em { margin-top: 5px; font-size: 14.5px; line-height: 1.2; font-style: normal; font-weight: 600; color: var(--text-1); }
+.av-set em:empty { display: none; }
+/* The effort: a line as wide as the sets it is for, with its number. */
+.av-set-group > i { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin: 6px 4px 0; font-size: 12.5px; line-height: 1; font-style: normal; font-weight: 650; color: var(--text-2); }
+.av-set-group > i::before { content: ''; flex: 1; height: 4px; border-radius: 2px; background: var(--effort); }
+.av-lift > .av-note { margin: 8px 0 0; font-size: 13.5px; line-height: 1.45; }
+
+/* --- Folds --- */
+.av-act-fold > summary { display: flex; align-items: center; justify-content: space-between; min-height: 54px; list-style: none; cursor: pointer; }
+.av-act-fold > summary::-webkit-details-marker { display: none; }
+.av-act-fold > summary::after { content: ''; flex: none; width: 9px; height: 9px; margin: -4px 5px 0 0; border: solid var(--av-on-tonal); border-width: 0 2.2px 2.2px 0; transform: rotate(45deg); transition: transform .2s ease; }
+.av-act-fold[open] > summary::after { transform: translateY(5px) rotate(225deg); }
+.av-act-fold > summary b { font-size: 16.5px; font-weight: 650; color: var(--text-1); }
+.av-act-depth { padding-bottom: 6px !important; }
+.av-act-depth .av-act-fold + .av-act-fold { border-top: 1px solid var(--line); }
+.apex-native #modalRideDetails .av-act-fold .review-block { margin: 0; padding: 0 0 18px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.av-act-fold > .exercise-list { padding-bottom: 6px !important; }
+.apex-native #modalRideDetails .av-act-fold .sub-title { justify-content: flex-start; text-align: left; }
+.apex-native #modalRideDetails .qa-grid { grid-template-columns: minmax(0, 1fr); }
+/* All seven columns of the intervals fit beside each other. */
+.apex-native #modalRideDetails .lap-breakdown-table { font-size: 14px; }
+.apex-native #modalRideDetails .lap-breakdown-table th { padding: 8px 4px; white-space: normal; background: none; font: 600 12px/1.2 var(--font-sans); letter-spacing: 0; text-transform: none; vertical-align: bottom; color: var(--text-2); }
+.apex-native #modalRideDetails .lap-breakdown-table td { padding: 9px 4px; white-space: nowrap; }
+.apex-native #modalRideDetails .lap-breakdown-table :is(th, td):first-child { padding-left: 0; }
+.apex-native #modalRideDetails .lap-breakdown-table .exec-bar { display: block; width: 32px; height: 4px; margin: 0 0 4px; }
+/* "Ask again" of the coach's words: large enough for a finger. */
+.apex-native #modalRideDetails .ai-breakdown-area .link-btn { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+/* Measuring a part of the plot needs a mouse. */
+@media (hover: none) { .apex-native #modalRideDetails .ride-sel > .hint:only-child { display: none; } }
+
+@media (max-width: 350px) { .av-act-main { gap: 8px; } .apex-native .av-act-main b { font-size: 31px; } .apex-native .av-act-fig b { font-size: 21px; } .av-act-figs { gap: 0 8px; } .av-sets { gap: 8px 4px; } .apex-native .av-set b { font-size: 21px; } }
+@media (prefers-reduced-motion: reduce) { .av-act-fold > summary::after { transition: none; } }

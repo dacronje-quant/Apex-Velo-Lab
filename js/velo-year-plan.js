@@ -275,6 +275,12 @@ class VeloYearPlan {
     return VeloYearPlan.once(plan, 'flags', () => plan.weeks.flatMap((w) => VeloYearPlan.sessions(plan, w.start)).filter((s) => s.flag).map((s) => ({ date: s.date, title: s.flag, sport: s.sport, event: !!s.event, id: s.id, monday: s.id.slice(0, 10) })));
   }
 
+  /** The same without what the rider deleted from the plan. */
+  static flags(state) {
+    const gone = new Set(Object.values(state.weeks || {}).flatMap((w) => (w.sessions || []).filter((s) => s.removed).map((s) => s.id)));
+    return VeloYearPlan.milestones(state.plan).filter((m) => !gone.has(m.id));
+  }
+
   /** The year as a row of peaks: the size of each week, its kind and what waits in it. */
   static ridge(plan) {
     return VeloYearPlan.once(plan, 'ridge', () => plan.weeks.map((w) => {
@@ -295,7 +301,7 @@ class VeloYearPlan {
   static mainTarget(state, name, day) {
     const Y = VeloYearPlan, T = Y.T, plan = state.plan, monday = T.mondayOf(day);
     const list = (state.weeks[monday] && state.weeks[monday].sessions) || Y.sessions(plan, monday);
-    const best = list.filter((s) => s.sport === 'lift' && s.main && !s.skipped).flatMap((s) => s.main.filter((r) => Y.same(r[0], name)).map((r) => ({ row: Y.readRow(r), load: s.load || 1, gap: Math.abs(T.diff(s.date, day)), rir: Y.rir(plan, s), kind: (plan.byWeek.get(monday) || {}).kind })))
+    const best = list.filter((s) => s.sport === 'lift' && s.main && !s.skipped && !s.removed).flatMap((s) => s.main.filter((r) => Y.same(r[0], name)).map((r) => ({ row: Y.readRow(r), load: s.load || 1, gap: Math.abs(T.diff(s.date, day)), rir: Y.rir(plan, s), kind: (plan.byWeek.get(monday) || {}).kind })))
       .filter((x) => x.row).sort((a, b) => a.gap - b.gap)[0];
     return best || null;
   }
@@ -605,7 +611,7 @@ class VeloYearPlan {
   static lower(t) { return /^(FTP|VO2|Lift [A-C]\b|\d)/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1); }
 
   /**
-   * One checked change to a planned session: a new day, left out, another ride or run, or its weights. Returns the
+   * One checked change to a planned session: a new day, left out, deleted, another ride or run, or its weights. Returns the
    * changed session. `own` marks it as the rider's choice, which dose() leaves alone.
    */
   static patch(plan, s, c) {
@@ -618,6 +624,7 @@ class VeloYearPlan {
     if (c.date) { next.date = c.date; next.moved = true; }
     if (c.flag) next.flag = c.flag;
     if (c.skipped !== undefined) next.skipped = c.skipped;
+    if (c.removed !== undefined) next.removed = c.removed;
     return next;
   }
 
@@ -675,7 +682,7 @@ class VeloYearPlan {
       const mine = past.filter((s) => s.role === role && role !== 'event' && role !== 'test'), lost = mine.filter((s) => s.status === 'missed').length;
       if (mine.length >= 3 && lost >= 3 && w && w.done >= 2) { points.push({ tone: 'watch', text: `The ${Y.ROLES[role]} was missed in ${lost} of the last ${mine.length} weeks.${plan.priority.indexOf(role) <= plan.priority.indexOf('key') ? ' Your plan puts it among the three that matter most, so give it a day that works and leave out something smaller.' : ''}` }); break; }
     }
-    const upNext = [...week.sessions, ...Y.sessions(plan, T.addDays(monday, 7))].filter((s) => s.sport === 'lift' && (!s.status || s.status === 'planned')), seen = new Set();
+    const upNext = [...week.sessions, ...T.sessionsOf(state, T.addDays(monday, 7))].filter((s) => s.sport === 'lift' && !s.removed && !s.skipped && (!s.status || s.status === 'planned')), seen = new Set();
     for (const s of upNext) for (const r of s.main || []) {
       if (seen.has(r[0]) || !r[3]) continue;
       seen.add(r[0]);
@@ -692,10 +699,10 @@ class VeloYearPlan {
   /** The plan for the AI: where it stands, what is ahead and how the rider compares with it. */
   static brief(state, env) {
     const Y = VeloYearPlan, T = Y.T, plan = state.plan, monday = T.mondayOf(env.today), i = Y.weekInfo(plan, monday);
-    const flags = Y.milestones(plan).filter((m) => m.date >= env.today).slice(0, 6), day = (s) => `${T.DAY_NAMES[T.dow(s.date)]} ${s.title}${s.sport === 'lift' && s.main ? ` (${s.main.map((r) => `${r[0]} ${r[1]}x${[].concat(r[2]).pop()}${r[3] ? ` at ${r[3]} kg` : ''}`).join(', ')})` : ` ${s.min} min`}`;
-    const next = T.addDays(monday, 7), nextWeek = plan.byWeek.has(next) ? (state.weeks[next] ? state.weeks[next].sessions.filter((s) => !s.skipped) : Y.sessions(plan, next)) : [];
+    const flags = Y.flags(state).filter((m) => m.date >= env.today).slice(0, 6), day = (s) => `${T.DAY_NAMES[T.dow(s.date)]} ${s.title}${s.sport === 'lift' && s.main ? ` (${s.main.map((r) => `${r[0]} ${r[1]}x${[].concat(r[2]).pop()}${r[3] ? ` at ${r[3]} kg` : ''}`).join(', ')})` : ` ${s.min} min`}`;
+    const next = T.addDays(monday, 7), nextWeek = plan.byWeek.has(next) ? (state.weeks[next] ? state.weeks[next].sessions.filter((s) => !s.skipped && !s.removed) : Y.sessions(plan, next)) : [];
     return [
-      `THE RIDER'S OWN DATED PLAN "${plan.title}" (${plan.start} to ${plan.end}) decides the sessions: ${i.before ? `it starts on ${plan.start}` : i.over ? 'it is finished' : `week ${i.index} of ${i.total}, block "${i.block}"${i.light ? ', an easier week' : ''}`}.${plan.about ? ` ${plan.about}` : ''}`,
+      `THE RIDER'S OWN DATED PLAN "${plan.title}" (${plan.start} to ${plan.end}) decides the sessions: ${i.before ? `it starts on ${plan.start}` : i.over ? 'it is finished' : `${i.index ? `week ${i.index} of ${i.total}` : 'the first days, before week 1'}, block "${i.block}"${i.light ? ', an easier week' : ''}`}.${plan.about ? ` ${plan.about}` : ''}`,
       nextWeek.length ? `- next week: ${nextWeek.map(day).join('; ')}.` : '',
       flags.length ? `- ahead: ${flags.map((m) => `${m.date} ${m.title}`).join('; ')}.` : '',
       `- plan and rider: ${Y.standing(state, env).map((x) => `${x.label} ${x.now}${x.unit ? ` ${x.unit}` : ''} (plan: ${x.plan})`).join('; ') || 'nothing to compare yet'}.`,

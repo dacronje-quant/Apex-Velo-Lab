@@ -329,6 +329,7 @@ Type in your own words and press the button (Ask / Create ride / Create workout 
 - **Without an AI key** questions need one, but workouts and plans are still built by the offline engine from your form and the options (it cannot read your words; the line under the card says so and links to the AI settings).
 - **Ways in.** The Workouts tab's **Create with the coach**, a ride's **Discuss with the coach** (the question is ready, the period covers the ride), the plan card beside the chat and, on the phone, the line above the chat (**Workout for today** builds one in a tap) all lead here; on the phone the chat is the Train tab's home. Clicking a planned session on the Calendar opens the plan.
 - **Beside the chat** (below it on narrow screens; on the phone, Train's **Plan** page) are today's session from your plan, the plan itself with its suggestions, re-plan and delete, and **What the coach sees**: readiness, form, fitness, fatigue, the last 7 days, FTP, volume, intensity mix, last hard and long ride and power profile.
+- **All sports, one by one.** For a question the coach gets every activity of the chosen period: rides, runs with pace and heart rate, gym sessions with each set, and how each lift moved. On the PC, and on a phone that uses the PC's AI key, it can also look up exact rows of the whole history (second-by-second rides, every set, every health reading) in the local database, read-only. A phone with its own key and no PC gets the chosen period only.
 - **Goals:** FTP, Longevity (Z2/durability, a weekly 4 x 4 and strength work), VO2max and Balanced.
 - **Context from your real history.** 28-day hours per week, intensity mix, CTL/ATL/TSB, days since the last hard and last long ride, and a power-profile type from your all-time MMP curve. Your words come first (up to 4,000 characters with the chat so far): what you ask for is built, and the coach says so when your data argues against it.
 - **Claude, Gemini or ChatGPT (Claude Opus 5.5, low effort by default).** The summarised reasoning trace is under each workout. The assessment speaks to you directly and quotes the rides and numbers behind each point.
@@ -399,6 +400,8 @@ start_server.ps1      Windows entry point: resolves runtime and starts the share
 server.js             Shared Node 24+ server: static files, storage, coach, Strava, health and phone APIs
 scripts/resolve-runtime.ps1  Checks Node/SQLite or downloads a verified portable runtime
 scripts/sqlite-store.cjs     Transactional SQLite storage and verified snapshot backups
+scripts/sqlite-analytics.cjs The same data as tables to look things up in: per second, lap, set, night and reading
+scripts/ai-tools.cjs         The read-only lookups the AI coach may make in those tables
 scripts/store-rules.cjs      What rides, settings and restore points must look like to be stored
 scripts/ride-summaries.cjs   Per-ride summaries for the analytics, kept beside the rides
 scripts/snapshot-file.cjs    Writes and checks snapshot files a ride at a time; snapshot-worker.cjs runs it on a thread

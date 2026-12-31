@@ -192,9 +192,10 @@ class VeloApp {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
 
-  showToast(msg, type = 'info', confirmed = false) {
+  /** A short message. `action` { label, run } adds one button to it ("Undo") and leaves it a little longer. */
+  showToast(msg, type = 'info', confirmed = false, action = null) {
     if (!confirmed && window.VeloStorage?.enabled && ['success','info'].includes(type) && /\bsaved\b/i.test(msg)) {
-      return VeloStorage.flush().then(() => this.showToast(msg, type, true), () => this.showToast('Saving needs attention. Keep this tab open or export important data.', 'warning', true));
+      return VeloStorage.flush().then(() => this.showToast(msg, type, true, action), () => this.showToast('Saving needs attention. Keep this tab open or export important data.', 'warning', true));
     }
     let container = document.querySelector('.toast-container');
     if (!container) {
@@ -207,12 +208,18 @@ class VeloApp {
     toast.className = `toast-msg toast-${type}`;
     toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
     toast.innerHTML = `<span class="toast-dot"></span><span>${VeloApp.esc(msg)}</span>`;
+    const close = () => { toast.classList.remove('show'); setTimeout(() => toast.remove(), 260); };
+    if (action) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'toast-action';
+      b.textContent = action.label;
+      b.addEventListener('click', () => { close(); action.run(); });
+      toast.appendChild(b);
+    }
     container.appendChild(toast);
     requestAnimationFrame(() => toast.classList.add('show'));
-    setTimeout(() => {
-      toast.classList.remove('show');
-      setTimeout(() => toast.remove(), 260);
-    }, type === 'error' ? 6000 : 3600);
+    setTimeout(close, action ? 9000 : type === 'error' ? 6000 : 3600);
   }
 
   openModal(id) {

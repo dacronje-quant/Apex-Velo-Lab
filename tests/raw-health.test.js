@@ -149,7 +149,7 @@ test('streamAppleHealthXml streams records, scales fractional percentages, and e
   assert.equal(allSleep[0].durationMin, 90);
 });
 
-test('LocalStore upgrades v3 wellness_index to v4, populates all 10 tables, and exposes 10 AI tools idempotently', (t) => {
+test('LocalStore upgrades v3 wellness_index to v4, populates all 11 tables, and exposes 10 AI tools idempotently', (t) => {
   const dir = makeTempDir(t);
   const dbPath = path.join(dir, 'apex.sqlite');
 
@@ -187,7 +187,7 @@ test('LocalStore upgrades v3 wellness_index to v4, populates all 10 tables, and 
   const store = new LocalStore({ dir, mirrorDir: null });
   try {
     assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 4);
-    assert.equal(ANALYTICS_TABLES.length, 10);
+    assert.equal(ANALYTICS_TABLES.length, 11);
 
     const wRow = store.db.prepare('SELECT * FROM wellness_index WHERE day = ?').get('2026-10-20');
     assert.equal(wRow.rhr, 49); // Apple wins primary rhr

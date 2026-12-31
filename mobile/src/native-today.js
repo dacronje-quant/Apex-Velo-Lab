@@ -128,28 +128,43 @@ export class TodayScreen {
         <small>${esc(week.length ? `${countSports(week)} so far this week.` : name && !/^(rider|demo)$/i.test(name) ? `Your road starts here, ${name}.` : 'Your road starts here.')}</small></span><span class="av-sun" data-av-sun style="--up:.7" aria-hidden="true"></span></div>`;
       return;
     }
-    const label = app.readinessText ? app.readinessText(r) : r.label;
+    // Without last night's data the verdict is yesterday's: said above it, so the verdict itself stays short.
+    const label = r.stale || !app.readinessText ? r.label : app.readinessText(r);
     const scored = this.win.VeloWellness && this.win.VeloWellness.readinessScore ? this.win.VeloWellness.readinessScore(r) : null;
     const [low, high, mark] = { green: [.72, 1, 'i-check'], amber: [.36, .6, 'i-activity'], red: [0, .2, 'i-moon'] }[r.level] || [.6, .6, ''];
     const up = low + (high - low) * (scored ? scored.score / 100 : .5);
     const figures = this.recoveryFigures(app, r);
     el.innerHTML = `<button type="button" class="av-ready-row" data-av-hero="70" data-level="${esc(r.level)}">
-      <span class="av-ready-text"><span class="eyebrow">Readiness</span><b${label.length > 14 ? ' class="long"' : ''}>${esc(label)}</b><small>${esc(r.advice || (r.reasons || []).join(' · '))}</small></span>
+      <span class="av-ready-text"><span class="eyebrow">Readiness${r.stale ? ' yesterday' : ''}</span><b${label.length > 14 ? ' class="long"' : ''}>${esc(label)}</b><small>${esc(r.advice || (r.reasons || []).join(' · '))}</small></span>
       <span class="av-sun" data-av-sun style="--up:${up.toFixed(2)}" aria-hidden="true">${mark ? icon(mark) : ''}</span></button>
-      ${figures.length ? `<dl class="av-ready-figures">${figures.map((f) => `<div><dt>${esc(f.label)}</dt><dd class="num">${esc(f.value)}<small>${esc(f.unit)}</small></dd><dd class="av-ready-sub num">${esc(f.sub)}</dd></div>`).join('')}</dl>` : ''}`;
+      ${figures.length ? `<dl class="av-ready-figures">${figures.map((f) => `<div${f.state ? ` data-state="${f.state}"` : ''}><dt>${esc(f.label)}</dt><dd class="num">${esc(f.value || '–')}<small>${esc(f.unit)}</small></dd>${f.word ? `<dd class="av-ready-state">${esc(f.word)}</dd>` : ''}<dd class="av-ready-sub num">${esc(f.sub)}</dd></div>`).join('')}</dl>` : ''}
+      ${figures.length && r.stale ? '<p class="av-ready-when">These are yesterday’s figures. Last night’s have not arrived yet.</p>' : ''}`;
     el.querySelector('button').addEventListener('click', () => app.showReadinessDetail && app.showReadinessDetail());
   }
 
-  /** Sleep, HRV and resting HR of the day the readiness is about, each next to the rider's own normal. */
+  /**
+   * Sleep, HRV and resting HR of the day the readiness is about: each with the rider's own normal range and where it
+   * stands (state: ok, warn or bad on the side that matters to readiness, other on the harmless side). One that usually
+   * comes but is missing keeps its place, without a value.
+   */
   recoveryFigures(app, r) {
-    const day = (app.healthDays || []).find((d) => d.day === r.day);
+    const days = app.healthDays || [], day = days.find((d) => d.day === r.day);
     if (!day || r.level === 'stale') return [];
-    const H = this.win.VeloHealth;
-    const out = [];
-    if (day.sleepH) out.push({ label: 'Sleep', value: H ? H.fmtH(day.sleepH) : day.sleepH.toFixed(1), unit: ' h', sub: r.sleep && r.sleep.avg && H ? `usually ${H.fmtH(r.sleep.avg)}` : '' });
-    if (day.hrv) out.push({ label: 'HRV', value: String(Math.round(day.hrv)), unit: ' ms', sub: r.hrv ? `normal ${r.hrv.normalLow}–${r.hrv.normalHigh}` : '' });
-    if (day.rhr) out.push({ label: 'Resting HR', value: String(Math.round(day.rhr)), unit: ' bpm', sub: r.rhr ? `usually ${r.rhr.base}` : '' });
-    return out;
+    const H = this.win.VeloHealth, flags = (H && H.dayFlags && H.dayFlags(days, r.day)) || {};
+    const recent = days.filter((d) => d.day < r.day).slice(-14), whole = (v) => String(Math.round(v)), hours = (v) => (H ? H.fmtH(v) : v.toFixed(1));
+    const figure = (label, field, unit, text, normal, flag, worse, words) => {
+      const v = day[field];
+      if (!v) return recent.some((d) => d[field]) ? { label, value: '', unit: '', sub: r.stale ? 'no data' : 'no data yet' } : null;
+      const f = { label, value: text(v), unit, sub: '' };
+      if (!normal || !normal.normalHigh) return f;
+      const at = field === 'sleepH' ? v : Math.round(v), side = at < normal.normalLow ? 0 : at > normal.normalHigh ? 1 : -1;
+      return { ...f, word: side < 0 ? 'In range' : words[side], state: side < 0 ? 'ok' : side !== worse ? 'other' : flag === 'bad' ? 'bad' : 'warn', sub: `normal ${text(normal.normalLow)}–${text(normal.normalHigh)}` };
+    };
+    return [
+      figure('Sleep', 'sleepH', ' h', hours, r.sleep, flags.sleep, 0, ['Short', 'Long']),
+      figure('HRV', 'hrv', ' ms', whole, r.hrv, flags.hrv, 0, ['Low', 'High']),
+      figure('Resting HR', 'rhr', ' bpm', whole, r.rhr, flags.rhr, 1, ['Low', 'High'])
+    ].filter(Boolean);
   }
 
   /** My Training (native-training.js) while its plan runs, else null. */

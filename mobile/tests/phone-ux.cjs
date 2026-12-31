@@ -143,9 +143,9 @@ const FLOWS = [
     await tap(page, '.av-ride-row', c);
     assert.equal(c.taps, 2);
     assert.equal(await route(page), `history/${newest}`);
-    await page.locator('.av-ride-detail #modalRideDetails .inspector-header-stats').waitFor();
+    await page.locator('.av-ride-detail #modalRideDetails .av-act-top').waitFor();
     assert.equal(await page.evaluate(() => document.getElementById('rideSummaryModal').classList.contains('open')), false, 'no modal on the phone');
-    assert.ok((await page.locator('.av-ride-detail .inspector-header-stats').boundingBox()).y < 852, 'KPIs above the fold');
+    assert.ok((await page.locator('.av-ride-detail .av-act-top').boundingBox()).y < 852, 'KPIs above the fold');
     assert.ok(await page.locator('.av-tabbar').isVisible());
     s = await sweep(page);
     assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0, 'no sideways scroll on the ride');
@@ -161,7 +161,7 @@ const FLOWS = [
     assert.equal(page.errors.length, 0, page.errors.join('\n'));
     await page.context().close();
     const deep = await openPhone(browser, { route: `history/${newest}` });
-    await deep.locator('.av-ride-detail .inspector-header-stats').waitFor();
+    await deep.locator('.av-ride-detail .av-act-top').waitFor();
     await deep.context().close();
   }],
   ['history: import in 2 taps; the import card comes back after the sheet; search, filters and History options', async (browser) => {
@@ -855,7 +855,7 @@ const TRAIN_PARITY = [
   ['plan: days, long day, start', 'train/coach', '#blockDays [data-dow="5"]', trayOf('plan')],
   ['plan: hours per week', 'train/coach', '#inputBlockHours', trayOf('plan')],
   ['plan: the block (or how to build one)', 'train/plan', '#planWelcomeCard'],
-  ['plan: what the coach reads', 'train/plan', '#aiCoachInsights'],
+  ['plan: what the coach reads', 'train/plan', '#aiCoachInsights', async (page) => { await tap(page, '#avNumbers'); }],
   ['calendar: week / month / year / all time', 'train/calendar', '#calPresetPills [data-preset="ytd"]'],
   ['calendar: prev / next / current', 'train/calendar', '#btnCalNextWeek'],
   ['calendar: load rollup', 'train/calendar', '#calWeeklyTss'],
@@ -931,7 +931,7 @@ FLOWS.push(['train: taps from launch (library workout 4 → ride screen, coach c
 FLOWS.push(['train: back follows the stack; the app\'s own switches land on Train; ramp test and Fine-tune ride; the coach chat kept', async (browser) => {
   let page = await openPhone(browser, { route: 'train/plan' });
   await tap(page, '#avMyTraining'); assert.equal(await route(page), 'train/my');
-  await tap(page, '#trForm [type="submit"]'); assert.ok(await page.locator('.tr-week').isVisible(), 'the combined plan is made on the phone');
+  await tap(page, '#trForm [type="submit"]'); await tap(page, '[data-av-seg="train/my/week"]'); assert.ok(await page.locator('.tr-week').isVisible(), 'the combined plan is made on the phone');
   await back(page); assert.equal(await route(page), 'train/plan', 'My Training goes back to the week');
   await page.evaluate(() => { const t = app.trainingState(); app.saveTraining({ ...t, startedAt: null, weeks: {} }); });
   await back(page); await tap(page, '.av-tabbar [data-av-tab="train"]');
@@ -1306,7 +1306,7 @@ const SKY_TEXTS = () => {
   const found = [], texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const n = texts.currentNode, el = n.parentElement;
-    if (!n.textContent.trim() || !el.getClientRects().length || el.closest('.av-tabbar, .card, .btn, [data-av-sun], .av-avatar, .av-day, .coach-composer, script, style')) continue;
+    if (!n.textContent.trim() || !el.getClientRects().length || el.closest('.av-tabbar, .av-seg, .card, .btn, [data-av-sun], .av-avatar, .av-day, .coach-composer, script, style')) continue;
     const st = getComputedStyle(el), range = document.createRange(), [r, g, b, a = 1] = st.color.match(/[\d.]+/g).map(Number);
     if (st.visibility === 'hidden') continue;
     range.selectNodeContents(n);
@@ -1381,17 +1381,55 @@ FLOWS.push(['activity: sport filters; a lift shows its sets and exercises withou
   await tap(page, '#avHistClear');
   const s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
   await tap(page, '[data-ride="hevy_a"]');
-  await page.locator('.av-ride-detail .exercise-list').waitFor();
+  await page.locator('.av-ride-detail .av-lift').waitFor();
   assert.equal(await page.locator('.av-topbar .av-title').textContent(), 'Strength');
   assert.equal(await page.locator('#modalRideTitle').textContent(), 'Lower body strength');
   const text = await page.locator('.av-ride-detail').innerText();
-  assert.match(text.replace(/\s+/g, ' '), /16.*9,840 kg/); assert.match(text, /Squat \(Barbell\): 4 x 5 @ 100 kg/);
+  assert.match(text.replace(/\s+/g, ' '), /Volume 9,840 ?kg.*Sets 16/); assert.equal(await page.locator('.av-lift .av-set-group[aria-label="4 sets of 5 reps at 100 kg"] .av-set').count(), 4, 'every set is a tile');
+  assert.doesNotMatch(text, /4 x 5 @/, 'no lines of text to read the sets from');
   assert.match(await page.locator('.av-bar-card svg').getAttribute('aria-label'), /100 kg: 25, 15 kg on each side/);
   assert.match((await page.locator('.av-bar-text').innerText()).replace(/\s+/g, ' '), /100 ?kg × 5 Squat/);
   assert.doesNotMatch(text, /--|Upload unavailable|MMP/, 'nothing empty and nothing about cycling');
   await tap(page, '.av-topbar .av-back');
   await tap(page, '[data-ride="strava_b"]');
   assert.equal(await page.locator('.av-topbar .av-title').textContent(), 'Run');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+}]);
+
+FLOWS.push(['activity: a tap on a figure explains it, a ride\'s analysis waits in a list, and it all fits a small phone', async (browser) => {
+  const page = await openPhone(browser);
+  await page.evaluate(() => {
+    const samples = Array.from({ length: 2400 }, (_, t) => { const hard = t % 600 >= 300; return { t, power: (hard ? 240 : 120) + (t * 7) % 9, target: hard ? 240 : 120, cadence: 86 + t % 5, hr: hard ? 158 : 126, speed: 31 }; });
+    app.completedWorkouts.unshift({ id: 'ride_steps', source: 'APEX VELO Cockpit', activityType: 'ride', title: '4 × 5 min', date: new Date(Date.now() - 36e5).toISOString(), duration: 2400, distanceKm: 20.7, avgWatts: 184, maxWatts: 248, np: 201, if: 0.8, tss: 43, kj: 442, avgHr: 142, maxHr: 158, avgCadence: 88, maxCadence: 90, samples });
+    ApexNative.shell.go('history/ride_steps');
+  });
+  await page.locator('.av-act-top').waitFor();
+  assert.equal(await page.locator('.av-act-main > *').count(), 3);
+  const figs = page.locator('.av-act-fig'), seen = page.locator('.av-act-fig:visible'), total = await figs.count();
+  assert.ok(total > 9, 'a ride with power has many figures'); assert.equal(await seen.count(), 6, 'the first six are in sight');
+  await tap(page, '.av-act-fig >> nth=0');
+  assert.equal(await page.locator('.av-act-tip').innerText(), await figs.first().getAttribute('data-tip'));
+  await tap(page, '.av-act-fig >> nth=4');
+  assert.equal(await page.locator('.av-act-tip').count(), 1, 'one explanation at a time');
+  assert.equal(await page.locator('.av-act-fig[aria-expanded="true"]').count(), 1);
+  await tap(page, '.av-act-fig >> nth=4');
+  assert.equal(await page.locator('.av-act-tip').count(), 0, 'a second tap closes it');
+  await tap(page, '[data-av-figs]');
+  assert.equal(await seen.count(), total); assert.match(await page.locator('[data-av-figs]').innerText(), /Fewer/);
+  await tap(page, '[data-av-figs]');
+  assert.equal(await seen.count(), 6); assert.equal(await page.locator('[data-av-figs]').innerText(), `All ${total} figures`);
+
+  const names = await page.locator('.av-act-depth summary').allInnerTexts();
+  for (const n of ['Power analysis', 'Pacing and recovery', 'Power curve', 'Power distribution', 'Every interval']) assert.ok(names.includes(n), `${n} in ${names}`);
+  assert.equal(await page.locator('.av-act-depth .review-block:visible').count(), 0, 'closed at first');
+  assert.ok(await page.locator('#rideLanesCanvas, .ride-lanes, #modalRideDetails > .review-block').first().isVisible(), 'the plot stays in sight');
+  await page.setViewportSize({ width: 340, height: 740 });
+  for (const d of await page.locator('.av-act-depth summary').all()) { await d.scrollIntoViewIfNeeded(); await d.tap(); }
+  await page.waitForFunction(() => [...document.querySelectorAll('.av-act-depth canvas')].every((c) => c.clientWidth > 200 && c.clientWidth <= c.parentNode.clientWidth));
+  const table = await page.evaluate(() => { const b = document.querySelector('.av-act-depth .table-scroll'); return { wide: b.scrollWidth - b.clientWidth, cols: b.querySelectorAll('th').length }; });
+  assert.deepEqual(table, { wide: 0, cols: 7 }, 'every column of the intervals is in sight');
+  const s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
   assert.deepEqual(page.errors, []);
   await page.context().close();
 }]);
@@ -1499,7 +1537,7 @@ FLOWS.push(['my training: made in one page; Today, Train and the coach show its 
   // Its text on the landscape, under every sky.
   for (const sky of ['dawn', 'day', 'dusk', 'night']) {
     await page.evaluate((k) => { ApexNative.scene.choice = k; }, sky);
-    for (const r of ['train/my', 'train/my/settings', 'train/plan', 'ride']) {
+    for (const r of ['train/my', 'train/my/week', 'train/my/goals', 'train/my/settings', 'train/plan', 'ride']) {
       await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
       const texts = await page.evaluate(SKY_TEXTS);
       assert.ok(texts.length, `${r} has text on the landscape`);
@@ -1510,12 +1548,18 @@ FLOWS.push(['my training: made in one page; Today, Train and the coach show its 
   assert.match(await page.locator('#avPlanDay').innerText(), /squat focus/);
   await tap(page, '#avPlanOpen'); assert.equal(await route(page), 'train/my');
   // Another day's session opens under its day.
+  assert.deepEqual(await page.locator('.av-subnav button').allInnerTexts(), ['Today', 'Week', 'Goals'], 'the weekly rules have no year to show');
+  await tap(page, '[data-av-seg="train/my/week"]');
   const other = page.locator('.av-tr-item[data-tr="open"]').last();
   await other.scrollIntoViewIfNeeded(); await other.tap();
   assert.ok(await page.locator('.tr-detail').isVisible());
   s = await sweep(page); assert.deepEqual(s.small, []); assert.ok(s.overflowX <= 0);
-  // Ill: the day turns into rest here and on Today, and what was planned can still be done.
-  await tap(page, '[data-tr="issue"][data-v="ill"]');
+  // Ill: the day turns into rest here and on Today, and what was planned can still be done. The answered check-in is one line.
+  await tap(page, '[data-av-seg="train/my"]');
+  assert.match(await page.locator('.av-tr-check summary').innerText(), /Check-in[\s\S]*Good · legs: fresh/);
+  assert.ok(!(await page.locator('[data-tr="feel"]').first().isVisible()));
+  await tap(page, '.av-tr-check summary'); await tap(page, '[data-tr="issue"][data-v="ill"]');
+  assert.ok(await page.locator('[data-tr="legs"]').first().isVisible(), 'it stays open while it is filled in');
   assert.match(await page.locator('.av-tr-session').first().innerText(), /Rest today[\s\S]*You are ill/);
   await page.evaluate(() => ApexNative.shell.go('ride'));
   assert.match(await page.locator('.av-plan').first().innerText(), /Rest today/);
@@ -1612,15 +1656,17 @@ FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed o
     page = await openPhone(browser);
     await seedYear(page, { sport, weeksAgo: sport === 'event' ? 11 : 2 });
     assert.match(await page.locator('.av-plan').first().innerText(), words, `Today: ${sport}`);
-    for (const r of ['ride', 'train/plan', 'train/my', 'train/my/settings', 'train/coach']) {
+    for (const r of ['ride', 'train/plan', 'train/my', 'train/my/week', 'train/my/plan', 'train/my/goals', 'train/my/settings', 'train/coach']) {
       await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r);
       s = await sweep(page); assert.deepEqual(s.small, [], `${sport}, ${r}`); assert.ok(s.overflowX <= 0, `${sport}, ${r}: no sideways scroll`);
     }
     await page.evaluate(() => ApexNative.shell.go('train/my'));
     assert.match(await page.locator('.av-tr-session').first().innerText(), words, `My Training: ${sport}`);
+    await tap(page, '[data-av-seg="train/my/plan"]');
     assert.ok(await page.locator('#trYear').isVisible()); assert.ok(await page.locator('#trCoach').isVisible());
+    await tap(page, '[data-av-seg="train/my"]');
     await screenshot(page, `my-plan-${sport}`);
-    for (const sky of sport === 'lift' ? ['dawn', 'day', 'dusk', 'night'] : ['day']) for (const r of ['train/my', 'ride']) {
+    for (const sky of sport === 'lift' ? ['dawn', 'day', 'dusk', 'night'] : ['day']) for (const r of ['train/my', 'train/my/plan', 'ride']) {
       await page.evaluate(({ k, to }) => { ApexNative.scene.choice = k; ApexNative.shell.go(to); scrollTo(0, 0); }, { k: sky, to: r });
       await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
       assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sport}, ${sky}, ${r}: readable`);
@@ -1636,7 +1682,7 @@ FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed o
     }
     if (sport === 'lift') {
       // The coach, without an AI key: a few plain words become a change that waits for a yes.
-      await page.evaluate(() => ApexNative.shell.go('train/my'));
+      await page.evaluate(() => ApexNative.shell.go('train/my/plan'));
       await page.locator('#trCoachWords').fill('This week is very busy');
       await tap(page, '#trCoachForm [type="submit"]');
       const offer = page.locator('#trCoach .av-tr-sg', { hasText: 'easier' }); await offer.waitFor();
@@ -1654,6 +1700,125 @@ FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed o
     assert.deepEqual(page.errors, []);
     await page.context().close();
   }
+}]);
+
+/** Everything the one long page of My Training had, and the part that has it now: [what, route, selector, tap first]. */
+const MY_PARITY = [
+  ['today: the session, leave it out', 'train/my', '.av-tr-session [data-tr="skip"]'],
+  ['today: how it feels', 'train/my', '[data-tr="feel"][data-v="3"]', '.av-tr-check:not([open]) > summary'],
+  ['today: leg soreness', 'train/my', '[data-tr="legs"][data-v="3"]', '.av-tr-check:not([open]) > summary'],
+  ['today: pain or illness', 'train/my', '[data-tr="issue"][data-v="pain"]', '.av-tr-check:not([open]) > summary'],
+  ['today: weight', 'train/my', '#trWeight', '.av-tr-check:not([open]) > summary'],
+  ['today: protein', 'train/my', '#trProtein', '.av-tr-check:not([open]) > summary'],
+  ['today: ask the coach', 'train/my', '[data-tr="coach"]', '.av-tr-check:not([open]) > summary'],
+  ['settings', 'train/my', '#avTrSettings'],
+  ['week: every day', 'train/my/week', '.av-tr-day:nth-of-type(7)'],
+  ['week: a session', 'train/my/week', '.av-tr-item[data-tr="open"]'],
+  ['week: turn to another', 'train/my/week', '#trNext'],
+  ['week: tiredness left', 'train/my/week', '.av-tr-tired .av-tr-levels'],
+  ['plan: the coach', 'train/my/plan', '#trCoach .tr-say'],
+  ['plan: tell the coach what changed', 'train/my/plan', '#trCoachForm [type="submit"]'],
+  ['plan: undo a change', 'train/my/plan', '#trCoach [data-tr="move-undo"]', '#trCoach .pc-more:not([open]) > summary'],
+  ['plan: the year', 'train/my/plan', '#trYearRange'],
+  ['plan: open a week of it', 'train/my/plan', '[data-tr="plan-week"]'],
+  ['goals: plan and you', 'train/my/goals', '#trYou .tr-goal'],
+  ['goals: strength, weight, protein', 'train/my/goals', '#trGoals .av-tr-boxes'],
+  ['goals: sets per muscle', 'train/my/goals', '#trGoals h4'],
+  ['goals: the research', 'train/my/goals', '.tr-science > summary']
+];
+
+FLOWS.push(['my training: four short parts hold all of it; of two sessions on one day one is left out and put back alone; the Calendar and the year open the week', async (browser) => {
+  const page = await openPhone(browser);
+  await seedYear(page, { sport: 'lift' });
+  // Two sessions a day where the weekly rules and the dated plan share a week, both saved under one id by earlier versions, and changes made by themselves.
+  const { monday, day } = await page.evaluate(() => {
+    const T = VeloTraining, today = app.localDayKey(new Date()), monday = T.mondayOf(today), t = app.trainingState(), w = t.weeks[monday];
+    const day = T.addDays(monday, T.dow(today) === 6 ? 5 : 6), last = w.sessions.find((s) => s.sport === 'ride' && s.year), own = { ...last, id: `${monday}_easy`, date: day, skipped: false };
+    const rule = { id: `${monday}_easy`, date: day, sport: 'run', kind: 'run', title: 'Easy run of the rules', min: 30 };
+    const sessions = [...w.sessions.filter((s) => s !== last && s.date !== day), rule, own];
+    const moves = Object.fromEntries([1, 2, 3, 4].map((n) => [`probe_${n}`, { day: today, at: n, monday, title: `Change ${n}`, reason: 'A probe.', was: [] }]));
+    localStorage.setItem(T.KEY, JSON.stringify({ ...T.compact(t, today), weeks: { ...t.weeks, [monday]: { ...w, sessions } }, moves, log: { [today]: { feel: 3, legs: 1, at: 1 } } }));
+    app._training = null; ApexNative.shell.go('you');
+    return { monday, day };
+  });
+  const missing = [];
+  for (const [what, r, sel, first] of MY_PARITY) {
+    await page.evaluate((to) => { ApexNative.shell.go('you'); ApexNative.shell.go(to); }, r);
+    if (first && await page.locator(first).count()) await tap(page, first);
+    const loc = page.locator(sel).first();
+    if (!((await loc.count()) > 0 && (await loc.isVisible()))) missing.push(`${what} (${r}: ${sel})`);
+    assert.ok((await sweep(page)).overflowX <= 0, what);
+  }
+  assert.deepEqual(missing, [], 'missing from My Training');
+  for (const [r, screens] of [['train/my', 2], ['train/my/week', 2.2], ['train/my/plan', 2.4], ['train/my/goals', 2.6]]) {
+    await page.evaluate((to) => { ApexNative.shell.go('you'); ApexNative.shell.go(to); }, r);
+    const h = await page.evaluate(() => document.documentElement.scrollHeight);
+    assert.ok(h <= 852 * screens, `${r} is ${h} px, over ${screens} screens`);
+  }
+
+  // Two sessions on one day: each is its own.
+  await page.evaluate(() => ApexNative.shell.go('train/my/week'));
+  const both = () => page.evaluate(({ monday, day }) => app.trainingState().weeks[monday].sessions.filter((s) => s.date === day).map((s) => [s.sport, !!s.skipped]).sort(), { monday, day });
+  const run = page.locator('.av-tr-item', { hasText: 'Easy run of the rules' });
+  assert.deepEqual(await both(), [['ride', false], ['run', false]]);
+  await run.tap(); await tap(page, '.tr-detail [data-tr="skip"][data-v="1"]');
+  assert.deepEqual(await both(), [['ride', false], ['run', true]], 'only the run is left out');
+  assert.match(await run.innerText(), /Skipped/); assert.equal(await page.locator('.av-tr-item.skipped').count(), 1);
+  await tap(page, '.tr-detail [data-tr="skip"][data-v="0"]');
+  assert.deepEqual(await both(), [['ride', false], ['run', false]], 'and put back alone');
+
+  // Deleting one takes only that one out; Undo and the list of deleted sessions bring it back.
+  const gone = () => page.evaluate(({ monday }) => app.trainingState().weeks[monday].sessions.filter((s) => s.removed).map((s) => s.title), { monday });
+  await tap(page, '.tr-detail [data-tr="delete"]');
+  assert.deepEqual(await gone(), ['Easy run of the rules']); assert.equal(await run.count(), 0);
+  assert.match(await page.locator('.toast-msg', { hasText: 'Deleted:' }).last().innerText(), /Easy run of the rules on \w+day, \w+ \d+/);
+  await page.locator('.toast-action').last().tap();
+  assert.deepEqual(await gone(), []); assert.equal(await run.count(), 1);
+  if (!(await page.locator('.tr-detail').count())) await run.tap();
+  await tap(page, '.tr-detail [data-tr="delete"]'); await tap(page, '.tr-removed > summary');
+  let sw = await sweep(page); assert.deepEqual(sw.small, []); assert.ok(sw.overflowX <= 0);
+  await tap(page, '.tr-removed [data-tr="undelete"]');
+  assert.deepEqual(await gone(), []); assert.equal(await run.count(), 1);
+
+  // The same from the Calendar: every planned session of the week has its own Delete, big enough for a finger.
+  await page.evaluate(({ day }) => { ApexNative.shell.go('train/calendar'); app.showCalendarWeek(day); }, { day });
+  const del = page.locator('.pc-wrap', { hasText: 'Easy run of the rules' }).locator('[data-plan-del]').first();
+  await del.scrollIntoViewIfNeeded();
+  const box = await del.boundingBox(); assert.ok(box.width >= 44 && box.height >= 44, JSON.stringify(box));
+  sw = await sweep(page); assert.deepEqual(sw.small, []); assert.ok(sw.overflowX <= 0);
+  await del.tap();
+  assert.deepEqual(await gone(), ['Easy run of the rules']); assert.equal(await route(page), 'train/calendar', 'it deletes, it does not open the session');
+  assert.equal(await page.locator('.pc-wrap', { hasText: 'Easy run of the rules' }).count(), 0);
+  await page.locator('.toast-action').last().tap(); assert.deepEqual(await gone(), []);
+  await page.evaluate(() => ApexNative.shell.go('train/my/week'));
+
+  // Undo keeps the list open and takes one change back.
+  await tap(page, '[data-av-seg="train/my/plan"]'); await tap(page, '#trCoach .pc-more > summary');
+  const undo = page.locator('#trCoach [data-tr="move-undo"]'), n = await undo.count();
+  assert.ok(n >= 4); await undo.first().tap();
+  assert.equal(await undo.count(), n - 1); assert.ok(await undo.first().isVisible(), 'the list is still open');
+
+  // The year opens a week in the Week part; Back from the settings returns to the part they were opened from.
+  await tap(page, '[data-tr="plan-week"]'); assert.equal(await route(page), 'train/my/week'); assert.ok(await page.locator('#trWeek').isVisible());
+  await tap(page, '[data-av-seg="train/my/goals"]'); await tap(page, '#avTrSettings'); assert.equal(await route(page), 'train/my/settings');
+  await back(page); assert.equal(await route(page), 'train/my/goals'); await back(page); assert.equal(await route(page), 'train/plan');
+  // A far week that was looked at is not where Week starts the next time; a new day asks how the rider feels, on a page left open too.
+  await page.evaluate(() => { ApexNative.shell.go('train/my/week'); app._trWeek = 5; app.renderTraining(); });
+  assert.match(await page.locator('#trWeek h3').innerText(), /Week of/);
+  await tap(page, '[data-av-seg="train/my"]');
+  assert.equal(await page.locator('.av-tr-check[open]').count(), 0, 'answered today');
+  await page.evaluate(() => { app.saveTraining({ ...app.trainingState(), log: {} }); ApexNative.training.checkDay = 'yesterday'; app.renderTraining(); });
+  assert.equal(await page.locator('.av-tr-check[open]').count(), 1);
+  await tap(page, '[data-av-seg="train/my/week"]'); assert.match(await page.locator('#trWeek h3').innerText(), /This week/);
+  // A session in the Calendar opens in its week, of the rider's plan and of the weekly rules.
+  for (const title of ['Easy run of the rules', null]) {
+    await page.evaluate(({ day }) => { ApexNative.shell.go('train/calendar'); app.showCalendarWeek(day); }, { day });
+    const card = page.locator(`[data-training][data-date="${day}"]`, title ? { hasText: title } : { hasNotText: 'Easy run of the rules' }).first();
+    await card.scrollIntoViewIfNeeded(); await card.tap();
+    assert.equal(await route(page), 'train/my/week'); assert.ok(await page.locator('.tr-detail').isVisible(), title || 'the plan');
+  }
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
 }]);
 
 if (require.main === module) {

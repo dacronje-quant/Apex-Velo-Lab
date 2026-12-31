@@ -2,7 +2,7 @@
 // so it is always the same version as the PC app. What it changes is in docs/IPHONE-APP.md.
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 
-const STYLES = ['apex-native', 'apex-shell', 'apex-ride', 'apex-train', 'apex-progress', 'apex-polish', 'apex-scene', 'apex-training', 'companion'];
+const STYLES = ['apex-native', 'apex-shell', 'apex-ride', 'apex-train', 'apex-progress', 'apex-polish', 'apex-scene', 'apex-training', 'apex-activity', 'companion'];
 
 function swap(html, from, to) {
   if (!html.includes(from)) throw new Error(`iphone-page: "${from}" is not in index.html any more - update scripts/iphone-page.cjs`);

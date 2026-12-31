@@ -13,6 +13,9 @@ const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></s
 const KEYS = { lift: 'strength', ride: 'ride', run: 'run' };
 const NAMES = { lift: 'Lifting', ride: 'Riding', run: 'Running' };
 const FIRST = { lift: 0, ride: 1, run: 2 }; // two sessions on one day: lift first, as the plan's research says
+// The page in four parts, one thumb apart: what to do now, the days, the plan and its coach, and how far the rider is.
+const PARTS = [{ route: 'train/my', label: 'Today' }, { route: 'train/my/week', label: 'Week' }, { route: 'train/my/plan', label: 'Plan' }, { route: 'train/my/goals', label: 'Goals' }];
+const FEEL = ['Very tired', 'Tired', 'Normal', 'Good', 'Great'], LEGS = ['Fresh', 'Slight', 'Some', 'Sore', 'Very sore'];
 const GOALS = { muscle: ['i-dumbbell', 'strength'], strength: ['i-trophy', 'strength'], ftp: ['i-av-bike', 'ride'], run: ['i-av-run', 'run'] };
 
 /** The sport of a planned session (js/velo-training.js says lift, ride, run) as native-sport.js describes it. */
@@ -59,9 +62,18 @@ export class MyTraining {
   constructor({ shell, win = window }) {
     this.shell = shell; this.win = win; this.doc = win.document;
     const gear = () => (this.on ? shell.button({ icon: 'i-gear', label: 'Plan settings', id: 'avTrSettings', onClick: () => shell.go('train/my/settings') }) : null);
-    shell.registerPage('train/my', { title: 'My Training', view: 'training', parent: 'train/plan', actions: gear });
+    this.checkOpen = null; this.part = 'train/my';
+    for (const { route } of PARTS) shell.registerPage(route, {
+      title: 'My Training', view: 'training', parent: 'train/plan', actions: gear, seg: () => this.parts(),
+      mount: () => {
+        this.part = route;
+        if (route === 'train/my' && this.app) this.app._trWeek = this.app._trOpen = null; // Week then starts at this week again
+        if (route !== 'train/my' && this.app && !this.parts().some((p) => p.route === route)) shell.go('train/my', { replace: true }); // a saved link, and the plan has ended
+      },
+      unmount: () => { this.checkOpen = null; this.pointsOpen = false; if (this.app) this.app._movesOpen = false; } // folded again on the next visit
+    });
     shell.registerPage('train/my/settings', {
-      title: 'Plan settings', view: 'training', parent: 'train/my',
+      title: 'Plan settings', view: 'training', parent: () => this.part,
       mount: () => { this.editing = true; if (this.app) this.app._trSettings = true; },
       unmount: () => { this.editing = false; if (this.app) this.app._trSettings = false; }
     });
@@ -77,7 +89,7 @@ export class MyTraining {
   install() {
     const app = this.app, view = this.doc.getElementById('view-training');
     if (!view || !this.T || !app.trainingNow) return;
-    this.shared = { detail: app.trainingDetailHtml, hevy: app.trainingHevyButton, save: app.saveTrainingOptions, card: app.coachLiftCardHtml };
+    this.shared = { detail: app.trainingDetailHtml, hevy: app.trainingHevyButton, save: app.saveTrainingOptions, card: app.coachLiftCardHtml, points: app.coachPointsHtml, moves: app.planMovesHtml, session: app.openPlanSession, review: app.reviewCardAction };
     Object.assign(app, {
       sportColors: Object.fromEntries(Object.entries(KEYS).map(([k, s]) => [k, SPORTS[s].color])),
       renderTraining: () => this.render(),
@@ -88,17 +100,33 @@ export class MyTraining {
       trainingDoneHtml: (a, state) => this.done(a, state),
       trainingSuggestionHtml: (s) => this.suggestion(s),
       trainingProgressHtml: (state, env) => this.goals(state, env),
+      // What asks for attention stands open; the rest of the coach's findings and a long list of changes are a tap away.
+      coachPointsHtml: (points) => {
+        const now = points.filter((p) => p.tone === 'watch'), more = points.filter((p) => p.tone !== 'watch'), html = (list) => this.shared.points.call(app, list);
+        return points.length < 3 || more.length < 2 ? html(points) : `${html(now)}<details class="tr-why av-tr-points"${this.pointsOpen ? ' open' : ''}><summary>${now.length ? `${more.length} more from the coach` : `${more.length} notes from the coach`}</summary>${html(more)}</details>`;
+      },
+      planMovesHtml: (state, env) => { const few = this.win.VeloPlanTrack && this.win.VeloPlanTrack.made(state, env.today).length < 3; return this.shared.moves.call(app, state, env, few ? {} : { show: 0, more: (n) => `${n} changes made for you` }); },
+      // A session or a week is opened from the Calendar, the coach or the year: that is the Week part.
+      openPlanSession: (id, date) => { this.shell.go('train/my/week'); this.shared.session.call(app, id, date); this.show(id); },
+      reviewCardAction: (act, m, el) => { if (act !== 'review-open') return this.shared.review.call(app, act, m, el); app._trWeek = 0; this.shell.go('train/my/week'); },
       // The coach's lifting card shows its exercises as My Training does, under the heaviest bar.
       coachLiftCardHtml: (m, i) => this.shared.card.call(app, m, i).replace(/<ul class="tr-lifts cc-lifts">[\s\S]*?<\/ul>/, () => { const bar = this.topBarbell(m.lift.rows); return (bar ? this.barHtml(bar) : '') + this.lifts(m.lift.rows); }),
       saveTrainingOptions: () => { this.shared.save.call(app); if (this.app.trainingState().startedAt) this.win.scrollTo(0, 0); }
     });
     // A planned ride starts at once here, as everywhere on the phone; the count buttons fill the form's hidden fields.
     view.addEventListener('click', (e) => {
-      const load = e.target.closest('[data-tr="load"]'), count = e.target.closest('[data-av-count]');
+      const load = e.target.closest('[data-tr="load"]'), count = e.target.closest('[data-av-count]'), part = e.target.closest('[data-av-part]');
       if (load) { e.stopPropagation(); this.startRide(load.dataset.id); }
+      if (part) this.shell.go(part.dataset.avPart);
+      if (e.target.closest('[data-tr="plan-week"]')) this.shell.go('train/my/week'); // js/app-year-plan.js then turns to the week
       if (!count) return;
       this.doc.getElementById(count.dataset.avCount).value = count.dataset.v;
       for (const b of count.parentNode.children) { b.classList.toggle('active', b === count); b.setAttribute('aria-pressed', String(b === count)); }
+    }, true);
+    // Drawn again after every answer, so what the rider folded or opened has to be remembered.
+    view.addEventListener('toggle', (e) => {
+      if (e.target.matches('.av-tr-check') && this.shell.current.route === 'train/my') this.checkOpen = e.target.open;
+      if (e.target.matches('.av-tr-points')) this.pointsOpen = e.target.open;
     }, true);
     const cur = this.shell.current;
     if (cur && cur.page.view === 'training') { this.render(); this.shell.renderTopbar(cur.page, cur.params); }
@@ -123,12 +151,26 @@ export class MyTraining {
     if (tab) tab.ride((app) => app.loadTrainingRide(id));
   }
 
+  /** The parts this plan has: none before there is one, no Plan part for the weekly rules (they have no year and no coach's review). */
+  parts() {
+    const app = this.app;
+    if (!this.on || !this.T) return [];
+    const state = app.trainingState(), plan = this.T.year(state);
+    return state.follow && !plan ? [] : PARTS.filter((p) => plan || p.route !== 'train/my/plan');
+  }
+
+  /** Brings an open session into sight, or the top of the week. */
+  show(id) {
+    const open = id && this.doc.querySelector('#view-training .tr-detail');
+    if (open) open.previousElementSibling.scrollIntoView({ block: 'center' }); else this.win.scrollTo(0, 0);
+  }
+
   /** Opens the page; `id`: with that session open in its week. */
   open(id = null) {
     const app = this.app;
     if (app) { app._trOpen = id; app._trWeek = id ? 0 : null; if (id && this.now() && !this.now().week.sessions.some((s) => s.id === id)) app._trWeek = 1; }
-    this.shell.go('train/my');
-    if (id) this.doc.querySelector('#view-training .tr-detail')?.previousElementSibling.scrollIntoView({ block: 'center' });
+    this.shell.go(id ? 'train/my/week' : 'train/my');
+    if (id) this.show(id);
   }
 
   // ------------------------------------------------------------------------ what the plan holds, for the other tabs --
@@ -249,7 +291,7 @@ export class MyTraining {
     const root = this.doc.getElementById('trainingBody'), app = this.app, cur = this.shell.current;
     if (!root || !cur) return;
     // The app only knows an open or a closed form; here the form is a page of its own, so Back closes it.
-    if (app._trSettings && cur.route === 'train/my' && this.on) { this.shell.go('train/my/settings'); return; }
+    if (app._trSettings && cur.route !== 'train/my/settings' && this.on) { this.shell.go('train/my/settings'); return; }
     if (this.editing && !app._trSettings) { this.shell.go('train/my', { replace: true }); return; }
     const { state, env } = app.trainingNow(), on = this.on, form = !on || cur.route === 'train/my/settings';
     const focusId = root.contains(this.doc.activeElement) ? this.doc.activeElement.id : '';
@@ -259,17 +301,22 @@ export class MyTraining {
     else if (form && plan) root.innerHTML = this.hero('Your plan', 'It follows what you really do.') + file + (app.trainingUsesForm(state, env) ? this.form(state, env) : '');
     else if (form) root.innerHTML = this.hero(on ? 'Shape your plan' : 'Lift, ride and run', on ? 'What you already did this week is counted.' : 'One plan for all three. It adjusts to what you really do.') + file + this.form(state, env);
     else {
-      const off = app.trainingWeekOffset(state, env), now = this.now(), week = off ? T.viewWeek(state, T.addDays(now.week.monday, 7 * off), env) : now.week, info = now.week.info;
-      if (plan) {
-        const tip = plan.tips[env.today], width = Math.min(640, this.doc.documentElement.clientWidth) - 68;
-        root.innerHTML = (app._planPreview || app._planError ? file : '') + this.yearHero(now, plan) + this.todayHtml(now) + (tip ? `<section class="card av-tr-tip"><h3>For today</h3><p>${esc(tip)}</p></section>` : '') + this.checkin(state, env)
-          + app.trainingCoachHtml(state, env) + app.trainingYearHtml(state, env, { w: width, h: 210, pad: 46, id: 'avyr' }) + this.week(week, state, env) + app.trainingStandingHtml(state, env) + this.tiredness(env) + this.goals(state, env) + app.trainingWhyHtml();
-        app.maybePlanReview();
+      const now = this.now(), info = now.week.info, part = this.parts().some((p) => p.route === cur.route) ? cur.route : 'train/my';
+      if (part === 'train/my/week') {
+        const off = app.trainingWeekOffset(state, env);
+        root.innerHTML = this.week(off ? T.viewWeek(state, T.addDays(now.week.monday, 7 * off), env) : now.week, state, env) + this.tiredness(env);
+      } else if (part === 'train/my/plan') root.innerHTML = app.trainingCoachHtml(state, env) + app.trainingYearHtml(state, env, { w: Math.min(640, this.doc.documentElement.clientWidth) - 68, h: 210, pad: 46, id: 'avyr' });
+      else if (part === 'train/my/goals') root.innerHTML = (plan ? app.trainingStandingHtml(state, env) : '') + this.goals(state, env) + app.trainingWhyHtml();
+      else if (plan) {
+        const tip = plan.tips[env.today];
+        root.innerHTML = (app._planPreview || app._planError ? file : '') + this.yearHero(now, plan) + this.todayHtml(now) + (tip ? `<section class="card av-tr-tip"><h3>For today</h3><p>${esc(tip)}</p></section>` : '') + this.asks(state, env) + this.checkin(state, env);
       } else root.innerHTML = this.hero(T.FOCUS[state.options.focus].label, `${this.tally(now.week)} this week`, info.over ? 'Plan finished' : `Week ${info.index} of ${info.total}${info.light ? ' · a lighter week' : ''}`)
-        + this.todayHtml(now) + this.checkin(state, env) + this.suggestions(state, env) + this.week(week, state, env) + this.tiredness(env) + this.goals(state, env) + app.trainingWhyHtml();
+        + this.todayHtml(now) + this.suggestions(state, env) + this.checkin(state, env);
+      if (plan) app.maybePlanReview();
     }
     if (focusId) this.doc.getElementById(focusId)?.focus({ preventScroll: true });
-    if (this._on !== on) { this._on = on; if (this.shell.current === cur) this.shell.renderTopbar(cur.page, cur.params); }
+    const chrome = [on, ...this.parts().map((p) => p.route)].join();
+    if (this._chrome !== chrome) { this._chrome = chrome; if (this.shell.current === cur) this.shell.renderTopbar(cur.page, cur.params); }
     const scene = this.win.ApexNative && this.win.ApexNative.scene;
     if (scene && cur.page.view === 'training') scene.update();
   }
@@ -327,7 +374,7 @@ export class MyTraining {
       <div class="btn-row av-tr-actions">
         ${x.sport === 'ride' && !rest ? this.shell.companion ? '<p class="av-note">Start this ride on your PC.</p>' : `<button type="button" class="btn btn-start av-big" data-tr="load" data-id="${esc(s.id)}">${icon('i-play')}Start ride</button>` : hevy}
         ${changed ? '<button type="button" class="btn" data-tr="keep">Do the planned session</button>' : d.undone ? '<button type="button" class="btn" data-tr="keep">Ease it after all</button>' : ''}
-        ${!s.block ? `<button type="button" class="btn" data-tr="skip" data-v="1" data-id="${esc(s.id)}">Skip</button>` : ''}
+        ${!s.block ? `<button type="button" class="btn" data-tr="skip" data-v="1" data-id="${esc(s.id)}">Skip</button>${this.app.trainingDeleteButton(s)}` : ''}
       </div>
       ${d.evidence.length ? `<details class="tr-why"><summary>Why</summary><ul>${this.app.trainingEvidenceHtml(d.evidence)}</ul></details>` : ''}</section>`;
   }
@@ -405,20 +452,32 @@ export class MyTraining {
       <span class="av-tr-lift"><b>${esc(workoutName(a.title))}</b><small>Done today</small></span><span class="av-row-figure num">${Math.round(a.min)}<small>min</small></span></button>${rate}</div>`;
   }
 
+  /** The coach waits for a yes: the way to it from Today. */
+  asks(state, env) {
+    const list = this.T.suggestions(state, env), n = list.length;
+    return n ? `<button type="button" class="card av-tr-asks" data-av-part="train/my/plan">${icon('i-sparkles')}<span><b>${n === 1 ? 'The coach suggests a change' : `The coach suggests ${n} changes`}</b><small>${esc(n === 1 ? list[0].title : 'You decide on each one')}</small></span>${icon('i-right')}</button>` : '';
+  }
+
   // ---------------------------------------------------------------------------------------------------- check-in --
 
+  /** Open until both questions are answered; from the next visit it is one line with the answers, a tap from all of it. */
   checkin(state, env) {
     const l = state.log[env.today] || {}, r = env.readiness, known = r && ['green', 'amber', 'red'].includes(r.level);
+    if (this.checkDay !== env.today) { this.checkDay = env.today; this.checkOpen = null; } // left open overnight: a new day asks again
+    if (this.checkOpen === null) this.checkOpen = !(l.feel && l.legs) || !!l.issue;
+    const said = [l.issue ? { pain: 'Pain or injury', ill: 'Ill' }[l.issue] : '', l.feel ? FEEL[l.feel - 1] : '', l.legs ? `legs: ${LEGS[l.legs - 1].toLowerCase()}` : '', l.weight ? `${l.weight} kg` : '', l.protein ? `${l.protein} g protein` : ''].filter(Boolean).join(' · ');
+    const ready = known ? `<b class="av-tr-ready ${r.level}">${esc(r.label)}</b>` : '';
     const scale = (key, label, words, mark) => `<div class="av-tr-q"><span>${label}</span><div class="av-tr-scale ${key}" role="group" aria-label="${label}">${words.map((w, i) => `<button type="button" data-tr="${key}" data-v="${i + 1}" aria-pressed="${l[key] === i + 1}" style="--n:${i}">${mark(i)}<small>${w}</small></button>`).join('')}</div></div>`;
     const issue = (v, text, ic) => `<button type="button" class="btn av-tr-issue" data-tr="issue" data-v="${v}" aria-pressed="${l.issue === v}">${icon(ic)}${text}</button>`;
-    return `<section class="card av-tr-check"><div class="av-tr-head"><h3>Check-in</h3><button type="button" class="btn btn-sm" data-tr="coach">${icon('i-sparkles')}Ask the coach</button></div>
-      <p class="av-note">${known ? `<b class="av-tr-ready ${r.level}">${esc(r.label)}</b> ${esc((r.reasons || []).join('. ') || 'HRV, resting heart rate and sleep look normal for you.')}` : 'No fresh recovery data, so today is judged by how you feel and what you did.'}</p>
-      ${scale('feel', 'How do you feel?', ['Very tired', 'Tired', 'Normal', 'Good', 'Great'], () => '<i><s></s></i>')}
-      ${scale('legs', 'Leg soreness', ['Fresh', 'Slight', 'Some', 'Sore', 'Very sore'], (n) => `<i>${Array.from({ length: 5 }, (_, k) => `<s${k <= n ? ' class="on"' : ''}></s>`).join('')}</i>`)}
+    return `<details class="card av-tr-check"${this.checkOpen ? ' open' : ''}><summary><span><h3>Check-in</h3><small>${[ready, esc(said) || 'How are you today?'].filter(Boolean).join(' · ')}</small></span></summary>
+      <p class="av-note">${known ? `${ready} ${esc((r.reasons || []).join('. ') || 'HRV, resting heart rate and sleep look normal for you.')}` : 'No fresh recovery data, so today is judged by how you feel and what you did.'}</p>
+      ${scale('feel', 'How do you feel?', FEEL, () => '<i><s></s></i>')}
+      ${scale('legs', 'Leg soreness', LEGS, (n) => `<i>${Array.from({ length: 5 }, (_, k) => `<s${k <= n ? ' class="on"' : ''}></s>`).join('')}</i>`)}
       <div class="av-tr-q"><span>Anything wrong?</span><div class="btn-row av-tr-issues" role="group" aria-label="Pain or illness">${issue('pain', 'Pain or injury', 'i-activity')}${issue('ill', 'Ill', 'i-moon')}</div></div>
       ${l.issue ? `<p class="av-note">${l.issue === 'pain' ? 'Pain that lasts more than a few days, or changes how you walk, is worth showing to a physiotherapist.' : 'Rest until you feel well. See a doctor for fever, chest pain or trouble breathing.'}</p>` : ''}
       <div class="av-tr-two"><label class="av-tr-num"><span>Weight</span><input type="number" id="trWeight" data-tr-log="weight" min="30" max="250" step="0.1" inputmode="decimal" value="${l.weight || ''}" placeholder="–" aria-label="Weight in kg"><em>kg</em></label>
-        <label class="av-tr-num"><span>Protein</span><input type="number" id="trProtein" data-tr-log="protein" min="0" max="500" step="1" inputmode="numeric" value="${l.protein || ''}" placeholder="–" aria-label="Protein in grams"><em>g</em></label></div></section>`;
+        <label class="av-tr-num"><span>Protein</span><input type="number" id="trProtein" data-tr-log="protein" min="0" max="500" step="1" inputmode="numeric" value="${l.protein || ''}" placeholder="–" aria-label="Protein in grams"><em>g</em></label></div>
+      <button type="button" class="btn av-tr-ask" data-tr="coach">${icon('i-sparkles')}Ask the coach</button></details>`;
   }
 
   suggestions(state, env) {
@@ -450,7 +509,7 @@ export class MyTraining {
       : `${off > 0 ? 'A preview: planned again from what you do until then' : this.tally(week)}${info.light ? ' · a lighter week' : ''}`;
     return `<section class="card av-tr-weekc" id="trWeek"><div class="av-tr-head"><div><h3>${label}</h3><small>${meta}</small></div>
       <div class="av-tr-nav"><button type="button" class="btn" id="trPrev" data-tr="week" data-v="-1" aria-label="Previous week"${off <= lo ? ' disabled' : ''}>${icon('i-left')}</button><button type="button" class="btn" id="trNext" data-tr="week" data-v="1" aria-label="Next week"${off >= hi ? ' disabled' : ''}>${icon('i-right')}</button></div></div>
-      <div class="tr-week">${days}</div>${Math.abs(off) > 1 ? '<button type="button" class="btn av-tr-back" data-tr="week" data-v="0">Back to this week</button>' : ''}</section>`;
+      <div class="tr-week">${days}</div>${app.trainingRemovedHtml(week)}${Math.abs(off) > 1 ? '<button type="button" class="btn av-tr-back" data-tr="week" data-v="0">Back to this week</button>' : ''}</section>`;
   }
 
   // ------------------------------------------------------------------------------------------- tiredness and goals --

@@ -36,6 +36,8 @@
         this.on(area, 'input', (e) => { if (e.target.matches('[data-pw]')) this.showPlanWeek(Number(e.target.value)); });
         this.on(area, 'pointermove', (e) => { const r = e.pointerType === 'mouse' && e.target.closest('[data-pw]'); if (!r) return; const b = r.getBoundingClientRect(), n = Number(r.max) + 1, i = Math.min(n - 1, Math.max(0, Math.floor((e.clientX - b.left) / b.width * n))); if (Number(r.value) !== i) { r.value = i; this.showPlanWeek(i); } });
       }
+      // Undo draws the list again: it stays open.
+      this.on(document, 'toggle', (e) => { if (e.target.matches && e.target.matches('.pc-more')) this._movesOpen = e.target.open; }, true);
       this.on(document, 'visibilitychange', () => { if (document.visibilityState !== 'visible') return; if (this.activeTab === 'calendar') this.renderCalendarView(); else this.schedulePlanAdjust(); });
       if (!window.__APEX_TEST_MODE__) setTimeout(() => { this._planAdjustReady = true; this.adjustPlan(); }, START_WAIT_MS);
     },
@@ -113,9 +115,9 @@
       const word = { missed: 'Missed', skipped: 'Left out' }[s.status];
       const tip = [`${s.title}, ${Y().hm(s.min)}`, goal && goal !== s.title ? goal : '', word || '', open && s.coach ? s.coach : ''].filter(Boolean).join('\n');
       const more = mini || !open ? '' : `${this.planDetail(s, track).map((l) => `<span class="pc-line">${esc(l)}</span>`).join('')}${s.coach ? `<span class="pc-why">${esc(s.coach)}</span>` : ''}`;
-      return `<button type="button" class="calendar-ride-card planned tr-cal pc-card ${mini ? 'mini' : ''} ${word ? s.status : ''} ${goal ? 'goal' : ''} ${was ? 'changed' : ''}" data-training="${esc(s.id)}" data-date="${s.date}" style="--zc:${S.color}" title="${esc(tip)}">
+      return this.planDeletable(`<button type="button" class="calendar-ride-card planned tr-cal pc-card ${mini ? 'mini' : ''} ${word ? s.status : ''} ${goal ? 'goal' : ''} ${was ? 'changed' : ''}" data-training="${esc(s.id)}" data-date="${s.date}" style="--zc:${S.color}" title="${esc(tip)}">
         ${goal && !mini && goal !== s.title ? `<span class="pc-goal">${icon('trophy')}${esc(goal)}</span>` : ''}<span class="crc-row">${icon(goal ? 'trophy' : S.icon)}<span class="crc-title">${esc(s.title)}</span></span>
-        <span class="crc-meta num">${word || `${Y().hm(s.min)}${was ? ` <s>${Y().hm(was)}</s>` : ''}`}</span>${more}</button>`;
+        <span class="crc-meta num">${word || `${Y().hm(s.min)}${was ? ` <s>${Y().hm(was)}</s>` : ''}`}</span>${more}</button>`, s);
     },
 
     /** Under a recorded activity: the session of the plan it stands for. */
@@ -160,11 +162,11 @@
       const place = unit === 'week' && shown[0] ? [shown[0].n ? `Week ${shown[0].n} of ${last}` : 'First days', blocks[0], shown[0].kind === 'easy' ? 'easier week' : shown[0].kind === 'event' ? 'event week' : ''] : unit === 'month' ? [`${shown.length} weeks`, blocks.join(', then ')] : [`${last} weeks`, `${plan.blocks.length} blocks`];
       const period = { week: 'this week', month: day(from, { month: 'long' }), year: from.slice(0, 4), all: 'the whole plan' }[unit], begun = x.due.n > 0, waits = begun && x.due.n < x.all.n;
       const tile = (name, value, note, bar) => `<div class="pc-stat"><span>${name}</span><b class="num">${value}</b><small>${note}</small>${bar}</div>`;
-      const sports = ['lift', 'ride', 'run'].filter((k) => x.sport[k]).map((k) => { const s = x.sport[k], S = SPORT[k]; return `<li>${icon(S.icon)}<span>${S.name}</span>${meter(begun && s.due ? s.done / s.due : 0, S.color)}<b class="num">${s.due ? `${s.done} of ${s.due}` : `${s.all} ahead`}</b></li>`; }).join('');
+      const sports = ['lift', 'ride', 'run'].filter((k) => x.sport[k]).map((k) => { const s = x.sport[k], S = SPORT[k]; return `<li>${icon(S.icon)}<span>${S.name}</span>${meter(begun && s.due ? s.done / s.due : 0, S.color)}<b class="num">${s.due ? `${s.done} of ${s.due}` : s.open ? `${s.open} ahead` : 'Left out'}</b></li>`; }).join('');
       const lost = [x.missed ? `${x.missed} missed` : '', x.skipped ? `${x.skipped} left out` : '', x.extra.n ? `${x.extra.n} extra` : ''].filter(Boolean).join(', ');
       const stats = `<div class="pc-stats">
-        ${begun ? tile('Sessions done', `${x.done.n} <small>of ${x.due.n}</small>`, [waits ? `so far, ${x.all.n} in ${period}` : '', lost].filter(Boolean).join('. ') || 'Everything done', meter(x.share)) : tile('Sessions planned', x.all.n, `in ${period}`, '')}
-        ${begun ? tile('Time', `${hm(x.done.min)}`, `of ${hm(x.due.min)} planned${waits ? ' so far' : ''}${x.extra.min ? `, and ${hm(x.extra.min)} extra` : ''}`, meter(x.due.min ? x.done.min / x.due.min : 0)) : tile('Time planned', hm(x.all.min), `about ${hm(x.all.min / Math.max(1, unit === 'week' ? 7 : (T().diff([from, start].sort()[1], [to, plan.end].sort()[0]) + 1) / 7))} ${unit === 'week' ? 'a day' : 'a week'}`, '')}
+        ${begun ? tile('Sessions done', `${x.done.n} <small>of ${x.due.n}</small>`, [waits ? `so far, ${x.all.n} in ${period}` : '', lost].filter(Boolean).join('. ') || 'Everything done', meter(x.share)) : tile('Sessions planned', x.open.n, [`in ${period}`, x.skipped ? `${x.skipped} left out` : ''].filter(Boolean).join(', '), '')}
+        ${begun ? tile('Time', `${hm(x.done.min)}`, `of ${hm(x.due.min)} planned${waits ? ' so far' : ''}${x.extra.min ? `, and ${hm(x.extra.min)} extra` : ''}`, meter(x.due.min ? x.done.min / x.due.min : 0)) : tile('Time planned', hm(x.open.min), `about ${hm(x.open.min / Math.max(1, unit === 'week' ? 7 : (T().diff([from, start].sort()[1], [to, plan.end].sort()[0]) + 1) / 7))} ${unit === 'week' ? 'a day' : 'a week'}`, '')}
         <ul class="pc-sports" aria-label="By sport">${sports}</ul></div>`;
       const goals = K().goals(state, env, weeks, 40).filter((g, i) => (now ? i < 3 : g.date >= from && g.date <= to)).slice(0, 4);
       const word = { good: 'On track', watch: 'Needs attention' };
@@ -191,11 +193,15 @@
       return `<label class="tr-switch"><input type="checkbox" data-tr="plan-adjust"${state.follow.adjust ? ' checked' : ''}><span><b>Adjust my plan by itself</b><small>Moves a missed key session to a day that fits, and eases or repeats a week after a break. You can undo every change. Events keep their dates.</small></span></label>`;
     },
 
-    /** The changes made by themselves in the last two weeks, each with its reason and the way back. */
-    planMovesHtml(state, env) {
+    /**
+     * The changes made by themselves in the last two weeks, each with its reason and the way back. The first `show` are
+     * in sight, the others one tap away behind `more(n)`.
+     */
+    planMovesHtml(state, env, { show = 6, more = (n) => `${n} more` } = {}) {
       if (typeof VeloPlanTrack === 'undefined') return '';
-      const monday = T().mondayOf(env.today), list = K().made(state, env.today).slice(0, 6);
-      return list.length ? `<ul class="pc-list pc-moves">${list.map((m) => `<li><div><b>${esc(m.title)}</b><small>${esc(m.reason)}</small></div>${m.monday >= monday ? `<button type="button" class="btn btn-sm" data-tr="move-undo" data-id="${esc(m.key)}" aria-label="${esc(`Undo: ${m.title}`)}">Undo</button>` : ''}</li>`).join('')}</ul>` : '';
+      const monday = T().mondayOf(env.today), list = K().made(state, env.today), rest = list.slice(show);
+      const ul = (a) => (a.length ? `<ul class="pc-list pc-moves">${a.map((m) => `<li><div><b>${esc(m.title)}</b><small>${esc(m.reason)}</small></div>${m.monday >= monday ? `<button type="button" class="btn btn-sm" data-tr="move-undo" data-id="${esc(m.key)}" aria-label="${esc(`Undo: ${m.title}`)}">Undo</button>` : ''}</li>`).join('')}</ul>` : '');
+      return ul(list.slice(0, show)) + (rest.length ? `<details class="tr-why pc-more"${this._movesOpen ? ' open' : ''}><summary>${more(rest.length)}</summary>${ul(rest)}</details>` : '');
     },
 
     // --------------------------------------------------------------- the year --
@@ -204,8 +210,8 @@
       if (!track) return '';
       const { env, weeks } = track, x = K().sum(weeks, from, to, env.today);
       if (!x.all.n) return '';
-      const goals = Y().milestones(track.plan).filter((m) => m.date >= from && m.date <= to);
-      return `<div class="pc-month"><div class="pc-month-row"><span>Plan</span><b class="num">${x.due.n ? `${x.done.n} of ${x.due.n} done${x.due.n < x.all.n ? ' so far' : ''}` : `${x.all.n} sessions, ${hm(x.all.min)}`}</b></div>${meter(x.due.n ? x.share : 0)}${goals.length ? `<small>${goals.map((g) => `${Number(g.date.slice(8))} ${esc(g.title)}`).join(' · ')}</small>` : ''}</div>`;
+      const goals = Y().flags(track.state).filter((m) => m.date >= from && m.date <= to);
+      return `<div class="pc-month"><div class="pc-month-row"><span>Plan</span><b class="num">${x.due.n ? `${x.done.n} of ${x.due.n} done${x.due.n < x.all.n ? ' so far' : ''}` : `${x.open.n} ${x.open.n === 1 ? 'session' : 'sessions'}, ${hm(x.open.min)}`}</b></div>${meter(x.due.n ? x.share : 0)}${goals.length ? `<small>${goals.map((g) => `${Number(g.date.slice(8))} ${esc(g.title)}`).join(' · ')}</small>` : ''}</div>`;
     },
 
     /** Every week of the plan as a bar: the time planned, and how much of it was done. */
@@ -213,7 +219,7 @@
       if (!track) return '';
       const { env, plan, state } = track, list = track.weeks.filter((w) => w.end >= `${year}-01-01` && w.monday <= `${year}-12-31`);
       if (!list.length) return '';
-      const flags = Y().milestones(plan), rows = this._planWeeks = list.map((w) => { const x = K().sum([w], w.monday, w.end, env.today); return { ...w, x, goals: flags.filter((m) => m.monday === w.monday) }; });
+      const flags = Y().flags(state), rows = this._planWeeks = list.map((w) => { const x = K().sum([w], w.monday, w.end, env.today); return { ...w, x, goals: flags.filter((m) => m.monday === w.monday) }; });
       const top = Math.max(1, ...rows.map((w) => Math.max(w.x.all.min, w.x.done.min))) / 60, step = [1, 2, 3, 5, 10, 20].find((s) => top / s <= 4) || 20, max = Math.ceil(top / step) * step, pct = (min) => Math.round(min / 60 / max * 1000) / 10;
       const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step), at = rows.findIndex((w) => w.when === 'now'), i = this._pwWeek = Math.max(0, at);
       // A month is named at the week its first day falls in.

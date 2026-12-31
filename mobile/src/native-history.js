@@ -14,6 +14,7 @@ const pos = (v) => Number(v) > 0;
 import { durationText, workoutName, bigTime } from './native-ui.js';
 import { sportKey, sportTile, activityFacts, mainFigure, figureHtml, countSports } from './native-sport.js';
 import { barbellCard } from './native-barbell.js';
+import { topCard, exercisesCard, onTopCard, fold, plainTitle } from './native-activity.js';
 const PAGE_ROWS = 60;
 const SPORT_TITLES = { ride: 'Ride', strength: 'Strength', run: 'Run', walk: 'Walk', mobility: 'Mobility', other: 'Activity' };
 const ON_STRAVA = new Set(['sent', 'duplicate', 'found', 'imported']);
@@ -265,6 +266,7 @@ export function installHistory(shell, { win = window } = {}) {
   const detail = doc.createElement('div');
   detail.className = 'av-page-body av-ride-detail';
   detail.innerHTML = '<div class="card av-ride-notes" hidden></div>';
+  detail.addEventListener('click', onTopCard);
   let restoreSummary = null;
 
   const renderNotes = (ride) => {
@@ -273,17 +275,29 @@ export function installHistory(shell, { win = window } = {}) {
     n.textContent = (ride && ride.notes) || '';
   };
 
-  /** Its own sky, title and ridge at the top, and for a lift the bar as it was loaded. */
+  /** Its own sky, title and ridge at the top; then the figures of its sport, and for a lift the bar and every set. */
   function dressDetail(root, ride) {
-    const head = root.querySelector('.modal-header');
+    const head = root.querySelector('.modal-header'), body = root.querySelector('#modalRideDetails'), a = app(), lift = sportKey(ride) === 'strength';
     if (head) { head.dataset.avHero = '62'; }
-    root.querySelector('.av-bar-card')?.remove();
-    const bar = sportKey(ride) === 'strength' ? barbellCard(ride.exercises) : '';
-    if (bar && head) head.insertAdjacentHTML('afterend', bar);
+    const old = body && body.querySelector('.inspector-header-stats');
+    if (old && a) {
+      const ctx = { all: a.completedWorkouts || [], profile: a.activeProfile, S: win.VeloStrengthAnalytics, M: win.VeloMetrics,
+        analysis: a.rideAnalysis ? a.rideAnalysis(ride) : null, speed: a.getRideAvgSpeedKmh ? a.getRideAvgSpeedKmh(ride) : 0 };
+      const top = topCard(ride, ctx), block = body.querySelector('.review-block');
+      if (top) old.outerHTML = top + (lift ? barbellCard(ride.exercises) : '');
+      if (sportKey(ride) !== 'ride' && block) {
+        // What was typed with the session, when it is more than its exercises.
+        const said = String(ride.description || '').trim(), notes = said && !(ride.exercises || []).some((l) => said.includes(l)) ? `<section class="card av-act-said"><h3>Notes</h3><p>${esc(said)}</p></section>` : '';
+        block.outerHTML = (lift ? exercisesCard(ride, ctx) : '') + notes;
+      }
+      for (const [i, n] of ['5 s', '1 min', '5 min', '20 min'].entries()) { const l = body.querySelectorAll('.peak-grid .metric-cell-lbl')[i]; if (l) l.textContent = n; }
+      for (const v of body.querySelectorAll('.peak-grid .metric-cell-val')) if (v.firstChild) v.firstChild.textContent = v.firstChild.textContent.replace(/(\d)W$/, '$1\u00a0W');
+      fold(body, win.Chart);
+    }
     win.ApexNative?.scene?.update();
   }
 
-  /** The desktop summary without what says nothing on a phone: empty figures, the sport (it is the title), "not for Strava". */
+  /** The app's summary as a phone page: the figures in one card, without empty ones, and "not for Strava" where it cannot go there. */
   function tidySummary(ride) {
     const root = detail.querySelector('.modal-content');
     if (!root || detailFor !== ride.id) return;
@@ -292,7 +306,7 @@ export function installHistory(shell, { win = window } = {}) {
     const sub = root.querySelector('#modalRideSub');
     if (sub) sub.textContent = [isNaN(d) ? '' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
       isNaN(d) ? '' : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), ride.source].filter(Boolean).join(' · ');
-    for (const cell of root.querySelectorAll('.inspector-header-stats .metric-cell, .peak-grid .metric-cell')) {
+    for (const cell of root.querySelectorAll('.peak-grid .metric-cell')) {
       const value = (cell.querySelector('.metric-cell-val') || cell).textContent.trim();
       if (value === '--') cell.hidden = true;
     }
@@ -302,13 +316,11 @@ export function installHistory(shell, { win = window } = {}) {
       if (m) v.innerHTML = `${esc(m[1])}<small> ${esc(m[2])}</small>`;
     }
     const title = root.querySelector('#modalRideTitle');
-    if (title) setTitle(title, workoutName(ride.title || 'Ride'));
+    if (title) setTitle(title, plainTitle(workoutName(ride.title || 'Ride')));
     for (const grid of root.querySelectorAll('.peak-grid')) grid.hidden = !grid.querySelector('.metric-cell:not([hidden])');
     const noStream = root.querySelector('.summary-only');
     if (noStream) noStream.innerHTML = '<p class="av-note">This activity has no second-by-second data, so there are no charts or peaks.</p>';
     if (sportKey(ride) !== 'ride') {
-      const first = root.querySelector('.inspector-header-stats .metric-cell');
-      if (first) first.hidden = true;
       const a = app();
       const panel = root.querySelector('#rideStravaPanel');
       if (panel) panel.hidden = !(ride.strava && ON_STRAVA.has(ride.strava.state)) && !(a && a.canSendToStrava && a.canSendToStrava(ride));
@@ -405,7 +417,7 @@ export function installHistory(shell, { win = window } = {}) {
     const onRideScreen = () => !!shell.current && /^ride\/(live|cockpit)$/.test(shell.current.route);
     a.showRideSummary = function (record, isNaturalEnd = false) {
       if (isNaturalEnd || onRideScreen() || !record || !findRide(record.id)) return showSummary.call(this, record, isNaturalEnd);
-      if (detailFor === record.id && shell.current && shell.current.page.el === detail) return showSummary.call(this, record);
+      if (detailFor === record.id && shell.current && shell.current.page.el === detail) return Promise.resolve(showSummary.call(this, record)).then(() => tidySummary(record)); // drawn again
       shell.go(rideRoute(record.id), { replace: detailFor != null });
       return undefined;
     };

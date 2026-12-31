@@ -1,33 +1,46 @@
 'use strict';
 /**
- * Curated read-only SQLite query tools for AI coaching (/api/ask).
+ * Curated read-only SQLite query tools for AI coaching (/api/ask, and the plan coach on /api/coach).
  *
- * Exposes 10 bounded, domain-verified tools over the 10 relational analytics tables
- * (ride_metrics, ride_samples, ride_laps, ride_mmp, strength_exercises,
+ * Exposes 10 bounded, domain-verified tools over the 11 relational analytics tables
+ * (ride_metrics, ride_samples, ride_laps, ride_mmp, strength_exercises, gym_sets,
  *  wellness_index, wellness_by_source, health_readings, health_sleep_sessions, health_metric_daily),
- * with adapters for Claude, Gemini, and OpenAI Responses API.
+ * with adapters for Claude, Gemini, and OpenAI Responses API. Every row a tool returns is a stored value, not a
+ * summary; tables travel as column names plus rows (resultText), so an answer holds about twice as many of them.
  */
 const { DatabaseSync } = require('node:sqlite');
 const VeloMetrics = require('../js/velo-metrics.js');
 if (!globalThis.VeloMetrics) globalThis.VeloMetrics = VeloMetrics;
 const VeloPower = require('../js/velo-power.js');
+const VeloStrengthAnalytics = require('../js/velo-strength-ana.js');
 const RawHealth = require('./raw-health.cjs');
+const { RideAnalyticsIndex, ANALYTICS_TABLES } = require('./sqlite-analytics.cjs');
 
 const MAX_RESULT_CHARS = 20000;
-const SQL_MAX_ROWS = 100;
-const SQL_MAX_CHARS = 16000;
+const SQL_MAX_ROWS = 300;
+const SQL_MAX_CHARS = 18000;
+
+/** The columns of every table, read from the schema itself, so custom SQL never has to guess a name. */
+function schemaText() {
+  const db = new DatabaseSync(':memory:');
+  try {
+    new RideAnalyticsIndex(db).initSchema();
+    return ANALYTICS_TABLES.map(t => `${t}(${db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name).filter(c => !/_hash$/.test(c)).join(', ')})`).join('; ');
+  } finally { db.close(); }
+}
 
 const AI_TOOLS_PROMPT = [
   'DATABASE QUERY TOOLS:',
-  'You also have read-only database tools backed by the rider\'s local SQLite analytics tables (all rides, 1 Hz FIT/cockpit/Strava telemetry, FIT laps & ERG workout steps, power-duration curves, Hevy strength exercises, full multi-source daily wellness, and raw timestamped Apple Health / Health Auto Export readings & sleep stages).',
-  'The TRAINING DATA block covers the period selected in the UI at summary level. Whenever a question asks about specific rides, intervals/laps, pacing, cadence fade, HR drift/recovery, W\' matches, pedalling quadrants, elevation/temperature, strength lifts/weights, daily wellness (sleeping HR, SDNN/rMSSD HRV, Baevsky stress, readiness/sleep scores, respiratory rate, SpO2, weight, nutrition), raw 24h/overnight health readings, sleep stages, or dates outside the summary block, call the database tools instead of saying data is missing.',
+  'You also have read-only database tools backed by the rider\'s local SQLite analytics tables (every ride, run, gym session and other activity, 1 Hz FIT/cockpit/Strava telemetry, FIT laps & ERG workout steps, power-duration curves, every single gym set with weight, reps and RPE, full multi-source daily wellness, and raw timestamped Apple Health / Health Auto Export readings & sleep stages).',
+  'What you were given covers a chosen period; the tables hold the whole history, value by value. Look up the exact rows instead of reasoning from totals or averages. Whenever a question asks about specific sessions of any sport, intervals/laps, running pace, pacing, cadence fade, HR drift/recovery, W\' matches, pedalling quadrants, elevation/temperature, lifts, sets, weights and their progress, daily wellness (sleeping HR, SDNN/rMSSD HRV, Baevsky stress, readiness/sleep scores, respiratory rate, SpO2, weight, nutrition), raw 24h/overnight health readings, sleep stages, or dates outside the given period, call the database tools instead of saying data is missing.',
+  'The activity tools are named after rides but cover all sports: search_rides with activity_type run, strength, walk or ride. Use get_strength_history for lifting (every set of every session), run_readonly_sql for anything that joins or counts across tables in one call, such as hard rides within two days of a heavy leg day. Ask for several things in one round when you can. A table in a result is { "columns": [...], "rows": [[...]] }; a value that is null or missing was not recorded.',
   'Prefer get_ride_detail and compare_intervals before get_ride_segment; use get_wellness for daily/weekly wellness summaries and per-source comparisons, get_health_metrics for raw daily/weekly health metric rollups & discovery, and get_health_readings for overnight/24h timestamped readings or sleep-stage hypnograms.'
 ].join('\n');
 
 const TOOL_DEFS = [
   {
     name: 'search_rides',
-    description: 'Search and filter rides or non-cycling activities across the rider\'s full history using indexed SQL metrics.',
+    description: 'Search and filter recorded activities of every sport (rides, runs, gym sessions, walks, other) across the rider\'s full history using indexed SQL metrics; runs and walks come with their pace.',
     parameters: {
       type: 'object',
       properties: {
@@ -46,7 +59,7 @@ const TOOL_DEFS = [
   },
   {
     name: 'get_ride_detail',
-    description: 'Fetch full metrics for one ride (W\' depletion, matches, work above CP, quadrants, zones, decoupling, HR recovery, elevation, temperature, cycling dynamics), all its FIT laps / ERG steps / detected efforts, key MMP bests, and adjacent wellness & strength context.',
+    description: 'Fetch everything stored about one activity: for a gym session every exercise and set, for a run its pace, for a ride full metrics (W\' depletion, matches, work above CP, quadrants, zones, decoupling, HR recovery, elevation, temperature, cycling dynamics), all its FIT laps / ERG steps / detected efforts, key MMP bests, and adjacent wellness & strength context.',
     parameters: {
       type: 'object',
       properties: {
@@ -58,7 +71,7 @@ const TOOL_DEFS = [
   },
   {
     name: 'get_ride_segment',
-    description: 'Query time-bucketed telemetry from 1 Hz samples for any slice of a ride (power, target, HR, cadence, speed, altitude, grade, temperature, L/R balance, torque effectiveness, pedal smoothness).',
+    description: 'Query time-bucketed telemetry from 1 Hz samples for any slice of a ride, or of a run recorded with samples (power, target, HR, cadence, speed, altitude, grade, temperature, L/R balance, torque effectiveness, pedal smoothness).',
     parameters: {
       type: 'object',
       properties: {
@@ -146,25 +159,25 @@ const TOOL_DEFS = [
   },
   {
     name: 'get_strength_history',
-    description: 'Query Hevy / strength sessions and individual exercises (sets, max weight kg, reps, RPE, estimated volume kg, heavy leg day flags).',
+    description: 'Query gym sessions exercise by exercise, newest first, each with every set as it was done ("1x6 @ 60 kg (RPE 6), 2x5 @ 80 kg (RPE 8)"), its volume and best estimated 1RM, and heavy leg day flags.',
     parameters: {
       type: 'object',
       properties: {
         from: { type: 'string', description: 'Start local date inclusive (YYYY-MM-DD).' },
         to: { type: 'string', description: 'End local date inclusive (YYYY-MM-DD).' },
-        exercise: { type: 'string', description: 'Case-insensitive substring of exercise name (e.g. "squat", "deadlift", "bench").' },
+        exercise: { type: 'string', description: 'Case-insensitive substring of exercise name (e.g. "squat", "deadlift", "bench"); spelling variants of the same lift are found together.' },
         leg_only: { type: 'boolean', description: 'If true, only return lower-body/heavy-leg exercises.' },
-        limit: { type: 'integer', description: 'Maximum rows to return (1-80, default 40).' }
+        limit: { type: 'integer', description: 'Maximum exercises to return (1-150, default 60).' }
       }
     }
   },
   {
     name: 'run_readonly_sql',
-    description: 'Run a custom read-only SQL SELECT/WITH query over the 10 analytics tables (ride_metrics, ride_samples, ride_laps, ride_mmp, strength_exercises, wellness_index, wellness_by_source, health_readings, health_sleep_sessions, health_metric_daily). Capped at 100 rows.',
+    description: `Run a custom read-only SQL SELECT/WITH query (SQLite dialect) over the 11 analytics tables. Capped at ${SQL_MAX_ROWS} rows. local_day and day are local dates as text (YYYY-MM-DD); ride_id joins the activity tables, ride_metrics holds every sport (activity_type). gym_sets has one row per set, lift is the exercise name with its spelling variants merged. Columns: ${schemaText()}.`,
     parameters: {
       type: 'object',
       properties: {
-        sql: { type: 'string', description: 'Single read-only SELECT or WITH query referencing only the 10 analytics tables.' }
+        sql: { type: 'string', description: 'Single read-only SELECT or WITH query referencing only the 11 analytics tables.' }
       },
       required: ['sql']
     }
@@ -220,7 +233,8 @@ function handleSearchRides(db, args = {}) {
            ROUND(duration_s / 60.0, 1) AS duration_min, ROUND(COALESCE(distance_m, 0) / 1000.0, 2) AS distance_km,
            elevation_gain_m, avg_watts, max_watts, np, intensity_factor, tss, strength_tss, kj,
            avg_hr, max_hr, avg_cadence, left_bal, avg_temp_c, vi, ef, decoupling_pct, trimp,
-           matches, wbal_max_depletion_pct, compliance_pct, heavy_legs, sample_count, lap_count
+           matches, wbal_max_depletion_pct, compliance_pct, heavy_legs, strength_sets, strength_volume_kg, sample_count, lap_count,
+           CASE WHEN activity_type IN ('run', 'walk') AND distance_m > 0 THEN ROUND(duration_s / 60.0 / (distance_m / 1000.0), 2) END AS min_per_km
     FROM ride_metrics ${wSql}
     ORDER BY ${orderBy}
     LIMIT ?
@@ -257,7 +271,8 @@ function handleGetRideDetail(db, args = {}) {
   const mmp = {};
   for (const m of mmpRows) mmp[VeloPower.durLabel(m.duration_s)] = m.watts;
 
-  const strength = ride.activity_type === 'strength'
+  const strength = ride.activity_type === 'strength' ? exercisesOf(db, 's.ride_id = ?', [ride.ride_id], 60) : [];
+  const lines = ride.activity_type === 'strength' && !strength.length // written in a way no set could be read from
     ? db.prepare('SELECT ex_idx, exercise_name, raw_line, sets_count, max_weight_kg, max_reps, max_rpe, est_volume_kg, is_leg FROM strength_exercises WHERE ride_id = ? ORDER BY ex_idx').all(ride.ride_id)
     : [];
 
@@ -278,7 +293,8 @@ function handleGetRideDetail(db, args = {}) {
   `).all(ride.local_day, ride.local_day);
 
   const { index_hash: _ih, samples_hash: _sh, ...cleanRide } = ride;
-  return { ride: cleanRide, laps, mmp, ...(strength.length ? { strengthExercises: strength } : {}), nearbyWellness: wellness, nearbyStrength };
+  if (['run', 'walk'].includes(ride.activity_type) && ride.distance_m > 0) cleanRide.min_per_km = Math.round(ride.duration_s / 60 / (ride.distance_m / 1000) * 100) / 100;
+  return { ride: cleanRide, laps, mmp, ...(strength.length || lines.length ? { strengthExercises: strength.length ? strength : lines } : {}), nearbyWellness: wellness, nearbyStrength };
 }
 
 function handleGetRideSegment(db, args = {}) {
@@ -669,6 +685,23 @@ function handleGetHealthReadings(db, args = {}) {
   return out;
 }
 
+/** Exercises, newest session first, each with all its sets written out. `where` is about gym_sets s. */
+function exercisesOf(db, where, params, limit) {
+  const rows = db.prepare(`
+    SELECT s.ride_id, s.ex_no, s.local_day, r.title AS workout_title, r.strength_tss, r.heavy_legs, s.exercise_name, s.lift, s.muscle_group,
+           COUNT(*) AS sets_count, MAX(s.weight_kg) AS max_weight_kg, MAX(s.reps) AS max_reps, MAX(s.rpe) AS max_rpe,
+           ROUND(SUM(COALESCE(s.weight_kg, 0) * COALESCE(s.reps, 0)), 1) AS est_volume_kg, MAX(s.est_1rm_kg) AS best_est_1rm_kg
+    FROM gym_sets s
+    JOIN ride_metrics r ON r.ride_id = s.ride_id
+    WHERE ${where}
+    GROUP BY s.ride_id, s.ex_no
+    ORDER BY s.local_day DESC, r.started_ms DESC, s.ex_no ASC
+    LIMIT ?
+  `).all(...params, limit);
+  const sets = db.prepare('SELECT weight_kg AS kg, reps, rpe, label FROM gym_sets WHERE ride_id = ? AND ex_no = ? ORDER BY set_no');
+  return rows.map(({ ex_no: no, ...r }) => ({ ...r, sets: VeloStrengthAnalytics.setsText({ setList: sets.all(r.ride_id, no).map(s => ({ n: 1, kg: s.kg || 0, reps: s.reps || 0, rpe: s.rpe || 0, label: s.label })) }) }));
+}
+
 function handleGetStrengthHistory(db, args = {}) {
   const where = ['1=1'];
   const params = [];
@@ -676,20 +709,12 @@ function handleGetStrengthHistory(db, args = {}) {
   if (from) { where.push('s.local_day >= ?'); params.push(from); }
   if (to) { where.push('s.local_day <= ?'); params.push(to); }
   if (typeof args.exercise === 'string' && args.exercise.trim()) {
-    where.push('LOWER(s.exercise_name) LIKE ?');
-    params.push(`%${args.exercise.trim().toLowerCase()}%`);
+    where.push('(LOWER(s.exercise_name) LIKE ? OR LOWER(s.lift) LIKE ?)');
+    params.push(`%${args.exercise.trim().toLowerCase()}%`, `%${args.exercise.trim().toLowerCase()}%`);
   }
-  if (args.leg_only === true) where.push('s.is_leg = 1');
-  const limit = clampInt(args.limit, 1, 80, 40);
-  const rows = db.prepare(`
-    SELECT s.ride_id, s.local_day, r.title AS workout_title, r.strength_tss, r.heavy_legs,
-           s.exercise_name, s.raw_line, s.sets_count, s.max_weight_kg, s.max_reps, s.max_rpe, s.est_volume_kg, s.is_leg
-    FROM strength_exercises s
-    JOIN ride_metrics r ON r.ride_id = s.ride_id
-    WHERE ${where.join(' AND ')}
-    ORDER BY s.local_day DESC, r.started_ms DESC, s.ex_idx ASC
-    LIMIT ?
-  `).all(...params, limit);
+  if (args.leg_only === true) where.push("(s.muscle_group = 'legs' OR s.lift LIKE '%deadlift%')");
+  const limit = clampInt(args.limit, 1, 150, 60);
+  const rows = exercisesOf(db, where.join(' AND '), params, limit);
   return { count: rows.length, exercises: rows };
 }
 
@@ -711,7 +736,7 @@ function handleRunReadonlySql(store, args = {}) {
   const withoutTrailingSemi = cleaned.replace(/;\s*$/, '');
   if (withoutTrailingSemi.includes(';')) return { error: 'Multiple SQL statements are not permitted.' };
   if (FORBIDDEN_SQL_KW.test(withoutTrailingSemi)) return { error: 'Query contains forbidden write or DDL keyword.' };
-  if (FORBIDDEN_TABLES.test(withoutTrailingSemi)) return { error: 'Query may only reference the 10 analytics tables (ride_metrics, ride_samples, ride_laps, ride_mmp, strength_exercises, wellness_index, wellness_by_source, health_readings, health_sleep_sessions, health_metric_daily).' };
+  if (FORBIDDEN_TABLES.test(withoutTrailingSemi)) return { error: 'Query may only reference the 11 analytics tables (ride_metrics, ride_samples, ride_laps, ride_mmp, strength_exercises, gym_sets, wellness_index, wellness_by_source, health_readings, health_sleep_sessions, health_metric_daily).' };
 
   const roDb = new DatabaseSync(store.file, { readOnly: true });
   try {
@@ -720,7 +745,7 @@ function handleRunReadonlySql(store, args = {}) {
     const truncated = allRows.length > SQL_MAX_ROWS;
     const rows = allRows.slice(0, SQL_MAX_ROWS);
     let out = { rowCount: allRows.length, truncated, rows };
-    while (JSON.stringify(out).length > SQL_MAX_CHARS && out.rows.length > 1) {
+    while (resultText(out).length > SQL_MAX_CHARS && out.rows.length > 1) {
       out.rows = out.rows.slice(0, Math.max(1, Math.floor(out.rows.length * 0.7)));
       out.truncated = true;
     }
@@ -730,13 +755,24 @@ function handleRunReadonlySql(store, args = {}) {
   }
 }
 
+/**
+ * A result as the text the AI reads. A list of rows becomes its column names once and then only the values, without the
+ * columns that are empty in every row. Values that were never recorded are left out.
+ */
+function resultText(result) {
+  const table = (list) => {
+    const columns = [...new Set(list.flatMap(r => Object.keys(r)))].filter(c => list.some(r => r[c] !== null && r[c] !== undefined && r[c] !== ''));
+    return { columns, rows: list.map(r => columns.map(c => r[c] ?? null)) };
+  };
+  return JSON.stringify(result, (key, v) => (Array.isArray(v) && v.length > 1 && v.every(r => r && typeof r === 'object' && !Array.isArray(r)) ? table(v) : v === null ? undefined : v));
+}
+
 function capPayload(obj) {
-  let json = JSON.stringify(obj);
-  if (json.length <= MAX_RESULT_CHARS) return obj;
+  if (resultText(obj).length <= MAX_RESULT_CHARS) return obj;
   const copy = { ...obj };
-  for (const key of ['rides', 'buckets', 'intervals', 'bests', 'days', 'weeks', 'exercises', 'rows', 'laps', 'readings', 'sleepSessions', 'metrics', 'sources']) {
+  for (const key of ['rides', 'buckets', 'intervals', 'bests', 'days', 'weeks', 'exercises', 'strengthExercises', 'rows', 'laps', 'readings', 'sleepSessions', 'metrics', 'sources']) {
     if (Array.isArray(copy[key])) {
-      while (copy[key].length > 1 && JSON.stringify(copy).length > MAX_RESULT_CHARS) {
+      while (copy[key].length > 1 && resultText(copy).length > MAX_RESULT_CHARS) {
         copy[key] = copy[key].slice(0, Math.max(1, Math.floor(copy[key].length * 0.75)));
         copy.truncated = true;
       }
@@ -769,4 +805,4 @@ function executeTool(store, name, args = {}) {
   }
 }
 
-module.exports = { TOOL_DEFS, AI_TOOLS_PROMPT, claudeTools, geminiTools, openaiTools, executeTool };
+module.exports = { TOOL_DEFS, AI_TOOLS_PROMPT, claudeTools, geminiTools, openaiTools, executeTool, resultText };

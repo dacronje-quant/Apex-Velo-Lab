@@ -48,8 +48,7 @@ class VeloPlanTrack {
     let short = now.some((s) => s.role === 'key') ? null : Y.keyShort(state, env); // one shorter interval ride, then on as planned
     for (const w of plan.weeks) {
       if (w.start <= monday) continue;
-      const own = state.weeks[w.start] ? state.weeks[w.start].sessions : Y.sessions(plan, w.start);
-      out.set(w.start, [...own].filter((s) => s.date >= P.from(state)).sort((a, b) => a.date.localeCompare(b.date)).map((s) => {
+      out.set(w.start, T.sessionsOf(state, w.start).filter((s) => !s.removed && s.date >= P.from(state)).sort((a, b) => a.date.localeCompare(b.date)).map((s) => {
         if (s.skipped) return { ...s, status: 'skipped' };
         const x = Y.dose(s, state, { ...env, today: s.date, activities: done }, { short });
         if (s.role === 'key') short = null;
@@ -68,18 +67,20 @@ class VeloPlanTrack {
 
   /**
    * Planned and done between two days. A session belongs to its planned day. `due` are the ones whose day has passed
-   * or that are done already: the fair number to hold `done` against. Minutes are as the plan has them.
+   * or that are done already: the fair number to hold `done` against. `open` leaves out what the rider left out.
+   * Minutes are as the plan has them.
    */
   static sum(weeks, from, to, today) {
     const P = VeloPlanTrack, z = () => ({ n: 0, min: 0 });
-    const out = { all: z(), due: z(), done: z(), missed: 0, skipped: 0, extra: z(), sport: {} };
+    const out = { all: z(), open: z(), due: z(), done: z(), missed: 0, skipped: 0, extra: z(), sport: {} };
     const add = (o, min) => { o.n++; o.min += min; };
     for (const w of weeks) {
       if (w.end < from || w.monday > to) continue;
       for (const s of w.sessions) {
         if (s.date < from || s.date > to) continue;
-        const min = P.planMin(s), sp = out.sport[s.sport] || (out.sport[s.sport] = { all: 0, due: 0, done: 0 });
+        const min = P.planMin(s), sp = out.sport[s.sport] || (out.sport[s.sport] = { all: 0, open: 0, due: 0, done: 0 });
         add(out.all, min); sp.all++;
+        if (s.status !== 'skipped') { add(out.open, min); sp.open++; }
         if (s.date < today || s.status === 'done') { add(out.due, min); sp.due++; }
         if (s.status === 'done') { add(out.done, s.actualMin); sp.done++; } else if (s.status === 'missed') out.missed++; else if (s.status === 'skipped') out.skipped++;
       }
@@ -94,7 +95,7 @@ class VeloPlanTrack {
     const P = VeloPlanTrack, T = P.T, Y = P.Y, plan = T.year(state);
     if (!plan) return [];
     const all = weeks.flatMap((w) => w.sessions), byId = new Map(all.map((s) => [s.id, s]));
-    return Y.milestones(plan).filter((m) => m.date >= env.today && m.date >= P.from(state)).filter((m) => { const s = byId.get(m.id); return !s || (s.status !== 'done' && s.status !== 'skipped'); }).slice(0, count).map((m) => {
+    return Y.flags(state).filter((m) => m.date >= env.today && m.date >= P.from(state)).filter((m) => { const s = byId.get(m.id); return !s || (s.status !== 'done' && s.status !== 'skipped'); }).slice(0, count).map((m) => {
       const s = byId.get(m.id), out = { ...m, date: s ? s.date : m.date, state: '', text: '' };
       if (s && s.role === 'test') {
         const t = plan.targets.find((x) => x.day >= T.addDays(m.date, -10) && x.day <= T.addDays(m.date, 10));
@@ -142,8 +143,10 @@ class VeloPlanTrack {
         : m.back && P.trained(next, env, T.addDays(monday, -7));
       if (late) next = back;
     }
+    // An order of this week the rider undid is not tried again in another way: it stays a suggestion.
+    const kept = Object.entries(next.moves || {}).some(([key, m]) => key.startsWith('order_') && m.monday === monday && m.undone && !m.late);
     for (let i = 0; i < P.MOST; i++) {
-      const sg = T.suggestions(next, env).find(P.own);
+      const sg = T.suggestions(next, env).find((x) => P.own(x) && !(kept && x.key.startsWith('order_')));
       if (!sg) break;
       const was = P.before(next, sg, env.today), first = (sg.changes || [])[0];
       next = T.accept(next, sg, env.today, now);
@@ -155,7 +158,10 @@ class VeloPlanTrack {
   /** More than one session of that week was done after all, so it was no week off. */
   static trained(state, env, monday) { return VeloPlanTrack.Y.tally(state, monday, env).done > 1; }
 
-  /** Puts back what one change replaced. It is not made again, unless it was only `late` news that undid it. */
+  /**
+   * Puts back what one change replaced. It is not made again, unless it was only `late` news that undid it. What the
+   * rider deleted or had added since then stays so.
+   */
   static undo(state, key, now = Date.now(), late = false) {
     const m = state.moves && state.moves[key];
     if (!m || m.undone) return state;
@@ -164,7 +170,9 @@ class VeloPlanTrack {
       const w = weeks[monday], by = new Map(b.sessions.map((s) => [s.id, s]));
       if (!w) continue;
       const { as, of, ...rest } = w;
-      weeks[monday] = b.all ? { ...rest, at: now, sessions: b.sessions } : { ...w, at: now, sessions: w.sessions.map((s) => by.get(s.id) || s) };
+      const back = (s, old) => (old && !!old.removed !== !!s.removed ? { ...old, removed: !!s.removed } : old || s), is = new Map(w.sessions.map((s) => [s.id, s]));
+      weeks[monday] = b.all ? { ...rest, at: now, sessions: [...b.sessions.map((s) => (is.has(s.id) ? back(is.get(s.id), s) : s)), ...w.sessions.filter((s) => s.added && !by.has(s.id))].sort((x, y) => x.date.localeCompare(y.date)) }
+        : { ...w, at: now, sessions: w.sessions.map((s) => back(s, by.get(s.id))) };
     }
     const moves = { ...state.moves, [key]: { ...m, at: now, undone: true, ...(late ? { late: true } : {}) } };
     return { ...state, weeks, moves, dismissed: { ...state.dismissed, [key]: true } };

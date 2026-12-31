@@ -501,7 +501,7 @@ async function migrationFlow(browser, errors) {
   assert.equal(moved.sampleSummary.n, 600, 'the summary was made during the move');
   await page.evaluate(() => app.showRideSummary(app.completedWorkouts.find((r) => r.id === 'ride_before_update')));
   // On the phone the summary opens as the History tab's ride page (src/native-history.js), once the samples are in.
-  await page.waitForFunction(() => ApexNative.shell.current.route === 'history/ride_before_update' && document.querySelector('.av-ride-detail #modalRideDetails .inspector-header-stats'));
+  await page.waitForFunction(() => ApexNative.shell.current.route === 'history/ride_before_update' && document.querySelector('.av-ride-detail #modalRideDetails .av-act-top'));
   assert.deepEqual(await page.evaluate(() => app.completedWorkouts.find((r) => r.id === 'ride_before_update').samples), samples, 'opening the ride loads its exact samples');
   await page.evaluate(() => ApexNative.shell.go('history'));
   assert.equal(phone.db.prepare('SELECT COUNT(*) AS n FROM rides').get().n, 6);

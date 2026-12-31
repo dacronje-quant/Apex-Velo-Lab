@@ -2,10 +2,10 @@
 /**
  * Relational SQLite analytics index for Apex Velo Lab (schema v4).
  *
- * Maintains 10 normalized, queryable tables alongside the canonical JSON `rides`,
+ * Maintains 11 normalized, queryable tables alongside the canonical JSON `rides`,
  * `settings`, and `wellness_days` tables so backups, restores, and mobile sync remain
  * unchanged while SQL queries and AI tools can inspect every ride, 1 Hz sample,
- * lap/interval, MMP curve, strength exercise, merged & per-source wellness day,
+ * lap/interval, MMP curve, strength exercise and single set, merged & per-source wellness day,
  * raw timestamped health reading, sleep session/stage, and daily health rollup directly.
  */
 const crypto = require('node:crypto');
@@ -17,11 +17,13 @@ const VeloInsight = require('../js/velo-insight.js');
 const VeloTrends = require('../js/velo-trends.js');
 const VeloHealth = require('../js/velo-health.js');
 const VeloSync = require('../js/velo-sync.js');
+const VeloStrengthAnalytics = require('../js/velo-strength-ana.js');
 const RawHealth = require('./raw-health.cjs');
 
 const DAY_MS = 86400000;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const INDEXER_VERSION = 'v2'; // v2: drift measured on the steady part of the ride
+const STRENGTH_INDEXER_VERSION = 'v2g1'; // g1: one row per set (gym_sets). Its own version, so rides with their samples are not read again
 const WELLNESS_INDEXER_VERSION = 'v3'; // v3: sleep counted once per night
 const LEG_LIFTS_RE = /squat|dead\s*lift|\brdl\b|romanian|lunge|leg\s*press|hip\s*thrust|step[\s-]*up|bulgarian/i;
 const ANALYTICS_TABLES = [
@@ -30,6 +32,7 @@ const ANALYTICS_TABLES = [
   'ride_laps',
   'ride_mmp',
   'strength_exercises',
+  'gym_sets',
   'wellness_index',
   'wellness_by_source',
   'health_readings',
@@ -388,6 +391,24 @@ class RideAnalyticsIndex {
       CREATE INDEX IF NOT EXISTS idx_strength_ex_name ON strength_exercises(exercise_name, local_day DESC);
       CREATE INDEX IF NOT EXISTS idx_strength_ex_day ON strength_exercises(local_day DESC);
 
+      CREATE TABLE IF NOT EXISTS gym_sets (
+        ride_id TEXT NOT NULL,
+        ex_no INTEGER NOT NULL,
+        set_no INTEGER NOT NULL,
+        local_day TEXT NOT NULL,
+        exercise_name TEXT NOT NULL,
+        lift TEXT NOT NULL,
+        muscle_group TEXT NOT NULL DEFAULT '',
+        weight_kg REAL,
+        reps INTEGER,
+        rpe REAL,
+        est_1rm_kg REAL,
+        label TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (ride_id, ex_no, set_no)
+      ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS idx_gym_sets_lift ON gym_sets(lift, local_day DESC);
+      CREATE INDEX IF NOT EXISTS idx_gym_sets_day ON gym_sets(local_day DESC);
+
       CREATE TABLE IF NOT EXISTS wellness_index (
         day TEXT PRIMARY KEY,
         rhr REAL,
@@ -553,6 +574,8 @@ class RideAnalyticsIndex {
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
       insertMmp: this.db.prepare('INSERT INTO ride_mmp (ride_id, duration_s, watts) VALUES (?,?,?)'),
       insertStrength: this.db.prepare('INSERT INTO strength_exercises (ride_id, ex_idx, local_day, exercise_name, raw_line, sets_count, max_weight_kg, max_reps, max_rpe, est_volume_kg, is_leg) VALUES (?,?,?,?,?,?,?,?,?,?,?)'),
+      insertSet: this.db.prepare('INSERT INTO gym_sets (ride_id, ex_no, set_no, local_day, exercise_name, lift, muscle_group, weight_kg, reps, rpe, est_1rm_kg, label) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'),
+      delSets: this.db.prepare('DELETE FROM gym_sets WHERE ride_id=?'),
       delMetric: this.db.prepare('DELETE FROM ride_metrics WHERE ride_id=?'),
       delSamples: this.db.prepare('DELETE FROM ride_samples WHERE ride_id=?'),
       delLaps: this.db.prepare('DELETE FROM ride_laps WHERE ride_id=?'),
@@ -637,6 +660,7 @@ class RideAnalyticsIndex {
     s.delLaps.run(id);
     s.delMmp.run(id);
     s.delStrength.run(id);
+    s.delSets.run(id);
   }
 
   /** Marks the records that are a second copy of a linked ride (VeloDedupe.linkedCopies): daily sums leave them out. */
@@ -652,12 +676,12 @@ class RideAnalyticsIndex {
   }
 
   clearRides() {
-    this.db.exec('DELETE FROM ride_metrics; DELETE FROM ride_samples; DELETE FROM ride_laps; DELETE FROM ride_mmp; DELETE FROM strength_exercises;');
+    this.db.exec('DELETE FROM ride_metrics; DELETE FROM ride_samples; DELETE FROM ride_laps; DELETE FROM ride_mmp; DELETE FROM strength_exercises; DELETE FROM gym_sets;');
   }
 
   _buildIndexHash(contentHash, ride, profile, cpModel) {
     const ftp = intOrNull(ride.ftpAtRide) || profile.ftp;
-    return `${contentHash || ''}|${ftp}|${profile.maxHr}|${profile.lthr}|${profile.crankMm}|${cpModel ? `${cpModel.cp}:${cpModel.w}` : '0'}|${INDEXER_VERSION}`;
+    return `${contentHash || ''}|${ftp}|${profile.maxHr}|${profile.lthr}|${profile.crankMm}|${cpModel ? `${cpModel.cp}:${cpModel.w}` : '0'}|${ride.activityType === 'strength' ? STRENGTH_INDEXER_VERSION : INDEXER_VERSION}`;
   }
 
   indexRide(ride, contentHash = '', { profile = null, cpModel = null } = {}) {
@@ -717,6 +741,7 @@ class RideAnalyticsIndex {
     s.delMmp.run(id);
     s.delLaps.run(id);
     s.delStrength.run(id);
+    s.delSets.run(id);
 
     let prep = null, curve = null, rm = null, zones = null, dec = null, ef = null;
     let torque = null, hrRec = null, ftpEv = null, qa = null, wb = null;
@@ -836,6 +861,14 @@ class RideAnalyticsIndex {
           id, idx + 1, localDay, parsed.exerciseName, parsed.rawLine,
           parsed.setsCount, parsed.maxWeightKg, parsed.maxReps, parsed.maxRpe, parsed.estVolumeKg, parsed.isLeg
         );
+      });
+      let gym = [];
+      try { gym = VeloStrengthAnalytics.parseExercises(ride.hevy && ride.hevy.exercises ? ride : { ...ride, exercises: lines }, []); } catch { /* the exercise lines above stay */ }
+      gym.forEach((ex, n) => {
+        let setNo = 0;
+        for (const set of ex.setList || []) for (let k = 0; k < Math.min(set.n, 50); k++) {
+          s.insertSet.run(id, n + 1, ++setNo, localDay, ex.rawTitle || ex.title, ex.title, ex.muscleGroup || '', set.kg > 0 ? set.kg : null, set.reps > 0 ? Math.round(set.reps) : null, set.rpe > 0 ? set.rpe : null, set.kg > 0 && set.reps > 0 ? round1(VeloStrengthAnalytics.e1rm(set.kg, set.reps)) || null : null, String(set.label || ''));
+        }
       });
       if (strengthSets === null && sumSets > 0) strengthSets = sumSets;
       if (strengthVol === null && sumVol > 0) strengthVol = Math.round(sumVol);
@@ -1117,8 +1150,9 @@ class RideAnalyticsIndex {
     const profile = this.getActiveProfile();
     const rawRides = this.db.prepare('SELECT id, json, content_hash FROM rides ORDER BY position, id').all();
     const rawIds = new Set(rawRides.map(r => String(r.id)));
-    const existingRows = this.db.prepare('SELECT ride_id, index_hash FROM ride_metrics').all();
+    const existingRows = this.db.prepare('SELECT ride_id, index_hash, activity_type FROM ride_metrics').all();
     const existingMap = new Map(existingRows.map(r => [r.ride_id, r.index_hash]));
+    const versionOf = new Map(existingRows.map(r => [r.ride_id, r.activity_type === 'strength' ? STRENGTH_INDEXER_VERSION : INDEXER_VERSION]));
 
     const staleOrMissing = [];
     for (const r of rawRides) {
@@ -1131,7 +1165,7 @@ class RideAnalyticsIndex {
         // If content_hash or profile changed, check exact base signature (cpModel is resolved during indexing)
         const ftpGuess = profile.ftp;
         const idxParts = curHash.split('|');
-        const profileMatches = idxParts[2] === String(profile.maxHr) && idxParts[3] === String(profile.lthr) && idxParts[4] === String(profile.crankMm) && idxParts[6] === INDEXER_VERSION;
+        const profileMatches = idxParts[2] === String(profile.maxHr) && idxParts[3] === String(profile.lthr) && idxParts[4] === String(profile.crankMm) && idxParts[6] === versionOf.get(id);
         if (!curHash.startsWith(prefix) || !profileMatches) {
           staleOrMissing.push(r);
         } else {
@@ -1145,6 +1179,7 @@ class RideAnalyticsIndex {
 
     const runWork = () => {
       for (const id of orphanIds) this.deleteRide(id);
+      this.db.exec('DELETE FROM gym_sets WHERE ride_id NOT IN (SELECT ride_id FROM ride_metrics)'); // deleted by a version that did not know the table
       // Pass 1: index rides (populates ride_mmp for CP calculations)
       const parsedRides = [];
       for (const r of staleOrMissing) {
@@ -1270,6 +1305,7 @@ class RideAnalyticsIndex {
       totalLaps: count('ride_laps'),
       totalMmp: count('ride_mmp'),
       totalStrengthExercises: count('strength_exercises'),
+      totalGymSets: count('gym_sets'),
       totalWellnessDays: count('wellness_index'),
       totalWellnessSourceRows: count('wellness_by_source'),
       totalHealthReadings: count('health_readings'),
