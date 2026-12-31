@@ -1580,6 +1580,10 @@ const HEALTH_META_FILE = path.join(HEALTH_DIR, 'status.json');
 const HEALTH_MAX_BYTES = 50 * 1024 * 1024;
 const HEALTH_INBOX_KEEP = 500;
 const HEALTH_NAME_RE = /^hae_\d{8}_\d{6}_[0-9a-f]{6}\.json$/;
+// One page at a time collects the inbox: two that store the same export would refuse each other's save. A page that
+// stops halfway (a phone put away) loses its turn after this time.
+const HEALTH_LEASE_MS = 30 * 1000;
+let healthLease = { tab: '', until: 0 };
 
 function healthToken(renew = false) {
   if (!renew) { try { const t = fs.readFileSync(HEALTH_TOKEN_FILE, 'utf8').trim(); if (/^[0-9a-f]{32,}$/.test(t)) return t; } catch (e) { /* none yet */ } }
@@ -1691,6 +1695,7 @@ async function handleHealth(req, res, urlPath, query) {
         console.warn('[health] raw SQLite capture skipped:', e.message);
       }
     }
+    broadcastSyncEvent({ at: d.getTime() }, 'health'); // an open page collects it now instead of at its next check
     return sendJson(res, 200, { ok: true, stored: name });
   }
   // Everything else - the token, the stored data - only for the app on this PC.
@@ -1699,7 +1704,11 @@ async function handleHealth(req, res, urlPath, query) {
   if (urlPath === '/api/health/token' && req.method === 'POST') { healthToken(true); return sendJson(res, 200, healthStatus(req)); }
   if (urlPath === '/api/health/phone-token' && req.method === 'POST') { phoneToken(true); return sendJson(res, 200, healthStatus(req)); }
   if (urlPath === '/api/health/inbox' && req.method === 'GET') {
-    const names = healthInboxFiles().slice(0, 20);
+    const waiting = healthInboxFiles(), names = waiting.slice(0, 20), tab = String(req.headers['x-apex-tab'] || '').slice(0, 100);
+    if (tab && names.length) {
+      if (healthLease.tab !== tab && Date.now() < healthLease.until) return sendJson(res, 200, { files: [], remaining: waiting.length, busy: true });
+      healthLease = { tab, until: Date.now() + HEALTH_LEASE_MS };
+    }
     const files = [];
     for (const n of names) {
       try { files.push({ name: n, body: JSON.parse(fs.readFileSync(path.join(HEALTH_INBOX, n), 'utf8')) }); } catch (e) { files.push({ name: n, body: null }); }
@@ -1712,6 +1721,7 @@ async function handleHealth(req, res, urlPath, query) {
     const names = Array.isArray(body && body.names) ? body.names.filter(n => HEALTH_NAME_RE.test(String(n))) : [];
     let removed = 0;
     for (const n of names) { try { fs.unlinkSync(path.join(HEALTH_INBOX, n)); removed++; } catch (e) { /* already gone */ } }
+    if (!healthInboxFiles().length) healthLease = { tab: '', until: 0 };
     return sendJson(res, 200, { ok: true, removed });
   }
   return sendJson(res, req.method === 'GET' || req.method === 'POST' ? 404 : 405, { error: 'Not found' });
@@ -1891,8 +1901,8 @@ function writeSyncMeta(meta) {
   try { writePrivateFile(SYNC_META_FILE, JSON.stringify(meta)); } catch (e) { /* best effort */ }
 }
 
-function broadcastSyncEvent(payload) {
-  const frame = `event: sync\ndata: ${JSON.stringify(payload)}\n\n`;
+function broadcastSyncEvent(payload, event = 'sync') {
+  const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
   for (const res of syncSseClients) {
     try {
       if (!res.writableEnded) res.write(frame);
@@ -1943,6 +1953,7 @@ async function handleSync(req, res, urlPath) {
     res.write(': connected\n\n');
     // Where the data stands now, so a page that was asleep or offline catches up as soon as it is back.
     try { res.write(`event: sync\ndata: ${JSON.stringify({ reason: 'connected', revision: storage().revision })}\n\n`); } catch (e) { /* the next change tells it */ }
+    if (healthInboxFiles().length) res.write('event: health\ndata: {}\n\n'); // arrived while no page was there to collect it
     syncSseClients.add(res);
     const keepalive = setInterval(() => {
       if (res.writableEnded) { clearInterval(keepalive); syncSseClients.delete(res); return; }

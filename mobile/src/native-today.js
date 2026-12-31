@@ -421,11 +421,22 @@ export class TodayScreen {
  */
 export function installRideTab({ shell, win = window, sync = null }) {
   const today = new TodayScreen({ shell, win, sync });
+  // The app calls this when recovery data, an activity or another device's change came in, and when it is back on
+  // screen (perhaps on a new day): an open Today shows it then, not at the next visit.
+  win.addEventListener('DOMContentLoaded', () => {
+    /* global VeloApp */
+    const P = (typeof VeloApp !== 'undefined' ? VeloApp : win.VeloApp)?.prototype, refresh = P && P.refreshTraining;
+    if (!refresh) return;
+    P.refreshTraining = function (...args) {
+      const r = refresh.apply(this, args);
+      if (shell.current && shell.current.route === 'ride') today.render();
+      return r;
+    };
+  });
   if (shell.companion) return { today, ride: null }; // riding stays on the PC
   const ride = new RideView({ shell, win });
   ride.today = today;
   win.addEventListener('DOMContentLoaded', () => {
-    /* global VeloApp */
     const App_ = typeof VeloApp !== 'undefined' ? VeloApp : win.VeloApp;
     const P = App_ && App_.prototype;
     if (!P || !P.finishWorkout || P.finishWorkout.__avShell) return;

@@ -39,7 +39,7 @@
       on('anaReadinessChip', () => this.showReadinessDetail());
       if (window.__APEX_TEST_MODE__) return;
       setTimeout(() => this.pullHealthInbox().catch(() => {}), 1500);
-      const id = setInterval(() => this.pullHealthInbox().catch(() => {}), PULL_EVERY_MS);
+      const id = setInterval(() => this.healthArrived(0), PULL_EVERY_MS);
       this._disposers.push(() => clearInterval(id));
     },
 
@@ -132,19 +132,44 @@
       await VeloStorage.request('/wellness', { source: 'apple', days }).catch(() => {});
     },
 
-    /** Collects the payloads waiting on the server, stores them, then lets the server delete them. */
+    /**
+     * An export may be waiting on the PC (the server says so when one arrives, and when this page connects again).
+     * Collected once this page has loaded what others saved: a save on top of older data would be refused.
+     */
+    healthArrived(delay = 600) {
+      clearTimeout(this._healthTimer);
+      this._healthTimer = setTimeout(async () => {
+        const s = window.VeloStorage;
+        if (s?.enabled) {
+          if (s.conflict) return; // the page asks for a reload
+          if (this._liveSyncBusy || s.pending.length || (this._newerRevision || 0) > s.base) return this.healthArrived(1000);
+        }
+        const r = await this.pullHealthInbox().catch(() => null);
+        if (r && r.busy) this.healthArrived(5000);
+      }, delay);
+    },
+
+    /**
+     * Collects the payloads waiting on the server, stores them, then lets the server delete them. `busy`: another page
+     * (or an earlier check of this one) is doing that now.
+     */
     async pullHealthInbox({ force = false, announce = false } = {}) {
       if (window.__APEX_TEST_MODE__ && !force) return { ok: false };
       // The app also checks by itself. A check the rider asked for waits for that one instead of ending without an answer.
-      while (this._healthBusy) { if (!force) return { ok: false }; await new Promise(r => setTimeout(r, 50)); }
+      while (this._healthBusy) { if (!force) return { ok: false, busy: true }; await new Promise(r => setTimeout(r, 50)); }
       this._healthBusy = true;
-      let added = 0, files = 0;
-      const touched = new Set();
+      let added = 0, files = 0, busy = false;
+      const touched = new Set(), tab = window.VeloStorage?.tab;
       try {
         for (let round = 0; round < 50; round++) {
-          const r = await fetch('api/health/inbox', { cache: 'no-store' });
+          const r = await fetch('api/health/inbox', { cache: 'no-store', headers: tab ? { 'X-Apex-Tab': tab } : {} });
           if (!r.ok) throw Object.assign(new Error('inbox ' + r.status), { status: r.status });
           const j = await r.json();
+          if (j.busy) {
+            if (!force) { busy = true; break; }
+            await new Promise(wait => setTimeout(wait, 1000)); // the rider asked: wait for the other page to finish
+            continue;
+          }
           const list = Array.isArray(j.files) ? j.files : [];
           if (!list.length) break;
           const accepted = [];
@@ -181,7 +206,7 @@
         if (this.scheduleAutoBackup) this.scheduleAutoBackup();
       }
       if (announce) this.showToast(this._healthError || (files ? `Apple Health: ${files} export${files === 1 ? '' : 's'}, ${added} new reading${added === 1 ? '' : 's'}.` : 'Apple Health: nothing new waiting.'), this._healthError ? 'warning' : 'info');
-      return { ok: !this._healthError, added, files };
+      return { ok: !this._healthError, added, files, busy };
     },
 
     /** Redraws the views that show recovery data. */

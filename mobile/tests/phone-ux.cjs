@@ -37,10 +37,21 @@ async function openPhone(browser, { route = '', demo = true, onboarding = false 
   return page;
 }
 
-/** Taps a visible element (counted) and waits a frame. */
+/**
+ * Waits until nothing is on its way: a page or sheet sliding in, a button pressed (drawn a little smaller). On a busy
+ * machine that takes longer than any fixed pause; a tap then lands beside its target and a size or a colour is wrong.
+ */
+const still = (page) => page.waitForFunction(() => !document.querySelector('button:active, a:active, [role=button]:active')
+  && !document.getAnimations().some((a) => a.playState === 'running' && (/^av-(in|up|fade)$/.test(a.animationName || '')
+    || (a.transitionProperty === 'transform' && a.effect.target.matches('button, a, [role=button], .av-sheet')))));
+
+/** Taps a visible element (counted) and waits until the page has got the click, and a frame. */
 async function tap(page, selector, counter) {
+  await still(page);
+  await page.evaluate(() => { window.__tapArrived = false; addEventListener('click', () => { window.__tapArrived = true; }, { capture: true, once: true }); });
   await page.locator(selector).first().tap();
   if (counter) counter.taps++;
+  await page.waitForFunction(() => window.__tapArrived, null, { timeout: 2000 }).catch(() => {});
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
 }
 
@@ -52,6 +63,7 @@ const back = (page) => page.evaluate(() => window.__nativeListeners && window.__
  * on screen now. Inline links in prose are exempt; `ignore` is a selector of controls to skip.
  */
 async function sweep(page, { ignore = '' } = {}) {
+  await still(page);
   return page.evaluate((ignore) => {
     const px = (v) => parseFloat(v) || 0;
     const small = [];
@@ -1278,6 +1290,9 @@ FLOWS.push(['today: recovery figures, the week and the latest activities of ever
   await seedMixedWeek(page);
   await page.evaluate(() => { document.getElementById('firstRunHelp').hidden = true; });
   assert.match((await page.locator('.av-ready').innerText()).replace(/\s+/g, ' '), /Sleep 7:00 h.*HRV 58 ms.*Resting HR 50 bpm/);
+  // Last night's data that comes in while Today is open is on it at once.
+  const slept = (h) => page.evaluate((v) => { app.healthDays.at(-1).sleepH = v; app.afterHealthChange(); return document.querySelector('.av-ready').innerText.replace(/\s+/g, ' '); }, h);
+  assert.match(await slept(7.5), /Sleep 7:30 h/); assert.match(await slept(7), /Sleep 7:00 h/);
   assert.match(await page.locator('#avWeek').getAttribute('aria-label'), /1 lift/);
   const rows = await page.locator('.av-recent .av-row-text').allInnerTexts();
   assert.equal(rows.length, 3);
@@ -1324,6 +1339,13 @@ const SKY_TEXTS = () => {
   return found;
 };
 
+/** The sky is painted and the page has slid into place: a text still on its way is measured against another part of the sky. */
+const skySettled = async (page) => {
+  await page.waitForTimeout(120);
+  await page.waitForFunction(() => ApexNative.scene.t === 1);
+  await still(page);
+};
+
 FLOWS.push(['landscape: every page has it and its text stays readable under every sky; the sky is a setting that is kept; still with reduced motion', async (browser) => {
   const page = await openPhone(browser);
   await page.evaluate(() => { document.getElementById('firstRunHelp').hidden = true; });
@@ -1336,7 +1358,7 @@ FLOWS.push(['landscape: every page has it and its text stays readable under ever
     await tap(page, `[data-sky="${sky}"]`);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.avSky), sky);
     for (const r of ['ride', 'train/plan', 'train/my', 'train/coach', 'history', 'progress', 'you', 'you/connections', 'history/' + id, 'ride/summary/' + id]) {
-      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await wait(); await page.waitForTimeout(120);
+      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await skySettled(page);
       const texts = await page.evaluate(SKY_TEXTS);
       assert.ok(texts.length, `${r} has text on the landscape`);
       assert.deepEqual(texts.filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sky}, ${r}: readable`);
@@ -1538,7 +1560,7 @@ FLOWS.push(['my training: made in one page; Today, Train and the coach show its 
   for (const sky of ['dawn', 'day', 'dusk', 'night']) {
     await page.evaluate((k) => { ApexNative.scene.choice = k; }, sky);
     for (const r of ['train/my', 'train/my/week', 'train/my/goals', 'train/my/settings', 'train/plan', 'ride']) {
-      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      await page.evaluate((to) => { ApexNative.shell.go(to); scrollTo(0, 0); }, r); await skySettled(page);
       const texts = await page.evaluate(SKY_TEXTS);
       assert.ok(texts.length, `${r} has text on the landscape`);
       assert.deepEqual(texts.filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sky}, ${r}: readable`);
@@ -1668,13 +1690,13 @@ FLOWS.push(['my training: a dated plan of the rider\'s own is loaded, followed o
     await screenshot(page, `my-plan-${sport}`);
     for (const sky of sport === 'lift' ? ['dawn', 'day', 'dusk', 'night'] : ['day']) for (const r of ['train/my', 'train/my/plan', 'ride']) {
       await page.evaluate(({ k, to }) => { ApexNative.scene.choice = k; ApexNative.shell.go(to); scrollTo(0, 0); }, { k: sky, to: r });
-      await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      await skySettled(page);
       assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `${sport}, ${sky}, ${r}: readable`);
     }
     // Each day has its own hills: the long headline of an event stays readable whether or not they stand before the sun.
     if (sport === 'event') for (const sky of ['dawn', 'day', 'dusk', 'night']) {
       await page.evaluate((k) => { ApexNative.scene.choice = k; ApexNative.shell.go('train/my'); scrollTo(0, 0); }, sky);
-      await page.waitForFunction(() => ApexNative.scene.t === 1); await page.waitForTimeout(120);
+      await skySettled(page);
       for (let day = 0; day < 24; day++) {
         await page.evaluate((n) => { const scene = ApexNative.scene; scene.refresh(true); scene.spec.seed = n * 37 + 1; scene.paint(); }, day);
         assert.deepEqual((await page.evaluate(SKY_TEXTS)).filter((t) => t.contrast < (t.large ? 3 : 4.5)), [], `event, ${sky}, landscape ${day}: readable`);

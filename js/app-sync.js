@@ -34,10 +34,11 @@
           let data = null;
           try { data = JSON.parse(ev.data || 'null'); } catch { /* ignore */ }
           if (!data || data.tab === VeloStorage.tab || (Number.isSafeInteger(data.revision) && data.revision <= VeloStorage.base)) return;
+          this._newerRevision = data.revision;
           this.scheduleLiveServerSync();
         };
         // On connecting, the server tells where the data stands, so a page that missed changes loads them then.
-        const listen = () => { if (es) es.close(); es = new EventSource('api/sync/events'); es.addEventListener('sync', onSync); };
+        const listen = () => { if (es) es.close(); es = new EventSource('api/sync/events'); es.addEventListener('sync', onSync); es.addEventListener('health', () => this.healthArrived()); };
         listen();
         // A phone cuts the connection of a page in the background without telling it: connect again when it is back.
         let hiddenAt = 0;
@@ -48,7 +49,7 @@
         document.addEventListener('visibilitychange', onVisible);
         // A save went through, but someone else had changed other data since this tab loaded it.
         VeloStorage.onBehind = () => this.scheduleLiveServerSync();
-        this._disposers.push(() => { clearTimeout(this._liveSyncTimer); VeloStorage.onBehind = null; document.removeEventListener('visibilitychange', onVisible); es.close(); });
+        this._disposers.push(() => { clearTimeout(this._liveSyncTimer); clearTimeout(this._healthTimer); VeloStorage.onBehind = null; document.removeEventListener('visibilitychange', onVisible); es.close(); });
       }
     },
 

@@ -92,3 +92,30 @@ test('a saved change is told to the open pages with the page that made it', { ti
   assert.equal(r.status, 200);
   await until(/"tab":"tab-one"/);
 });
+
+test('a health export is announced when it arrives and to a page that opens later, and one page at a time collects it', { timeout: 60000 }, async (t) => {
+  const f = await fixture(), abort = new AbortController();
+  t.after(() => (f.close || f.stop)());
+  t.after(() => abort.abort());
+  const listen = async () => {
+    const reader = (await fetch(`${f.base}/api/sync/events`, { signal: abort.signal })).body.getReader();
+    let text = '';
+    return async (re) => { while (!re.test(text)) { const { done, value } = await reader.read(); assert.ok(!done, `no ${re} in ${text}`); text += Buffer.from(value).toString('utf8'); } return text; };
+  };
+  const early = await listen();
+  assert.doesNotMatch(await early(/"reason":"connected"/), /event: health/, 'nothing is waiting yet');
+  const { token } = await (await fetch(`${f.base}/api/health/status`)).json();
+  const sent = await fetch(`${f.base}/api/health`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ data: { metrics: [{ name: 'resting_heart_rate', units: 'bpm', data: [{ date: '2026-01-02 06:00:00 +0100', qty: 51 }] }] } }) });
+  assert.equal(sent.status, 200);
+  await early(/event: health/);
+  await (await listen())(/event: health/);
+
+  const inbox = async (tab) => (await fetch(`${f.base}/api/health/inbox`, { headers: tab ? { 'X-Apex-Tab': tab } : {} })).json();
+  const mine = await inbox('one');
+  assert.equal(mine.files.length, 1);
+  assert.deepEqual(await inbox('two'), { files: [], remaining: 1, busy: true });
+  assert.equal((await inbox('one')).files.length, 1, 'the page that has its turn may ask again');
+  assert.equal((await inbox('')).files.length, 1, 'a page of an earlier version works as before');
+  await fetch(`${f.base}/api/health/ack`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: mine.files.map((x) => x.name) }) });
+  assert.deepEqual(await inbox('two'), { files: [], remaining: 0 });
+});
