@@ -37,10 +37,21 @@ async function openPhone(browser, { route = '', demo = true, onboarding = false 
   return page;
 }
 
-/** Taps a visible element (counted) and waits a frame. */
+/**
+ * Waits until nothing is on its way: a page or sheet sliding in, a button pressed (drawn a little smaller). On a busy
+ * machine that takes longer than any fixed pause; a tap then lands beside its target and a size or a colour is wrong.
+ */
+const still = (page) => page.waitForFunction(() => !document.querySelector('button:active, a:active, [role=button]:active')
+  && !document.getAnimations().some((a) => a.playState === 'running' && (/^av-(in|up|fade)$/.test(a.animationName || '')
+    || (a.transitionProperty === 'transform' && a.effect.target.matches('button, a, [role=button], .av-sheet')))));
+
+/** Taps a visible element (counted) and waits until the page has got the click, and a frame. */
 async function tap(page, selector, counter) {
+  await still(page);
+  await page.evaluate(() => { window.__tapArrived = false; addEventListener('click', () => { window.__tapArrived = true; }, { capture: true, once: true }); });
   await page.locator(selector).first().tap();
   if (counter) counter.taps++;
+  await page.waitForFunction(() => window.__tapArrived, null, { timeout: 2000 }).catch(() => {});
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
 }
 
@@ -52,6 +63,7 @@ const back = (page) => page.evaluate(() => window.__nativeListeners && window.__
  * on screen now. Inline links in prose are exempt; `ignore` is a selector of controls to skip.
  */
 async function sweep(page, { ignore = '' } = {}) {
+  await still(page);
   return page.evaluate((ignore) => {
     const px = (v) => parseFloat(v) || 0;
     const small = [];
@@ -1330,7 +1342,8 @@ const SKY_TEXTS = () => {
 /** The sky is painted and the page has slid into place: a text still on its way is measured against another part of the sky. */
 const skySettled = async (page) => {
   await page.waitForTimeout(120);
-  await page.waitForFunction(() => ApexNative.scene.t === 1 && !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
+  await page.waitForFunction(() => ApexNative.scene.t === 1);
+  await still(page);
 };
 
 FLOWS.push(['landscape: every page has it and its text stays readable under every sky; the sky is a setting that is kept; still with reduced motion', async (browser) => {
