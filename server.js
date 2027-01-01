@@ -628,7 +628,8 @@ async function callGemini(reqBody, model, signal) {
     model: data.modelVersion || model,
     stopReason: cand.finishReason === 'MAX_TOKENS' ? 'max_tokens' : String(cand.finishReason || '').toLowerCase(),
     usage: { input_tokens: um.promptTokenCount || 0, output_tokens: (um.candidatesTokenCount || 0) + (um.thoughtsTokenCount || 0) },
-    rawParts: parts
+    rawParts: parts,
+    grounding: cand.groundingMetadata
   };
 }
 
@@ -725,6 +726,11 @@ function tryLoadDbTools() {
   }
 }
 
+/** The coach's internet search, loaded when a question may use it; null where the script is missing. */
+function tryLoadWebSearch() {
+  try { return require('./scripts/web-search.cjs'); } catch { return null; }
+}
+
 function addAskUsage(acc, u) {
   if (!u) return acc;
   acc.input_tokens += u.input_tokens || 0;
@@ -758,7 +764,7 @@ async function runClaudeWithTools(reqBody, dbTools, signal, { rounds = ASK_MAX_T
     reqBody.messages.push({ role: 'assistant', content: out.contentBlocks });
     const results = [];
     for (const tc of calls) {
-      const result = aiTools.executeTool(store, tc.name, tc.input || {});
+      const result = await aiTools.executeTool(store, tc.name, tc.input || {});
       toolsUsed.push({ name: tc.name });
       results.push({ type: 'tool_result', tool_use_id: tc.id, content: aiTools.resultText(result) });
     }
@@ -787,7 +793,7 @@ async function runGeminiWithTools(reqBody, model, dbTools, signal, { rounds = AS
     const responses = [];
     for (const p of calls) {
       const fc = p.functionCall;
-      const result = aiTools.executeTool(store, fc.name, fc.args || {});
+      const result = await aiTools.executeTool(store, fc.name, fc.args || {});
       toolsUsed.push({ name: fc.name });
       responses.push({ functionResponse: { name: fc.name, response: { result: JSON.parse(aiTools.resultText(result)) } } });
     }
@@ -815,11 +821,45 @@ async function runOpenAiWithTools(reqBody, dbTools, signal, { rounds = ASK_MAX_T
     for (const fc of calls) {
       let args = {};
       try { args = typeof fc.arguments === 'string' ? JSON.parse(fc.arguments || '{}') : (fc.arguments || {}); } catch {}
-      const result = aiTools.executeTool(store, fc.name, args);
+      const result = await aiTools.executeTool(store, fc.name, args);
       toolsUsed.push({ name: fc.name });
       reqBody.input.push({ type: 'function_call_output', call_id: fc.call_id, output: aiTools.resultText(result) });
     }
   }
+}
+
+/** One web search by the rider's AI provider, in a request of its own that holds only the search words (scripts/web-search.cjs). */
+async function searchWeb(webSearch, provider, model, query, signal) {
+  const ask = webSearch.SEARCH_INSTRUCTIONS;
+  if (provider === 'gemini') {
+    const out = await callGemini({
+      systemInstruction: { parts: [{ text: ask }] },
+      contents: [{ role: 'user', parts: [{ text: query }] }],
+      tools: [{ googleSearch: {} }],
+      generationConfig: { maxOutputTokens: 8000, thinkingConfig: geminiThinking(model, 'low') }
+    }, model, signal);
+    return out.error ? out : { ...webSearch.readGemini(out.text, out.grounding), usage: out.usage };
+  }
+  if (provider === 'openai') {
+    const out = await callOpenAi({ ...buildOpenAiRequest(ask, [{ role: 'user', content: query }], model, 'low', false), max_output_tokens: 8000, tools: [{ type: 'web_search' }] }, signal);
+    return out.error ? out : { ...webSearch.readOpenAi(out.rawOutput), usage: out.usage };
+  }
+  const body = claudeThinking({
+    model, max_tokens: 8000, system: ask,
+    messages: [{ role: 'user', content: query }],
+    // Called directly, without code execution around it: that works on every Claude model.
+    tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 3, allowed_callers: ['direct'] }]
+  }, model, 'low');
+  const blocks = [], usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
+  for (let turn = 0; turn < 3; turn++) { // a long search pauses, and goes on when it is sent back as it is
+    const out = await callClaude(body, signal);
+    if (out.error) return out;
+    addAskUsage(usage, out.usage);
+    blocks.push(...out.contentBlocks);
+    if (out.stopReason !== 'pause_turn') break;
+    body.messages.push({ role: 'assistant', content: out.contentBlocks });
+  }
+  return { ...webSearch.readClaude(blocks), usage };
 }
 
 /** POST /api/ask - free questions about the rider's own training data, answered by Claude, Gemini or ChatGPT. */
@@ -838,12 +878,16 @@ async function handleAsk(req, res) {
   // res, not req: the request's 'close' has already fired once its body was read, so it never reports a cancel.
   res.on('close', () => { if (!res.writableEnded) ac.abort(); });
   const t0 = Date.now();
+  const webSearch = input.webSearch === true ? tryLoadWebSearch() : null;
+  if (webSearch) v.messages = v.messages.map(m => (m.role === 'assistant' ? { ...m, content: webSearch.withoutNumberLinks(m.content) || m.content } : m));
+  const web = webSearch ? webSearch.withWebSearch(dbTools, (query) => searchWeb(webSearch, provider, model, query, ac.signal)) : null;
+  const tools = web || dbTools;
   try {
     let out;
-    if (dbTools) {
-      if (provider === 'gemini') out = await runGeminiWithTools(buildGeminiAskRequest(v.messages, v.context, effort, model), model, dbTools, ac.signal);
-      else if (provider === 'openai') out = await runOpenAiWithTools(buildOpenAiAskRequest(v.messages, v.context, model, effort), dbTools, ac.signal);
-      else out = await runClaudeWithTools(buildClaudeAskRequest(v.messages, v.context, model, effort), dbTools, ac.signal);
+    if (tools) {
+      if (provider === 'gemini') out = await runGeminiWithTools(buildGeminiAskRequest(v.messages, v.context, effort, model), model, tools, ac.signal);
+      else if (provider === 'openai') out = await runOpenAiWithTools(buildOpenAiAskRequest(v.messages, v.context, model, effort), tools, ac.signal);
+      else out = await runClaudeWithTools(buildClaudeAskRequest(v.messages, v.context, model, effort), tools, ac.signal);
     } else if (provider === 'gemini') out = await callGemini(buildGeminiAskRequest(v.messages, v.context, effort, model), model, ac.signal);
     else if (provider === 'openai') out = await callOpenAi(buildOpenAiAskRequest(v.messages, v.context, model, effort), ac.signal);
     else {
@@ -856,7 +900,8 @@ async function handleAsk(req, res) {
       return sendJson(res, 502, { error: out.error, upstreamStatus: out.upstreamStatus });
     }
     const refused = out.stopReason === 'refusal' && !out.text.trim();
-    const text = refused ? 'I can\'t answer that one. Try asking it another way, or about a specific part of your training.' : out.text;
+    const text = refused ? 'I can\'t answer that one. Try asking it another way, or about a specific part of your training.' : web ? web.finish(out.text) : out.text;
+    if (web) addAskUsage(out.usage, web.usage);
     const toolsUsed = Array.isArray(out.toolsUsed) ? out.toolsUsed : [];
     console.log(`[ask] ${out.model} (${MODELS[model].adaptive ? effort : 'budget'}) ${((Date.now() - t0) / 1000).toFixed(1)} s, ${out.usage.input_tokens} in (${out.usage.cache_read_input_tokens || 0} cached) / ${out.usage.output_tokens} out tokens${toolsUsed.length ? `, tools=${toolsUsed.length}` : ''}, stop=${out.stopReason}`);
     return sendJson(res, 200, { text, refused, provider, model: out.model, effort: MODELS[model].adaptive ? effort : null, stopReason: out.stopReason, usage: out.usage, ...(toolsUsed.length ? { toolsUsed } : {}) });

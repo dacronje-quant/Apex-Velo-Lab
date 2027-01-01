@@ -19,12 +19,14 @@
       this.askPeriod = '6w';
       this.askFrom = '';
       this.askTo = '';
+      this.askWeb = true;
       try {
         const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
         if (s && typeof s === 'object') {
           if (VeloAsk.PERIODS.some(p => p.key === s.period)) this.askPeriod = s.period;
           this.askFrom = typeof s.from === 'string' ? s.from : '';
           this.askTo = typeof s.to === 'string' ? s.to : '';
+          this.askWeb = s.web !== false;
         }
       } catch (e) { /* storage unavailable: the default period */ }
       const pills = document.getElementById('askPeriodPills');
@@ -35,6 +37,8 @@
       const from = document.getElementById('askFrom'), to = document.getElementById('askTo');
       if (from) { from.value = this.askFrom; this.on(from, 'change', () => { this.askFrom = from.value; this.askPeriodChanged(); }); }
       if (to) { to.value = this.askTo; this.on(to, 'change', () => { this.askTo = to.value; this.askPeriodChanged(); }); }
+      const web = document.getElementById('chkAskWeb');
+      if (web) { web.checked = this.askWeb; this.on(web, 'change', () => { this.askWeb = web.checked; this.saveAsk(); }); }
       this.on(document.getElementById('btnAskEngineWarn'), 'click', () => this.openSettings && this.openSettings('ai'));
       const peek = document.getElementById('askDataPeek');
       if (peek) this.on(peek, 'toggle', () => { if (peek.open) this.renderAskPeek(); });

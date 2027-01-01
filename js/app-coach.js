@@ -15,7 +15,13 @@
       blocks.push(highlight(code, lang));
       return `\u0000${blocks.length - 1}\u0000`;
     });
-    body = esc(body);
+    body = esc(body).replace(/\u0001/g, '');
+    // Web links only, and set aside while the rest is formatted, so nothing below changes an address.
+    const links = [];
+    body = body.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => {
+      links.push(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+      return `\u0001${links.length - 1}\u0001`;
+    });
     const inline = (s) => s
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -37,7 +43,7 @@
       } else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
     });
     if (list) out.push(`</${list}>`);
-    return out.join('');
+    return out.join('').replace(/\u0001(\d+)\u0001/g, (m, i) => links[Number(i)]);
   }
 
   function highlight(code, lang) {

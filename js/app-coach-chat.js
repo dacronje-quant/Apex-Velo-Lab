@@ -375,13 +375,14 @@
         const res = await fetch(ASK_URL, {
           method: 'POST', cache: 'no-store', signal: ac.signal,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: this.askHistoryForApi(), context, provider: c.provider, model: c.model, effort: c.effort, useTools: !!(window.VeloStorage && window.VeloStorage.enabled) })
+          body: JSON.stringify({ messages: this.askHistoryForApi(), context, provider: c.provider, model: c.model, effort: c.effort, useTools: !!(window.VeloStorage && window.VeloStorage.enabled), webSearch: this.askWeb !== false })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw Object.assign(new Error(data.error || `The local server answered ${res.status}.`), { server: true });
         const secs = ((performance.now() - this._askStarted) / 1000).toFixed(1);
-        const toolCount = Array.isArray(data.toolsUsed) ? data.toolsUsed.length : 0;
-        const toolNote = toolCount ? ` · ${toolCount} DB ${toolCount === 1 ? 'query' : 'queries'}` : '';
+        const toolsUsed = Array.isArray(data.toolsUsed) ? data.toolsUsed : [];
+        const webCount = toolsUsed.filter((t) => t.name === 'search_web').length, toolCount = toolsUsed.length - webCount;
+        const toolNote = (toolCount ? ` · ${toolCount} DB ${toolCount === 1 ? 'query' : 'queries'}` : '') + (webCount ? ` · ${webCount} web ${webCount === 1 ? 'search' : 'searches'}` : '');
         this.askMessages.push({ id: newMsgId(), role: 'assistant', content: String(data.text || '').trim() || 'No answer came back - try asking again.', meta: `${VeloAiCoach.labelFor(data.model || c.model)} · ${secs} s${toolNote}`, at: Date.now() });
       } catch (e) {
         const reason = ac.signal.aborted ? ac.signal.reason : null;
@@ -614,7 +615,7 @@
           if (next.role === 'workout' && !recent.has(m) && next.thoughts) next = { ...next, thoughts: '' };
           return next;
         });
-        localStorage.setItem(STORE_KEY, JSON.stringify({ period: this.askPeriod, from: this.askFrom, to: this.askTo, clearedAt: this.askClearedAt || 0, messages }));
+        localStorage.setItem(STORE_KEY, JSON.stringify({ period: this.askPeriod, from: this.askFrom, to: this.askTo, web: this.askWeb !== false, clearedAt: this.askClearedAt || 0, messages }));
         if (this.onCoachChatSaved) this.onCoachChatSaved();
       } catch (e) { /* storage full or blocked: the chat lives in memory only */ }
     },
