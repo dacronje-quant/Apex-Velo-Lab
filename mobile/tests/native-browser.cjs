@@ -1054,7 +1054,7 @@ async function brokerFlow(browser, errors) {
     assert.equal(await page.evaluate(() => __nativeLog.shared.length), 0, 'ride files are saved, not shared');
     await page.evaluate((id) => app.saveStravaImage(id), rideId);
     await page.waitForFunction(() => __nativeLog.shared.length === 1);
-    assert.match(await page.evaluate(() => __nativeLog.shared[0].files[0]), /_workout\.png$/);
+    assert.match(await page.evaluate(() => __nativeLog.shared[0].files[0]), /apex-velo-[^/]*\.jpg$/);
     await page.evaluate(() => app.openSettings('files'));
     assert.equal(await page.locator('#nativeAutoFit').isChecked(), true);
     await page.locator('#nativeAutoFit').uncheck();

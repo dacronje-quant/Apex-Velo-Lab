@@ -79,7 +79,7 @@ export function installApiRoutes(routes, win = window) {
 
 const TOAST_TEXT = [
   [/Could not reach the local server\.? ?(\(([^)]*)\))?\.? ?Is the app server \([^)]*\) running\?/i, 'Could not reach Strava. Check your internet connection.'],
-  [/The workout image is saved and on your clipboard - add it to the activity\./, 'Use "Save image" in the ride summary to share the workout card.'],
+  [/The share card is saved and on your clipboard - add it to the activity\./, 'Use "Save image" in the ride summary to share the card.'],
   [/Allow Bluetooth for localhost in Chrome site settings\./, 'Allow "Nearby devices" for Apex Velo in Android settings.'],
   [/Web Bluetooth needs Chrome, Edge or Brave on https:\/\/ or localhost\./, 'Bluetooth is not available on this phone.'],
   [/Server found, but no \w+ yet\. Add it to \.env and restart the app server \([^)]*\)\./, 'No API key for this AI engine yet. Add it in You > Connections > AI coach.'],
@@ -605,7 +605,7 @@ export function bootNativeApp({ home = null, bluetooth, storage, strava, ai, icu
 
     // -------------------------------------------------------------------- file exports --
     // Ride files (FIT, TCX, CSV, JSON backup) are saved to Documents/ApexVelo, the phone's counterpart
-    // of the desktop Downloads folder; the workout image goes to the share sheet (gallery, Strava app).
+    // of the desktop Downloads folder; the share card goes to the share sheet (gallery, Strava app).
     P.downloadBlob = async function (filename, blob) {
       try {
         const res = await Filesystem.writeFile({ path: safeName(filename), data: await blobToBase64(blob), directory: 'CACHE' });
@@ -659,7 +659,7 @@ export function bootNativeApp({ home = null, bluetooth, storage, strava, ai, icu
         this.showToast(`Could not save to ${FOLDER_LABEL} (${(e && e.message) || e}). Use Share instead.`, 'warning');
       }
     };
-    // Sending to Strava would otherwise pop a share sheet for the workout card every time.
+    // Sending to Strava would otherwise pop a share sheet for the share card every time.
     const prepareImage = P.prepareStravaImage;
     P.prepareStravaImage = function (ride) { return prepareImage.call(this, ride, false); };
 
@@ -805,7 +805,7 @@ export function bootNativeApp({ home = null, bluetooth, storage, strava, ai, icu
         const send = el.querySelector('[data-strava="send"]');
         if (send) send.lastChild.textContent = 'Send now';
       } else if (st.state === 'none' && detailEl && el.querySelector('[data-strava="send"]')) {
-        detailEl.textContent = 'Not sent from this phone yet. A workout image is prepared for you to add to the activity.';
+        detailEl.textContent = 'Not sent from this phone yet. A share card is prepared for you to add to the activity.';
       }
       if (sv.configured) return;
       const detail = el.querySelector('.strava-detail'), actions = el.querySelector('.strava-actions');

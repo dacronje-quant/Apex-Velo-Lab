@@ -33,6 +33,21 @@ Use desktop Chrome or Edge for Web Bluetooth. Browser/platform support varies; t
 
 **Phone remote:** on Windows, run `Enable-Phone-View.bat` once if needed, then restart the launcher. Open the address in **Settings > Phone view** on the same trusted Wi-Fi. Other devices on that LAN can access the remote and allowed controls. Keep the PC app on `localhost`; private health/archive management is available only there. Do not port-forward this local server or expose it through a public tunnel.
 
+## Always on
+
+To use the app from your phone at any time, let Windows run the server instead of the launcher window. In PowerShell, with your own folder:
+
+```powershell
+$app = 'C:\path\to\Apex-Velo-Lab'
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -WorkingDirectory $app -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"`$env:APEX_NO_BROWSER='1'; & '$app\start_server.ps1'`""
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$trigger.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2)).Repetition
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+Register-ScheduledTask 'Apex Velo Server' -Action $action -Trigger $trigger -Settings $settings
+```
+
+It starts when you sign in, without a window, and again within two minutes should it ever stop. The PC must be on, awake and signed in. Not Docker: the app's page drives the trainer from Chrome on this PC, the phone can only open that page if the server runs in your own Windows session, and a live SQLite file should not be shared into a container.
+
 ## Data, backups and updates
 
 Rides and their full samples, rider profiles, preferences, health days, plans and Strava restore points live in a local SQLite database. On Windows this is `%LOCALAPPDATA%\ApexVeloLab\apex.sqlite`; on macOS/Linux it is `$XDG_DATA_HOME/ApexVeloLab` or `~/.local/share/ApexVeloLab`. The app folder can be updated or replaced without deleting this database. A different browser loads the same saved data from the PC. Keep using localhost for private database access and Web Bluetooth. The phone remains a remote, not a second database editor.

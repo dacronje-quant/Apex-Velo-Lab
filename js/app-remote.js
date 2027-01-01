@@ -16,6 +16,9 @@
  * PC. A device chosen before reconnects without the browser's chooser (after a short scan when
  * Chrome has forgotten it); a brand-new one needs a single click on the PC (browsers only open the
  * chooser after a real click), so the phone asks for it and the PC shows a "Pair now" banner.
+ *
+ * Workouts from the phone: before a ride and after one, the phone can choose a workout from the library (sent once to
+ * api/live/workouts, again when it changes) or ask the coach for one, and load it into the cockpit here.
  */
 (function () {
   const HEARTBEAT_MS = 1000; // fallback publish when no tick has published recently
@@ -25,6 +28,14 @@
   const PHONE_POWER_SEC = 5; // the phone's big power number is a 5 s average
   const PAIR_REQUEST_MS = 120000; // a "pair on the PC" request from the phone waits this long
   const KINDS = ['trainer', 'pedals', 'hr', 'fan'];
+  const LIBRARY_CHECK_MS = 3000; // how often the library is compared with what the phone has
+  const byId = (id) => (typeof document === 'undefined' ? null : document.getElementById(id));
+  const profileOf = (w) => (w.intervals || []).map((x) => [Number(x.duration) || 0, Number(x.pctFtp) || 0]);
+  /** What the phone shows of a workout. */
+  const phoneWorkout = (w, id = w.id) => ({
+    id: String(id), title: String(w.title || 'Workout').replace(/^AI Coach:\s*/i, '').slice(0, 160), desc: String(w.desc || '').slice(0, 400),
+    min: Math.round(Number(w.durationMin) || profileOf(w).reduce((a, p) => a + p[0], 0) / 60), tss: Number.isFinite(Number(w.tss)) ? Math.round(Number(w.tss)) : null, profile: profileOf(w),
+  });
 
   Object.assign(VeloApp.prototype, {
     initRemoteView() {
@@ -195,6 +206,8 @@
         state,
         completedRide: state === 'finished' ? this._remoteFinishedRide || null : null,
         title: w.title || 'Workout',
+        canPick: this.remoteCanPick(),
+        coach: this.buildRemoteCoach(),
         rampTest: this.rampTestConfig?.() ? { openEnded: true, underSeconds: this.erg?.testMonitor?.under || 0,
           finishAfter: this.erg?.o?.testUnderPowerSec || 10 } : null,
         ftp: p.ftp || null,
@@ -467,9 +480,94 @@
       }
     },
 
+    // ---------------------------------------------------------------------------- workouts from the phone --
+
+    /** A workout may be swapped from the phone when no ride is under way that it would throw away. */
+    remoteCanPick() {
+      return !this._easySpinOffer && !(this.isPlaying || (!this.isWorkoutCompleted && this.totalElapsedSeconds > 0));
+    },
+
+    /** Sends the library to the server for the phone: once, when it changed, and when the server restarted. */
+    async publishPhoneWorkouts() {
+      if (!this.workoutLibrary || !this.workoutLibrary.length || this.isPlaying) return;
+      let lib = this._remoteLibrary;
+      if (!lib || Date.now() >= lib.checkAt) {
+        const body = JSON.stringify(this.workoutLibrary.filter((w) => w && w.id && w.intervals && w.intervals.length)
+          .map((w) => ({ ...phoneWorkout(w), category: w.category || '', custom: !!VeloApp.isCustomWorkout(w) })));
+        if (!lib || lib.body !== body) lib = this._remoteLibrary = { body, rev: Date.now().toString(36), ready: false, busy: false, retryAt: 0 };
+        lib.checkAt = Date.now() + LIBRARY_CHECK_MS;
+      }
+      if (lib.ready || lib.busy || Date.now() < lib.retryAt) return;
+      lib.busy = true;
+      try {
+        const res = await fetch('api/live/workouts?rev=' + lib.rev, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: lib.body, cache: 'no-store' });
+        if (!res.ok) throw new Error('workouts ' + res.status);
+        lib.ready = true;
+        this.publishSoon(); // the phone sees the new list at once
+      } catch (e) {
+        lib.retryAt = Date.now() + BACKOFF_MS;
+      } finally {
+        lib.busy = false;
+      }
+    },
+
+    /** Loads a workout chosen on the phone, ready to start. No question here: nobody may be at the PC to answer it. */
+    remoteLoadWorkout(workout) {
+      if (!workout || !workout.intervals || !workout.intervals.length || !this.remoteCanPick()) return false;
+      this.selectWorkout(workout);
+      this.resetWorkout(false);
+      this._cockpitLoadedWorkout = true;
+      this.switchTab('cockpit');
+      this._remoteCoach = null;
+      this.showToast('Workout loaded from phone', 'success');
+      return true;
+    },
+
+    /** The phone asks the coach for a workout. It is made in the coach chat, like one asked for here, so "make it shorter" works. */
+    async remoteCoachWorkout(text) {
+      if (!this.remoteCanPick() || (this._remoteCoach && this._remoteCoach.phase === 'busy')) return;
+      const job = this._remoteCoach = { phase: 'busy', text, at: Date.now() };
+      const fail = (error) => { job.phase = 'error'; job.error = error; };
+      if (this._askBusy) fail('The coach is busy with another request. Try again in a moment.');
+      else if (window.VeloLiftCoach && VeloLiftCoach.wantsLift(text, 'workout')) fail('That sounds like a gym session. Ask for it in the Coach tab of the app; this page is for rides.');
+      if (job.phase === 'busy') {
+        const input = byId('askInput'), draft = input ? input.value : '';
+        const before = new Set((this.askMessages || []).map((m) => m.id));
+        this.publishSoon();
+        try { await this.coachBuildWorkout(text); } catch (e) { fail(`Could not build the workout: ${e.message}`); }
+        if (input) input.value = draft; // what was being typed on the PC stays
+        const fresh = (this.askMessages || []).filter((m) => !m.id || !before.has(m.id)).reverse();
+        const made = fresh.find((m) => m.role === 'workout'), error = fresh.find((m) => m.role === 'error');
+        if (made) { job.phase = 'ready'; job.id = made.id; }
+        else if (job.phase === 'busy') fail(error ? String(error.content) : 'The coach was stopped. Try again.');
+      }
+      this.publishSoon();
+    },
+
+    remoteCoachMessage(id) { return (this.askMessages || []).find((m) => m.role === 'workout' && m.id === id) || null; },
+
+    /** The phone's request to the coach and what came of it; only while a workout can be chosen. */
+    buildRemoteCoach() {
+      const job = this._remoteCoach;
+      if (!job || !this.remoteCanPick()) return null;
+      const out = { n: job.at, phase: job.phase, text: job.text, sec: Math.round((Date.now() - job.at) / 1000) };
+      if (job.phase === 'error') out.error = String(job.error).slice(0, 300);
+      if (job.phase === 'ready') {
+        const m = this.remoteCoachMessage(job.id);
+        if (!m) return null; // the chat was cleared
+        out.workout = phoneWorkout(m.workout, m.id);
+        const own = m.source === 'offline_heuristic';
+        out.by = own ? 'Built-in coach' : m.modelLabel || 'AI coach';
+        if (m.apiError) out.note = 'The AI did not answer, so the built-in coach made this one from your form. It did not read your words.';
+        else if (m.wordsUnread) out.note = 'Without an AI key the built-in coach works from your form and cannot read your words.';
+      }
+      return out;
+    },
+
     async publishRemoteSnapshot() {
       this.publishPhoneFit(); // binary transfers never delay the live controls
       this.publishPhoneCards();
+      this.publishPhoneWorkouts();
       const res = await fetch('api/live', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -480,6 +578,7 @@
       const data = await res.json();
       // A restarted server lost its in-memory file. Send it again without re-encoding.
       if (this._remoteFitUpload?.ready && data.fitId !== this._remoteFitUpload.id) this._remoteFitUpload.ready = false;
+      if (this._remoteLibrary?.ready && data.workouts !== undefined && data.workouts !== this._remoteLibrary.rev) this._remoteLibrary.ready = false;
       const cards = this._remoteCardUploads;
       if (cards && data.cards !== undefined) {
         const held = data.cards && data.cards.id === cards.id ? data.cards.styles || [] : [];
@@ -496,11 +595,11 @@
           if (c.id <= (this._remoteCmdSeen || 0)) return;
           this._remoteCmdSeen = c.id;
         }
-        this.applyRemoteCommand(c.cmd);
+        this.applyRemoteCommand(c.cmd, c.arg);
       });
     },
 
-    applyRemoteCommand(cmd) {
+    applyRemoteCommand(cmd, arg = '') {
       const dev = /^(connect|disconnect)-(trainer|pedals|hr|fan)$/.exec(cmd || '');
       if (dev) {
         const kind = dev[2];
@@ -545,6 +644,9 @@
           if (!this.isPlaying) return;
           this.toggleStand();
           break;
+        case 'load-workout': this.remoteLoadWorkout((this.workoutLibrary || []).find((w) => String(w.id) === arg)); break;
+        case 'load-coach': this.remoteLoadWorkout((this.remoteCoachMessage(arg) || {}).workout); break;
+        case 'coach-workout': this.remoteCoachWorkout(String(arg).trim()); break;
         case 'connect-all': this.remoteConnectAll(); return;
         case 'connect-stop': this.stopDeviceConnections(); return;
         case 'pair-cancel': this.clearPairRequest(); return;

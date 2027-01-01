@@ -299,7 +299,12 @@
   .fan-phone-controls select { min-height: 44px; padding: 8px; border: 1px solid #334155; border-radius: 8px; background: #111827; color: #f8fafc; }
   .fan-presets { display: flex; gap: 6px; flex-wrap: wrap; }
   .fan-presets button { flex: 1; min-width: 48px; min-height: 44px; padding: 8px 6px; }
-  #btnStopConnections { min-height: 44px; }
+  .hub-acts { display: flex; gap: 8px; flex: 1 0 100%; }
+  .hub .hub-acts button { flex: 1 1 0; min-width: 0; }
+  .hub .hub-acts button[hidden] { display: none; }
+  .hub .hub-acts #btnDisconnectAll { background: rgba(148,163,184,.16); color: #f8fafc; }
+  .hub .hub-acts #btnDisconnectAll.armed { background: #b91c1c; color: #fff; }
+  @media (orientation: landscape) and (max-height: 560px) { .hub-acts { flex: 0 0 auto; } .hub .hub-acts button { flex: none; } }
   .hub { flex-wrap: wrap; }
 </style>
 <style>
@@ -546,7 +551,7 @@
           <circle id="ringHr" cx="27" cy="27" r="22" stroke="#566174" stroke-dasharray="40 98.2" stroke-dashoffset="-95.2"></circle>
         </svg>
         <div class="hub-text"><div class="hub-title" id="hubTitle">Checking devices...</div><div class="hub-sub" id="hubSub">&nbsp;</div></div>
-        <button id="btnConnectAll" hidden>Connect saved</button><button id="btnStopConnections" hidden>Stop connecting</button>
+        <div class="hub-acts"><button type="button" id="btnConnectAll" disabled>Connect all</button><button type="button" id="btnStopConnections" hidden>Stop connecting</button><button type="button" id="btnDisconnectAll" disabled>Disconnect all</button></div>
       </div>
       <div id="devList" style="display:flex;flex-direction:column;gap:8px"></div>
       <div class="note" id="devNote">Bluetooth runs on the PC - the phone is its remote. A device you have connected before connects from here with one tap. A brand-new one needs a single click on the PC the first time (browser security); after that the phone can do it on its own.</div>
@@ -591,6 +596,30 @@
     <p id="cardHint"></p>
   </div>
 
+  <div class="card-sheet pick-sheet" id="pickSheet" hidden role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+    <div class="cs-top">
+      <strong id="pickTitle">Choose workout</strong>
+      <div class="cs-styles" role="group" aria-label="Where from">
+        <button type="button" data-pick-tab="library" aria-pressed="true">Library</button>
+        <button type="button" data-pick-tab="coach" aria-pressed="false">Coach</button>
+      </div>
+      <button type="button" id="btnClosePick" aria-label="Close">&times;</button>
+    </div>
+    <div class="pk-pane" id="pickLibrary">
+      <input type="search" id="pickSearch" placeholder="Search workouts" aria-label="Search workouts" autocomplete="off" enterkeyhint="search">
+      <div class="pk-chips" id="pickTypes" role="group" aria-label="Workout type"></div>
+      <div class="pk-scroll" id="pickList"></div>
+    </div>
+    <div class="pk-pane" id="pickCoach" hidden>
+      <form id="pickForm">
+        <textarea id="pickText" rows="2" maxlength="500" aria-label="What do you want to ride?" placeholder="What do you want to ride? Leave it empty and the coach decides"></textarea>
+        <button type="submit" class="primary" id="pickAsk">Create workout</button>
+      </form>
+      <div class="pk-chips wrap" id="pickExamples" role="group" aria-label="Examples"></div>
+      <div class="pk-scroll" id="pickResult"></div>
+    </div>
+  </div>
+
   <section class="controls">
     <button class="primary" id="btnToggle" disabled>START</button>
     <button id="btnDown" disabled>&minus;5 W</button>
@@ -598,6 +627,7 @@
     <button id="btnUp" disabled>+5 W</button>
     <button id="btnZen" type="button" aria-pressed="false">Zen</button>
     <button id="btnSkip" disabled style="grid-column: span 2">Skip step</button>
+    <button id="btnPick" type="button">Choose workout</button>
     <button id="btnShorter" class="len" disabled title="Shorten this step by 30 seconds" aria-label="Shorten this step by 30 seconds">&minus;30s</button>
     <button id="btnLonger" class="len" disabled title="Extend this step by 30 seconds" aria-label="Extend this step by 30 seconds">+30s</button>
   </section>
@@ -627,6 +657,8 @@
   <div class="overlay" id="overlay">
     <h2 id="ovTitle">Can't reach your PC</h2>
     <p id="ovText">Make sure Apex Velo Lab is running on the PC and your phone is on the same Wi-Fi.</p>
+    <button type="button" class="primary" id="btnOpenPc" hidden>Open it on the PC</button>
+    <a id="ovApp" href="app#/train/coach" hidden>Workouts and coach without riding</a>
   </div>
   <div class="toast" id="toast"></div>
 
@@ -634,6 +666,7 @@
 <script src="js/velo-live-graph.js"></script>
 <script src="js/velo-biomech.js"></script>
 <script src="js/phone-zen.js"></script>
+<script src="js/phone-pick.js"></script>
 <script>
 (function () {
   'use strict';
@@ -714,8 +747,15 @@
     const t = $('toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800);
   }
-  function overlay(show, title, text) {
+  let pcOpeningUntil = 0; // the phone asked the PC to open the app
+  /** `canOpen`: the server answers but the app is not open there, so this phone can open it. */
+  function overlay(show, title, text, canOpen = false) {
     $('overlay').classList.toggle('show', show);
+    $('btnOpenPc').hidden = !canOpen;
+    $('ovApp').hidden = !canOpen || location.protocol !== 'https:'; // the phone app works over Tailscale only
+    const opening = Date.now() < pcOpeningUntil;
+    $('btnOpenPc').disabled = opening;
+    $('btnOpenPc').textContent = opening ? 'Opening…' : 'Open it on the PC';
     if (title) $('ovTitle').textContent = title;
     if (text) $('ovText').textContent = text;
   }
@@ -744,7 +784,7 @@
       if (e.key === 'Escape') { e.preventDefault(); closeCard(); }
       return;
     }
-    if (PhoneZen.active) return;
+    if (PhoneZen.active || PhonePick.active) return;
     if (['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName) || e.target?.isContentEditable) return;
     if (e.key === 'ArrowRight') movePage(1);
     if (e.key === 'ArrowLeft') movePage(-1);
@@ -759,7 +799,7 @@
   // Long-poll: the server answers as soon as the PC publishes a newer snapshot (right after each
   // ride tick), or after ~2.5 s with the current one. So the phone follows the PC within a few ms
   // instead of up to two seconds with two unsynchronised 1 s timers.
-  let seq = null, pollGen = 0, pollCtl = null;
+  let seq = null, pollGen = 0, pollCtl = null, workoutsRev = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   function restartPoll() {
     pollGen++;
@@ -797,9 +837,10 @@
         const savedFit = d.fit && d.snapshot?.state === 'finished' && d.fit.id === d.snapshot.completedRide?.id;
         if (!d.snapshot || d.ageMs == null || (d.ageMs > 8000 && !savedFit)) {
           render(null);
-          overlay(true, 'Open the app on the PC', 'The server is running, but Apex Velo Lab is not open in Chrome on the PC (or the tab is closed). Open it there and this screen comes alive.');
+          overlay(true, 'Start Apex Velo on the PC', 'Your PC is on, but the app is not open there. It runs your trainer and sensors, so it has to be open for a ride.', true);
         } else {
           overlay(false);
+          workoutsRev = d.workouts || null;
           render({ ...d.snapshot, fitFile: d.fit, cardFiles: d.cards });
         }
         if (seq == null) await wait(1000); // older server without long-poll: plain 1 s polling
@@ -809,7 +850,7 @@
         failures++;
         if (failures >= 3) {
           render(null);
-          overlay(true, "Can't reach your PC", 'Make sure Apex Velo is running on the PC, and your phone is on the same Wi-Fi (not mobile data).');
+          overlay(true, "Can't reach your PC", 'Make sure Apex Velo is running on the PC, and your phone is on the same Wi-Fi, or on Tailscale when you opened the Tailscale address.');
         }
         await wait(1000);
       } finally {
@@ -877,6 +918,7 @@
     $('spinOffer').hidden = !offer;
     if (offer) $('spinLeft').textContent = `(${s.easySpinOffer})`;
     if (Date.now() > skipArmedUntil) { $('btnSkip').classList.remove('armed'); $('btnSkip').textContent = 'Skip step'; }
+    PhonePick.update(s, workoutsRev);
     if (!s) { PhoneZen.syncControls(); return; }
 
     recordBalance(s);
@@ -985,6 +1027,7 @@
   const devCards = {};
   let prevDevState = null;
   const pendingConnect = {}; // kind -> time until which a tapped Connect shows as "connecting"
+  let disconnectAllArmed = 0, disconnectingAll = false; // the same second tap for all of them
   const armedDisconnect = {}; // kind -> time until which a second tap disconnects
 
   function buildDeviceCards() {
@@ -1251,12 +1294,16 @@
     const knownOff = hw && hw.list ? hw.list.filter((x) => x.known && stateNow[x.kind] !== 'connected' && stateNow[x.kind] !== 'connecting') : [];
     $('hubTitle').textContent = offline ? 'PC not reachable' : attention ? 'Your setup needs attention' : `${connected} device${connected === 1 ? '' : 's'} connected`;
     $('hubSub').textContent = offline ? 'Open Apex Velo Lab on the PC.' : missing.length ? 'Disconnected: ' + missing.join(', ') : connected ? 'Check each device for fresh readings and trainer control.' : 'Pair your riding devices once on the PC.';
-    const all = $('btnConnectAll');
-    all.hidden = offline || !hw || !hw.bluetooth || knownOff.length === 0;
-    all.disabled = sending || !!hw?.connectingAll;
-    all.textContent = 'Connect saved';
-    $('btnStopConnections').hidden = offline || !hw?.connectingAll;
-    $('btnStopConnections').disabled = sending;
+    // Both stay in place; while "Connect all" works through the devices, it is the button that stops it.
+    const batch = !offline && !!hw?.connectingAll, noBluetooth = offline || !hw || !hw.bluetooth;
+    $('btnConnectAll').hidden = batch;
+    $('btnConnectAll').disabled = noBluetooth || sending || disconnectingAll || knownOff.length === 0;
+    $('btnStopConnections').hidden = !batch;
+    $('btnStopConnections').disabled = sending || disconnectingAll;
+    const off = $('btnDisconnectAll'), offArmed = disconnectAllArmed > now;
+    off.disabled = noBluetooth || sending || disconnectingAll || !hw.list.some((x) => x.state !== 'disconnected');
+    off.classList.toggle('armed', offArmed);
+    off.textContent = offArmed ? 'Tap again' : 'Disconnect all';
     $('tabDevices').classList.toggle('alert', attention && page !== 5);
 
     // A link that drops or comes back gets a toast (and a buzz) on whichever screen is open.
@@ -1549,11 +1596,12 @@
   }
 
   // ---- Commands --------------------------------------------------------------------------
-  async function send(cmd, label) {
+  /** Sends a command to the PC (`arg`: its text); true when the server took it. */
+  async function send(cmd, label, arg) {
     const predict = PREDICT.has(cmd) && snap;
     // +/-5 W and the other predicted taps never wait for each other: tap twice, get +10 W at once.
-    if (sending && !predict) return;
-    let entry = null;
+    if (sending && !predict) return false;
+    let entry = null, sent = false;
     if (predict) {
       const ack = typeof snap.cmdAck === 'number' ? snap.cmdAck : 0;
       entry = { cmd, id: null, guessId: ack + livePending(snap).length + 1, until: Date.now() + 4000 };
@@ -1565,10 +1613,11 @@
     if (navigator.vibrate) navigator.vibrate(15);
     if (label) toast(label);
     try {
-      const r = await fetch('api/live/cmd', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ cmd }) });
+      const r = await fetch('api/live/cmd', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ cmd, arg }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || ('Error ' + r.status));
       if (entry && typeof d.id === 'number') entry.id = d.id;
+      sent = true;
     } catch (e) {
       if (entry) pending = pending.filter((p) => p !== entry);
       toast(e.message || 'Could not reach the PC');
@@ -1576,13 +1625,50 @@
       if (!entry) sending = false;
       render(snap); // the PC republishes at once after a command; the long-poll brings it in
     }
+    return sent;
   }
+
+  /** Opens the app on the PC from here. Its first snapshot takes this message away. */
+  async function openOnPc() {
+    pcOpeningUntil = Date.now() + 20000;
+    $('btnOpenPc').disabled = true; $('btnOpenPc').textContent = 'Opening…';
+    try {
+      const r = await fetch('api/live/open', { method: 'POST', headers: authHeaders() });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || ('Error ' + r.status));
+    } catch (e) {
+      pcOpeningUntil = 0;
+      toast(e.message || 'Could not reach the PC');
+    }
+  }
+  $('btnOpenPc').addEventListener('click', openOnPc);
 
   $('btnConnectAll').addEventListener('click', () => {
     (snap && snap.hw && snap.hw.list || []).forEach((d) => { if (d.state !== 'connected' && d.known) pendingConnect[d.kind] = Date.now() + 5000; });
     send('connect-all', 'Connecting your sensors...');
   });
   $('btnStopConnections').addEventListener('click', () => send('connect-stop', 'Stopping connections...'));
+  $('btnDisconnectAll').addEventListener('click', async () => {
+    if (sending || disconnectingAll || !snap || !snap.hw) return;
+    if (!(disconnectAllArmed > Date.now())) {
+      disconnectAllArmed = Date.now() + 3000;
+      render(snap);
+      setTimeout(() => render(snap), 3100);
+      return;
+    }
+    disconnectAllArmed = 0;
+    disconnectingAll = true;
+    const kinds = snap.hw.list.filter((d) => d.known || d.state !== 'disconnected').map((d) => d.kind);
+    Object.keys(pendingConnect).forEach((kind) => { delete pendingConnect[kind]; });
+    try {
+      // First nothing new may connect; then each device, in the commands the PC app already knows.
+      let ok = await send('connect-stop', 'Disconnecting all devices...');
+      for (const kind of kinds) { if (!ok) break; ok = await send('disconnect-' + kind); }
+    } finally {
+      disconnectingAll = false;
+      render(snap);
+    }
+  });
   $('devDots').addEventListener('click', () => setPage(5, true));
   $('btnToggle').addEventListener('click', () => send('toggle', snap && snap.state === 'running' ? 'Pausing...' : 'Starting...'));
   $('btnUp').addEventListener('click', () => send('watts-up'));
@@ -1658,6 +1744,7 @@
 
   $('btnZen').addEventListener('click', () => setPage(0, false));
   PhoneZen.init();
+  PhonePick.init({ send, headers: authHeaders });
   setPage(page, false);
   restartPoll();
   requestAnimationFrame(glide);
