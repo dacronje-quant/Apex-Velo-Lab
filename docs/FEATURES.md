@@ -259,7 +259,7 @@ Before you press Start (and while paused) the phone already shows live heart rat
 
 1. If the app is not open on the PC, the phone says so and **Open it on the PC** opens it there, in a Chrome window of its own (Edge if there is no Chrome; `APEX_BROWSER` in the environment names another). The PC must be on, awake and signed in; a locked screen is fine.
 2. **Choose workout** shows your library (types, search, your saved workouts), and under **Coach** you ask for a workout in your own words, or leave it empty and the coach decides from your form. It is made in the same coach chat as on the PC, so "shorter" changes the last one. **Use this workout** loads it on the PC.
-3. **Devices > Connect saved**, then **START**.
+3. **Devices > Connect all**, then **START**. **Disconnect all** (tap twice) lets every device go again, also one that is still connecting.
 
 **Choose workout** takes the place of the step buttons before a ride and after one. A ride under way, also a paused one, is never replaced from the phone. Gym sessions are asked for in the app's Coach tab. `tests/phone-pick-browser.cjs` covers all of this.
 

@@ -299,7 +299,12 @@
   .fan-phone-controls select { min-height: 44px; padding: 8px; border: 1px solid #334155; border-radius: 8px; background: #111827; color: #f8fafc; }
   .fan-presets { display: flex; gap: 6px; flex-wrap: wrap; }
   .fan-presets button { flex: 1; min-width: 48px; min-height: 44px; padding: 8px 6px; }
-  #btnStopConnections { min-height: 44px; }
+  .hub-acts { display: flex; gap: 8px; flex: 1 0 100%; }
+  .hub .hub-acts button { flex: 1 1 0; min-width: 0; }
+  .hub .hub-acts button[hidden] { display: none; }
+  .hub .hub-acts #btnDisconnectAll { background: rgba(148,163,184,.16); color: #f8fafc; }
+  .hub .hub-acts #btnDisconnectAll.armed { background: #b91c1c; color: #fff; }
+  @media (orientation: landscape) and (max-height: 560px) { .hub-acts { flex: 0 0 auto; } .hub .hub-acts button { flex: none; } }
   .hub { flex-wrap: wrap; }
 </style>
 <style>
@@ -546,7 +551,7 @@
           <circle id="ringHr" cx="27" cy="27" r="22" stroke="#566174" stroke-dasharray="40 98.2" stroke-dashoffset="-95.2"></circle>
         </svg>
         <div class="hub-text"><div class="hub-title" id="hubTitle">Checking devices...</div><div class="hub-sub" id="hubSub">&nbsp;</div></div>
-        <button id="btnConnectAll" hidden>Connect saved</button><button id="btnStopConnections" hidden>Stop connecting</button>
+        <div class="hub-acts"><button type="button" id="btnConnectAll" disabled>Connect all</button><button type="button" id="btnStopConnections" hidden>Stop connecting</button><button type="button" id="btnDisconnectAll" disabled>Disconnect all</button></div>
       </div>
       <div id="devList" style="display:flex;flex-direction:column;gap:8px"></div>
       <div class="note" id="devNote">Bluetooth runs on the PC - the phone is its remote. A device you have connected before connects from here with one tap. A brand-new one needs a single click on the PC the first time (browser security); after that the phone can do it on its own.</div>
@@ -1022,6 +1027,7 @@
   const devCards = {};
   let prevDevState = null;
   const pendingConnect = {}; // kind -> time until which a tapped Connect shows as "connecting"
+  let disconnectAllArmed = 0, disconnectingAll = false; // the same second tap for all of them
   const armedDisconnect = {}; // kind -> time until which a second tap disconnects
 
   function buildDeviceCards() {
@@ -1288,12 +1294,16 @@
     const knownOff = hw && hw.list ? hw.list.filter((x) => x.known && stateNow[x.kind] !== 'connected' && stateNow[x.kind] !== 'connecting') : [];
     $('hubTitle').textContent = offline ? 'PC not reachable' : attention ? 'Your setup needs attention' : `${connected} device${connected === 1 ? '' : 's'} connected`;
     $('hubSub').textContent = offline ? 'Open Apex Velo Lab on the PC.' : missing.length ? 'Disconnected: ' + missing.join(', ') : connected ? 'Check each device for fresh readings and trainer control.' : 'Pair your riding devices once on the PC.';
-    const all = $('btnConnectAll');
-    all.hidden = offline || !hw || !hw.bluetooth || knownOff.length === 0;
-    all.disabled = sending || !!hw?.connectingAll;
-    all.textContent = 'Connect saved';
-    $('btnStopConnections').hidden = offline || !hw?.connectingAll;
-    $('btnStopConnections').disabled = sending;
+    // Both stay in place; while "Connect all" works through the devices, it is the button that stops it.
+    const batch = !offline && !!hw?.connectingAll, noBluetooth = offline || !hw || !hw.bluetooth;
+    $('btnConnectAll').hidden = batch;
+    $('btnConnectAll').disabled = noBluetooth || sending || disconnectingAll || knownOff.length === 0;
+    $('btnStopConnections').hidden = !batch;
+    $('btnStopConnections').disabled = sending || disconnectingAll;
+    const off = $('btnDisconnectAll'), offArmed = disconnectAllArmed > now;
+    off.disabled = noBluetooth || sending || disconnectingAll || !hw.list.some((x) => x.state !== 'disconnected');
+    off.classList.toggle('armed', offArmed);
+    off.textContent = offArmed ? 'Tap again' : 'Disconnect all';
     $('tabDevices').classList.toggle('alert', attention && page !== 5);
 
     // A link that drops or comes back gets a toast (and a buzz) on whichever screen is open.
@@ -1638,6 +1648,27 @@
     send('connect-all', 'Connecting your sensors...');
   });
   $('btnStopConnections').addEventListener('click', () => send('connect-stop', 'Stopping connections...'));
+  $('btnDisconnectAll').addEventListener('click', async () => {
+    if (sending || disconnectingAll || !snap || !snap.hw) return;
+    if (!(disconnectAllArmed > Date.now())) {
+      disconnectAllArmed = Date.now() + 3000;
+      render(snap);
+      setTimeout(() => render(snap), 3100);
+      return;
+    }
+    disconnectAllArmed = 0;
+    disconnectingAll = true;
+    const kinds = snap.hw.list.filter((d) => d.known || d.state !== 'disconnected').map((d) => d.kind);
+    Object.keys(pendingConnect).forEach((kind) => { delete pendingConnect[kind]; });
+    try {
+      // First nothing new may connect; then each device, in the commands the PC app already knows.
+      let ok = await send('connect-stop', 'Disconnecting all devices...');
+      for (const kind of kinds) { if (!ok) break; ok = await send('disconnect-' + kind); }
+    } finally {
+      disconnectingAll = false;
+      render(snap);
+    }
+  });
   $('devDots').addEventListener('click', () => setPage(5, true));
   $('btnToggle').addEventListener('click', () => send('toggle', snap && snap.state === 'running' ? 'Pausing...' : 'Starting...'));
   $('btnUp').addEventListener('click', () => send('watts-up'));
