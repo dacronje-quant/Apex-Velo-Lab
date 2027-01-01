@@ -283,7 +283,7 @@
      * Per month: peak NP (bars), the FTP in use at month end (from the FTP stored with each ride and
      * the profile's FTP-change log) and the best FTP the rides proved (20 min x 0.95 / 60 min).
      */
-    getFtpProgressionData() {
+    getFtpProgressionData(now = new Date()) {
       const rides = this.cyclingRides();
       if (!rides.length) return { labels: [], data: [], ftp: [], proven: [] };
       const monthly = new Map();
@@ -306,6 +306,19 @@
         });
       // FTP changes made in the profile (one-click update or manual edit) count from their date.
       const log = Array.isArray(this.activeProfile.ftpHistory) ? this.activeProfile.ftpHistory : [];
+      // Include months without rides, from the first FTP change through the current month.
+      const currentMonth = monthKey(new Date(now));
+      const changes = log.filter(x => x && x.date && !isNaN(new Date(x.date).getTime()) && Number(x.ftp) > 0)
+        .map(x => new Date(x.date)).filter(d => monthKey(d) <= currentMonth);
+      if (changes.length) {
+        const first = new Date(Math.min(...changes.map(d => d.getTime())));
+        for (let i = 0; ; i++) {
+          const d = new Date(first.getFullYear(), first.getMonth() + i, 1, 12);
+          const key = monthKey(d);
+          if (key > currentMonth) break;
+          if (!monthly.has(key)) monthly.set(key, { label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }), maxNp: null, ftp: null, ftpAt: 0, proven: null });
+        }
+      }
       log.forEach(x => {
         const d = new Date(x.date);
         const e = monthly.get(monthKey(d));
@@ -313,7 +326,7 @@
       });
       const labels = [], data = [], ftp = [], proven = [];
       let carry = null;
-      monthly.forEach(e => {
+      [...monthly.keys()].sort().map(key => monthly.get(key)).forEach(e => {
         carry = e.ftp || carry;
         // Only efforts that actually tested FTP (within 5% of it, or above): an easy hour only proves a floor.
         const tested = e.proven !== null && (!carry || e.proven >= carry * 0.95);
@@ -341,7 +354,7 @@
           scales: { x: axis({ grid: { display: false } }), y: axis({ suggestedMin: 100, title: { display: true, text: 'W', color: INK.muted } }) },
           plugins: {
             legend: { display: true, labels: { color: INK.secondary, boxWidth: 10, usePointStyle: true } },
-            tooltip: { callbacks: { label: (c) => c.datasetIndex === 0 ? ` Peak NP: ${c.parsed.y} W (${(c.parsed.y / this.activeProfile.ftp * 100).toFixed(0)}% of FTP)`
+            tooltip: { filter: (c) => c.parsed.y !== null, callbacks: { label: (c) => c.datasetIndex === 0 ? ` Peak NP: ${c.parsed.y} W (${(c.parsed.y / this.activeProfile.ftp * 100).toFixed(0)}% of FTP)`
               : c.datasetIndex === 1 ? ` FTP in use: ${c.parsed.y} W` : ` Proven by a ride: ${c.parsed.y} W (best 20 min x 0.95 or 60 min)` } }
           }
         }
@@ -365,11 +378,13 @@
       const el = document.getElementById('ftpDeltaLabel');
       if (!el) return;
       // FTP change over the period shown (the FTP in use), else the peak-NP change for rides without FTP.
-      const ftps = (d.ftp || []).filter(v => v > 0);
-      const series = ftps.length >= 2 ? ftps : d.data;
-      if (!series.length || series.length < 2) { el.textContent = ftps.length ? `FTP ${ftps[0]} W` : d.data.length ? `${d.data[0]} W` : '--'; return; }
-      const delta = series[series.length - 1] - series[0];
-      el.textContent = `${ftps.length >= 2 ? 'FTP ' : ''}${delta >= 0 ? '+' : ''}${delta} W since ${d.labels[0]}`;
+      // Months without a value (no rides, or no FTP yet) are left out, so "since" names the first month compared.
+      const points = (values) => (values || []).map((v, i) => ({ v, label: d.labels[i] })).filter(p => p.v > 0);
+      const ftps = points(d.ftp), nps = points(d.data);
+      const series = ftps.length >= 2 ? ftps : nps;
+      if (series.length < 2) { el.textContent = ftps.length ? `FTP ${ftps[0].v} W` : nps.length ? `${nps[0].v} W` : '--'; el.classList.remove('chip-lime'); return; }
+      const delta = series[series.length - 1].v - series[0].v;
+      el.textContent = `${ftps.length >= 2 ? 'FTP ' : ''}${delta >= 0 ? '+' : ''}${delta} W since ${series[0].label}`;
       el.classList.toggle('chip-lime', delta > 0);
     },
 
