@@ -354,7 +354,7 @@
           scales: { x: axis({ grid: { display: false } }), y: axis({ suggestedMin: 100, title: { display: true, text: 'W', color: INK.muted } }) },
           plugins: {
             legend: { display: true, labels: { color: INK.secondary, boxWidth: 10, usePointStyle: true } },
-            tooltip: { callbacks: { label: (c) => c.datasetIndex === 0 ? ` Peak NP: ${c.parsed.y} W (${(c.parsed.y / this.activeProfile.ftp * 100).toFixed(0)}% of FTP)`
+            tooltip: { filter: (c) => c.parsed.y !== null, callbacks: { label: (c) => c.datasetIndex === 0 ? ` Peak NP: ${c.parsed.y} W (${(c.parsed.y / this.activeProfile.ftp * 100).toFixed(0)}% of FTP)`
               : c.datasetIndex === 1 ? ` FTP in use: ${c.parsed.y} W` : ` Proven by a ride: ${c.parsed.y} W (best 20 min x 0.95 or 60 min)` } }
           }
         }
@@ -378,11 +378,13 @@
       const el = document.getElementById('ftpDeltaLabel');
       if (!el) return;
       // FTP change over the period shown (the FTP in use), else the peak-NP change for rides without FTP.
-      const ftps = (d.ftp || []).filter(v => v > 0);
-      const series = ftps.length >= 2 ? ftps : d.data;
-      if (!series.length || series.length < 2) { el.textContent = ftps.length ? `FTP ${ftps[0]} W` : d.data.length ? `${d.data[0]} W` : '--'; return; }
-      const delta = series[series.length - 1] - series[0];
-      el.textContent = `${ftps.length >= 2 ? 'FTP ' : ''}${delta >= 0 ? '+' : ''}${delta} W since ${d.labels[0]}`;
+      // Months without a value (no rides, or no FTP yet) are left out, so "since" names the first month compared.
+      const points = (values) => (values || []).map((v, i) => ({ v, label: d.labels[i] })).filter(p => p.v > 0);
+      const ftps = points(d.ftp), nps = points(d.data);
+      const series = ftps.length >= 2 ? ftps : nps;
+      if (series.length < 2) { el.textContent = ftps.length ? `FTP ${ftps[0].v} W` : nps.length ? `${nps[0].v} W` : '--'; el.classList.remove('chip-lime'); return; }
+      const delta = series[series.length - 1].v - series[0].v;
+      el.textContent = `${ftps.length >= 2 ? 'FTP ' : ''}${delta >= 0 ? '+' : ''}${delta} W since ${series[0].label}`;
       el.classList.toggle('chip-lime', delta > 0);
     },
 

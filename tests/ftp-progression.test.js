@@ -4,7 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const ctx = vm.createContext({ window: {}, console, document: { getElementById: () => null } });
+const elements = {};
+class Chart { constructor(_, config) { Object.assign(this, config); } }
+const ctx = vm.createContext({ window: {}, console, Chart, document: { getElementById: id => elements[id] || null } });
 vm.runInContext('class VeloApp { cyclingRides() { return this.completedWorkouts; } }', ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/app-analytics.js'), 'utf8'), ctx);
 const VeloApp = vm.runInContext('VeloApp', ctx);
@@ -60,4 +62,34 @@ test('invalid and future FTP history does not extend the chart; charts without h
     { date: at(2027, 6, 1), ftp: 250 }
   ]).labels, [label(2026, 10), label(2026, 12)]);
   assert.deepEqual(chart([], [{ date: at(2026, 12, 1), ftp: 195 }]), { labels: [], data: [], ftp: [], proven: [] });
+});
+
+test('the change label compares only months with a value', () => {
+  const classes = new Set();
+  const el = elements.ftpDeltaLabel = { textContent: '', classList: {
+    toggle: (c, on) => { if (on) classes.add(c); else classes.delete(c); }, remove: c => classes.delete(c)
+  } };
+  try {
+    const text = d => { new VeloApp().updateFtpDelta(d); return el.textContent; };
+    assert.equal(text({ labels: ['Dec', 'Jan'], data: [150, null], ftp: [185, 195] }), 'FTP +10 W since Dec');
+    assert.ok(classes.has('chip-lime'));
+    assert.equal(text({ labels: ['Dec', 'Jan'], data: [150, null], ftp: [null, 195] }), 'FTP 195 W');
+    assert.ok(!classes.has('chip-lime'));
+    assert.equal(text({ labels: ['Nov', 'Dec', 'Jan'], data: [150, 160, null], ftp: [null, null, 195] }), '+10 W since Nov');
+    assert.equal(text({ labels: ['Nov', 'Dec', 'Jan'], data: [150, 160, null], ftp: [null, 190, 195] }), 'FTP +5 W since Dec');
+    assert.equal(text({ labels: [], data: [], ftp: [] }), '--');
+  } finally { delete elements.ftpDeltaLabel; }
+});
+
+test('the chart tooltip leaves out values a month does not have', () => {
+  elements.ftpProgressChartCanvas = { getContext: () => ({}) };
+  try {
+    const app = new VeloApp();
+    app.completedWorkouts = [];
+    app.activeProfile = { ftp: 195 };
+    app.initFtpChart();
+    const { filter } = app.ftpChart.options.plugins.tooltip;
+    assert.equal(filter({ parsed: { y: null } }), false);
+    assert.equal(filter({ parsed: { y: 150 } }), true);
+  } finally { delete elements.ftpProgressChartCanvas; }
 });
