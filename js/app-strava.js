@@ -5,14 +5,13 @@
  * server (which holds the Strava keys). Each ride remembers its Strava status, shown in the
  * summary and the history table: not sent / sending / processing / sent / already on Strava / failed.
  *
- * Strava's public API does not let personal apps attach photos, so every send also renders a
- * workout image, saves it to Downloads and copies it to the clipboard, ready to drop into the
+ * Strava's public API does not let personal apps attach photos, so every send also draws the
+ * ride's share card, saves it to Downloads and copies it to the clipboard, ready to drop into the
  * Strava activity with one click.
  */
 (function () {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pos = (v) => Number.isFinite(Number(v)) && Number(v) > 0;
-  const STRAVA_ORANGE = '#fc4c02';
   const POLL_MS = 2000;
   const POLL_MAX = 45; // ~90 s; Strava usually needs 5-20 s
 
@@ -26,7 +25,7 @@
   Object.assign(VeloApp.prototype, {
     initStravaUi() {
       this.strava = { reachable: false, configured: false, connected: false, athlete: null, canUpload: false };
-      this.stravaImages = new Map();   // rideId -> PNG blob of the workout card
+      this.stravaImages = new Map();   // rideId|style -> promise of the ride's share card
       this.stravaPolls = new Map();    // rideId -> true while polling
       // The Strava sign-in tab tells us when it is done.
       this.on(window, 'message', (e) => {
@@ -134,9 +133,9 @@
       const sv = this.strava || {};
       const when = st.sentAt ? new Date(st.sentAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
       const link = st.activityId ? `<a class="btn btn-strava-link" href="${this.stravaActivityUrl(st.activityId)}" target="_blank" rel="noopener noreferrer">View on Strava<svg class="ic"><use href="#i-right"/></svg></a>` : '';
-      const imageRow = (st.state === 'sent' || st.state === 'duplicate' || st.state === 'found') ? `
+      const imageRow = (st.state === 'sent' || st.state === 'duplicate' || st.state === 'found') && (this.needsRideDetail(ride) || this.canShareCard(ride)) ? `
         <div class="strava-image-row">
-          <span><b>Add the workout image:</b> open the activity, choose <i>Add photos</i> and drop in the saved image (or paste it - it is on your clipboard).</span>
+          <span><b>Add the share card:</b> open the activity, choose <i>Add photos</i> and drop in the saved image (or paste it - it is on your clipboard).</span>
           <span class="btn-row btn-row-tight">
             <button type="button" class="btn btn-xs" data-strava="copy-image">Copy image</button>
             <button type="button" class="btn btn-xs" data-strava="save-image">Save image</button>
@@ -186,7 +185,7 @@
           body = sv.connected ? 'Reconnect Strava once more to allow checking which rides are already there.' : 'Connect your Strava account once, then send rides with one click.';
           action = '<button type="button" class="btn btn-strava" data-strava="connect">Connect Strava</button>';
         } else {
-          body = `Not found on Strava${who}. Ready to upload - a workout image is saved and copied for you to add.`;
+          body = `Not found on Strava${who}. Ready to upload - the share card is saved and copied for you to add.`;
           action = '<button type="button" class="btn btn-strava" data-strava="send"><svg class="ic"><use href="#i-upload"/></svg>Send to Strava</button>';
         }
       }
@@ -357,46 +356,64 @@
       this.saveHistory();
       this.renderHistoryTable();
       if (this._reviewRideId === ride.id) this.renderStravaPanel(ride);
-      if (result.state === 'sent') this.showToast('Sent to Strava. The workout image is saved and on your clipboard - add it to the activity.', 'success');
+      if (result.state === 'sent') this.showToast(this.canShareCard(ride) ? 'Sent to Strava. The share card is saved and on your clipboard - add it to the activity.' : 'Sent to Strava.', 'success');
       else if (result.state === 'duplicate') this.showToast('Already on Strava - linked to the existing activity.', 'success');
       else this.showToast(/^strava/i.test(ride.strava.error) ? ride.strava.error : `Strava upload failed: ${ride.strava.error}`, 'error');
     },
 
-    // ------------------------------------------------------------ workout image --
-    /** Renders (once per ride) and optionally saves + copies the workout image. */
+    // --------------------------------------------------------------- share card --
+    /**
+     * The ride's share card (js/velo-share-card.js) in the style last picked in the Share card dialog, drawn
+     * once per ride and style: { jpg, png, name }, or null for a ride without power. With deliver it is also
+     * saved and copied. Clipboards only take PNG; the saved file is the JPEG.
+     */
     prepareStravaImage(ride, deliver) {
-      const blobPromise = this.stravaImages.has(ride.id)
-        ? Promise.resolve(this.stravaImages.get(ride.id))
-        : (this.needsRideDetail(ride) ? this.ensureRideDetail(ride, { quiet: true }) : Promise.resolve(true))
-          .then((ok) => ok ? new Promise((resolve) => this.renderWorkoutCard(ride).toBlob((b) => resolve(b), 'image/png')) : null);
-      blobPromise.then((b) => { if (b) this.stravaImages.set(ride.id, b); });
-      if (deliver) {
-        // ClipboardItem accepts a promise, so the copy still counts as part of the click.
-        try {
-          if (navigator.clipboard && window.ClipboardItem) navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]).catch(() => {});
-        } catch (e) { /* clipboard not available */ }
-        blobPromise.then((b) => { if (b) this.downloadBlob(`${VeloExport.fileStem(ride)}_workout.png`, b); });
+      const style = this.shareCardStyle(), key = `${ride.id}|${style}`;
+      if (!this.stravaImages.has(key)) {
+        const draw = async () => {
+          if (this.needsRideDetail(ride) && !await this.ensureRideDetail(ride, { quiet: true })) return null;
+          if (!this.canShareCard(ride)) return null;
+          const canvas = await VeloShareCard.render(ride, { style });
+          const encode = (type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+          const jpg = await encode(VeloShareCard.MIME, VeloShareCard.QUALITY), png = await encode('image/png');
+          return jpg && png ? { jpg, png, name: VeloShareCard.fileName(ride, style) } : null;
+        };
+        const card = draw().catch(() => null);
+        this.stravaImages.set(key, card);
+        card.then((c) => { if (!c) this.stravaImages.delete(key); }); // try again next time
       }
-      return blobPromise;
+      const card = this.stravaImages.get(key);
+      if (deliver) {
+        this.copyCardPng(card).catch(() => { /* clipboard not available */ });
+        card.then((c) => { if (c) this.downloadBlob(c.name, c.jpg); });
+      }
+      return card;
+    },
+
+    /** ClipboardItem accepts a promise, so the copy still counts as part of the click. */
+    async copyCardPng(card) {
+      const png = card.then((c) => { if (!c) throw new Error('No card for this ride'); return c.png; });
+      png.catch(() => {}); // reported through the write below
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
     },
 
     async copyStravaImage(rideId) {
       const ride = this.completedWorkouts.find(r => r.id === rideId);
       if (!ride) return;
       try {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.prepareStravaImage(ride, false) })]);
-        this.showToast('Workout image copied - paste it into the Strava activity.', 'success');
+        await this.copyCardPng(this.prepareStravaImage(ride, false));
+        this.showToast('Share card copied - paste it into the Strava activity.', 'success');
       } catch (e) {
-        this.showToast('Could not copy the image here - use "Save image" instead.', 'warning');
+        this.showToast('Could not copy the card here - use "Save image" instead.', 'warning');
       }
     },
 
     async saveStravaImage(rideId) {
       const ride = this.completedWorkouts.find(r => r.id === rideId);
       if (!ride) return;
-      const b = await this.prepareStravaImage(ride, false);
-      if (b) this.downloadBlob(`${VeloExport.fileStem(ride)}_workout.png`, b);
-      else this.showToast('Could not draw the workout image. Try again.', 'warning');
+      const card = await this.prepareStravaImage(ride, false);
+      if (card) this.downloadBlob(card.name, card.jpg);
+      else this.showToast('Could not draw the share card for this ride.', 'warning');
     },
 
     downloadBlob(filename, blob) {
@@ -407,166 +424,5 @@
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     },
 
-    /** Draws a 1600x1000 workout card: headline stats, power trace coloured by zone, HR, zone time, peaks. */
-    renderWorkoutCard(ride) {
-      const W = 1600, H = 1000;
-      const c = document.createElement('canvas');
-      c.width = W; c.height = H;
-      const g = c.getContext('2d');
-      const FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
-      const MONO = '"JetBrains Mono", Consolas, ui-monospace, monospace';
-      const ftp = this.activeProfile && this.activeProfile.ftp > 0 ? this.activeProfile.ftp : 200;
-      const samples = ride.samples || [];
-
-      const bg = g.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, '#0b1222'); bg.addColorStop(1, '#070a12');
-      g.fillStyle = bg; g.fillRect(0, 0, W, H);
-
-      // Header
-      g.fillStyle = '#22d3ee'; g.font = `700 22px ${FONT}`;
-      g.fillText('APEX VELO LAB', 64, 76);
-      const d = new Date(ride.date);
-      g.fillStyle = '#94a3b8'; g.font = `500 22px ${FONT}`;
-      const dateTxt = isNaN(d) ? '' : d.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-      g.textAlign = 'right'; g.fillText(dateTxt, W - 64, 76); g.textAlign = 'left';
-      g.fillStyle = '#f1f5f9'; g.font = `800 56px ${FONT}`;
-      let title = ride.title || 'Indoor ride';
-      while (g.measureText(title).width > W - 128 && title.length > 8) title = title.slice(0, -2);
-      if (title !== (ride.title || 'Indoor ride')) title = title.trim() + '...';
-      g.fillText(title, 64, 146);
-
-      // Stat tiles (only recorded values)
-      const fmtDur = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.round(sec % 60); return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`; };
-      const tiles = [
-        ['TIME', pos(ride.duration) ? fmtDur(ride.duration) : '--', ''],
-        ['AVG POWER', pos(ride.avgWatts) ? String(ride.avgWatts) : '--', 'W'],
-        ['NORM. POWER', pos(ride.np) ? String(ride.np) : '--', 'W'],
-        ['TSS', pos(ride.tss) ? String(ride.tss) : '--', ''],
-        ['IF', pos(ride.if) ? Number(ride.if).toFixed(2) : '--', ''],
-        ['AVG HR', pos(ride.avgHr) ? String(ride.avgHr) : '--', 'bpm'],
-        ['WORK', pos(ride.kj) ? String(ride.kj) : '--', 'kJ']
-      ];
-      const tw = (W - 128 - 6 * 16) / 7;
-      tiles.forEach(([lbl, val, unit], i) => {
-        const x = 64 + i * (tw + 16), y = 186;
-        g.fillStyle = 'rgba(148,163,184,0.08)'; this._roundRect(g, x, y, tw, 118, 14); g.fill();
-        g.fillStyle = '#94a3b8'; g.font = `700 16px ${FONT}`; g.fillText(lbl, x + 18, y + 34);
-        g.fillStyle = '#f8fafc'; g.font = `700 44px ${MONO}`; g.fillText(val, x + 18, y + 90);
-        if (unit && val !== '--') { const vw = g.measureText(val).width; g.fillStyle = '#64748b'; g.font = `600 18px ${FONT}`; g.fillText(unit, x + 24 + vw, y + 90); }
-      });
-
-      // Power trace coloured by zone + target + HR
-      const cx = 64, cy = 340, cw = W - 128, ch = 380;
-      g.fillStyle = 'rgba(148,163,184,0.05)'; this._roundRect(g, cx, cy, cw, ch, 14); g.fill();
-      const n = samples.length;
-      if (n >= 2) {
-        let segmentStart = 0;
-        const smooth = samples.map((s, i) => {
-          if (VeloMetrics.isSampleBreak(samples[i - 1], s)) segmentStart = i;
-          let sum = 0, k = 0;
-          for (let j = Math.max(segmentStart, i - 4); j <= i; j++) { sum += Number(samples[j].power) || 0; k++; }
-          return sum / k;
-        });
-        const maxP = Math.max(ftp * 1.3, VeloMetrics.stats(smooth).max, VeloMetrics.stats(samples.map(s => s.target)).max) * 1.05;
-        const px = (i) => cx + 16 + (i / (n - 1)) * (cw - 32);
-        const py = (w) => cy + ch - 20 - (w / maxP) * (ch - 40);
-        // FTP reference
-        g.strokeStyle = 'rgba(248,250,252,0.25)'; g.setLineDash([8, 8]); g.lineWidth = 2;
-        g.beginPath(); g.moveTo(cx + 16, py(ftp)); g.lineTo(cx + cw - 16, py(ftp)); g.stroke(); g.setLineDash([]);
-        g.fillStyle = '#94a3b8'; g.font = `600 15px ${FONT}`; g.fillText(`FTP ${ftp} W`, cx + 24, py(ftp) - 8);
-        // Bars by zone (one column per pixel bucket)
-        const cols = Math.min(n, cw - 32);
-        for (let b = 0; b < cols; b++) {
-          const i0 = Math.floor((b / cols) * n), i1 = Math.max(i0 + 1, Math.floor(((b + 1) / cols) * n));
-          let sum = 0; for (let i = i0; i < i1; i++) sum += smooth[i];
-          const w = sum / (i1 - i0);
-          const z = VeloMetrics.zoneForPct((w / ftp) * 100);
-          const x0 = Math.floor(cx + 16 + (b / cols) * (cw - 32));
-          const x1 = Math.ceil(cx + 16 + ((b + 1) / cols) * (cw - 32));
-          const top = Math.round(py(w));
-          g.fillStyle = z.color; g.globalAlpha = 0.9;
-          g.fillRect(x0, top, Math.max(1, x1 - x0), cy + ch - 20 - top);
-        }
-        g.globalAlpha = 1;
-        // Target
-        if (samples.some(s => Number(s.target) > 0)) {
-          g.strokeStyle = '#f8fafc'; g.lineWidth = 2.5; g.beginPath();
-          samples.forEach((s, i) => { const y = py(Number(s.target) || 0); if (i === 0) g.moveTo(px(i), y); else g.lineTo(px(i), y); });
-          g.stroke();
-        }
-        // Heart rate on its own scale
-        // Heart rate on its own scale; values outside 40-230 bpm are sensor noise and are skipped.
-        const hrs = samples.map(s => { const h = Number(s.hr) || 0; return h >= 40 && h <= 230 ? h : 0; });
-        const hrMax = VeloMetrics.stats(hrs).max;
-        if (hrMax > 0) {
-          const hrMin = Math.max(40, hrs.reduce((min, h) => h > 0 ? Math.min(min, h) : min, Infinity) - 10);
-          const top = cy + 44, bottom = cy + ch - 20;
-          const hy = (h) => Math.max(top, Math.min(bottom, bottom - ((h - hrMin) / Math.max(1, hrMax + 10 - hrMin)) * (bottom - top)));
-          g.strokeStyle = '#fb7185'; g.lineWidth = 2.5; g.beginPath(); let started = false;
-          hrs.forEach((h, i) => { if (h <= 0) { started = false; return; } if (!started) { g.moveTo(px(i), hy(h)); started = true; } else g.lineTo(px(i), hy(h)); });
-          g.stroke();
-          g.fillStyle = '#fb7185'; g.font = `600 15px ${FONT}`; g.textAlign = 'right';
-          g.fillText(`max ${hrMax} bpm`, cx + cw - 16, Math.max(top + 16, hy(hrMax) - 8));
-          g.textAlign = 'left';
-        }
-        // Legend
-        g.font = `600 16px ${FONT}`;
-        const legend = [['Power (zone colours)', '#a3e635'], ['Target', '#f8fafc'], ...(hrMax > 0 ? [['Heart rate', '#fb7185']] : [])];
-        let lx = cx + cw - 16;
-        g.textAlign = 'right';
-        for (let i = legend.length - 1; i >= 0; i--) {
-          const [t, col] = legend[i];
-          g.fillStyle = '#cbd5e1'; g.fillText(t, lx, cy + 30); const tw2 = g.measureText(t).width;
-          g.fillStyle = col; g.fillRect(lx - tw2 - 22, cy + 20, 14, 4);
-          lx -= tw2 + 44;
-        }
-        g.textAlign = 'left';
-      }
-
-      // Time in zone bar
-      const zy = 760;
-      g.fillStyle = '#94a3b8'; g.font = `700 16px ${FONT}`; g.fillText('TIME IN ZONE', 64, zy);
-      const zones = VeloMetrics.ZONES.map(z => ({ ...z, sec: 0 }));
-      samples.forEach(s => { const z = VeloMetrics.zoneForPct(((Number(s.power) || 0) / ftp) * 100); const t = zones.find(x => x.key === z.key); if (t) t.sec++; });
-      const total = zones.reduce((a, z) => a + z.sec, 0) || 1;
-      let bx = 64; const bw = W - 128;
-      zones.forEach(z => { const w = (z.sec / total) * bw; if (w <= 0) return; g.fillStyle = z.color; g.fillRect(bx, zy + 14, Math.max(0, w - 2), 26); bx += w; });
-      let lx2 = 64;
-      g.font = `600 16px ${FONT}`;
-      zones.forEach(z => {
-        if (!z.sec) return;
-        const t = `${z.short} ${Math.round((z.sec / total) * 100)}%`;
-        g.fillStyle = z.color; g.fillRect(lx2, zy + 58, 12, 12);
-        g.fillStyle = '#cbd5e1'; g.fillText(t, lx2 + 18, zy + 70);
-        lx2 += g.measureText(t).width + 44;
-      });
-
-      // Peaks + balance footer
-      const powers = samples.map(s => Number(s.power) || 0);
-      const peaks = [[5, '5 s'], [60, '1 min'], [300, '5 min'], [1200, '20 min']]
-        .map(([sec, l]) => [l, powers.length >= sec ? VeloMetrics.bestRollingAvg(VeloMetrics.toOneHz(samples), sec) : 0]).filter(p => p[1] > 0);
-      g.fillStyle = '#94a3b8'; g.font = `700 16px ${FONT}`; g.fillText('PEAK POWER', 64, 890);
-      g.font = `700 30px ${MONO}`;
-      let fx = 64;
-      peaks.forEach(([l, v]) => {
-        g.fillStyle = '#f8fafc'; g.fillText(`${v} W`, fx, 934); const vw = g.measureText(`${v} W`).width;
-        g.fillStyle = '#64748b'; g.font = `600 17px ${FONT}`; g.fillText(l, fx + vw + 10, 934); fx += vw + g.measureText(l).width + 48;
-        g.font = `700 30px ${MONO}`;
-      });
-      g.textAlign = 'right';
-      if (pos(ride.leftBal) && pos(ride.rightBal)) {
-        g.fillStyle = '#94a3b8'; g.font = `700 16px ${FONT}`; g.fillText('L / R BALANCE', W - 64, 890);
-        g.fillStyle = '#f8fafc'; g.font = `700 30px ${MONO}`; g.fillText(`${ride.leftBal} / ${ride.rightBal}`, W - 64, 934);
-      }
-      g.fillStyle = '#475569'; g.font = `500 15px ${FONT}`; g.fillText('Recorded with Apex Velo Lab', W - 64, 972);
-      g.textAlign = 'left';
-      return c;
-    },
-
-    _roundRect(g, x, y, w, h, r) {
-      g.beginPath();
-      g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
-      g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
-    }
   });
 })();

@@ -905,10 +905,10 @@
             } finally { app.resetWorkout(false); app.clock.start = start; app.blePedal.lastTime = pedalTime; }
           });
 
-          await suite('Long Ride: Workout Image Handles Large Power and HR Streams', () => {
+          await suite('Long Ride: Share Card Handles Large Power and HR Streams', async () => {
             const samples = Array.from({ length: 180000 }, (_, i) => ({ time: i + 1, power: 150, target: 150, hr: 140 }));
-            const image = app.renderWorkoutCard({ date: new W.Date().toISOString(), title: 'Long ride regression', samples, duration: samples.length });
-            return { ok: image.width === 1600 && image.height === 1000, detail: `${samples.length} samples, ${image.width} x ${image.height}` };
+            const image = await W.VeloShareCard.render({ date: new W.Date().toISOString(), title: 'Long ride regression', samples, duration: samples.length });
+            return { ok: image.width === 2160 && image.height === 2700, detail: `${samples.length} samples, ${image.width} x ${image.height}` };
           });
 
           // 34. TCX + CSV round-trip
@@ -1474,7 +1474,7 @@
             // Offline: no internet URLs in the page; Chart.js and both fonts come from the app folder
             const html = await (await fetch('index.html', { cache: 'no-store' })).text();
             const external = (html.match(/<(?:script|link|img|source|iframe|video|audio)\b[^>]*\b(?:src|href)="https?:\/\/[^"]+"/g) || []); // links people click are fine
-            await D.fonts.ready;
+            await Promise.all([D.fonts.load('600 16px Inter'), D.fonts.load('700 16px "JetBrains Mono"')]);
             const offlineOk = external.length === 0 && /vendor\/chart\.umd\.min\.js/.test(html) && W.Chart && W.Chart.version === '4.4.1' &&
               D.fonts.check('600 16px Inter') && D.fonts.check('700 16px "JetBrains Mono"') && (await fetch('vendor/fonts/inter-latin-400-normal.woff2')).ok;
             return { ok: sendOk && skipOk && statusOk && scheduledOff && restoreOk && offlineOk,
@@ -2330,8 +2330,8 @@
               const panel = () => (D.getElementById('rideStravaPanel') || {}).innerText || '';
               for (let i = 0; i < 40 && app._stravaChecking; i++) await sleep(50); // automatic "already on Strava?" check
               const before = /Not sent to Strava/.test(panel()) && !!D.querySelector('#rideStravaPanel [data-strava="send"]');
-              const card = app.renderWorkoutCard(ride);
-              const cardOk = card.width === 1600 && card.height === 1000;
+              const card = await app.prepareStravaImage(ride, false);
+              const cardOk = !!card && card.jpg.type === 'image/jpeg' && card.png.type === 'image/png' && /^apex-velo-.*\.jpg$/.test(card.name);
               await app.sendRideToStrava(ride.id);
               const after = panel();
               const link = D.querySelector('#rideStravaPanel a.btn-strava-link');

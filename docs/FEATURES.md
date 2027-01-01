@@ -165,7 +165,7 @@ Creating your own API application requires a Strava subscription under the [curr
 
 The secret stays in `.env`; the access tokens are stored in `.strava-tokens.json` in the app folder (never served to the browser, listed in `.gitignore`) and are refreshed automatically. *Disconnect Strava* in the panel revokes access and deletes them.
 
-**Workout image.** Strava's API does not let personal apps attach photos (only partner apps such as Zwift can). So every send also creates a workout image (stats, power trace in zone colours, target, heart rate, time in zone, peaks, L/R balance), saves it to your Downloads and copies it to the clipboard. In the Strava activity choose *Add photos* and drop it in. *Copy image* / *Save image* in the panel repeat that at any time.
+**Share card.** Strava's API does not let personal apps attach photos (only partner apps such as Zwift can). So every send also draws the ride's [share card](#share-card-strava-instagram-messages) in the style you last picked (Full or Minimal), saves it to your Downloads and copies it to the clipboard. In the Strava activity choose *Add photos* and drop it in. *Copy image* / *Save image* in the panel repeat that at any time.
 
 What is uploaded: the ride's FIT file (per-second power, cadence, heart rate, speed, distance and L/R balance, validated with Garmin's FIT SDK), the workout title, the trainer flag, and a short description (avg/NP power, IF, TSS, heart rate, balance, work). Only rides recorded with per-second data can be sent; summary-only imports cannot.
 
@@ -466,7 +466,7 @@ js/
   app-training.js     My Training page, check-in, planned sessions on the calendar, the plan for the coach (mixin)
   app-plan-calendar.js  the dated plan in the Calendar: planned and done, goals, changes with undo (mixin)
   app-year-plan.js    My Training with a dated plan: file, year ridge, coach card, weekly review, coach chat (mixin)
-  app-strava.js       Send to Strava: upload, status per ride, workout image (mixin)
+  app-strava.js       Send to Strava: upload, status per ride, share card for the activity (mixin)
   velo-dedupe.js      Fuzzy duplicate detection (start, overlap, duration, distance, energy)
   velo-strava-sync.js Sync from Strava: range, 3-layer dedupe, power streams, refresh plan, validation (pure logic)
   app-strava-sync.js  Sync from Strava UI: preview + streams, restore points, atomic apply, undo, background check (mixin)

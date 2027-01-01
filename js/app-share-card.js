@@ -31,14 +31,19 @@
       });
     },
 
+    /** The style last picked in the dialog; the card made for Strava (js/app-strava.js) uses it too. */
+    shareCardStyle() {
+      if (!this._shareCardStyle) {
+        try { this._shareCardStyle = localStorage.getItem(STYLE_KEY); } catch (e) { /* storage blocked */ }
+      }
+      return VeloShareCard.STYLES.includes(this._shareCardStyle) ? this._shareCardStyle : 'full';
+    },
+
     openShareCard(record) {
       if (record && this.needsRideDetail(record)) return this.ensureRideDetail(record).then(ok => { if (ok) this.openShareCard(record); });
       if (!record || !this.canShareCard(record)) return this.showToast('This ride has no recorded power to draw a card from.', 'info');
       this.bindShareCard();
       this._shareCardRecord = record;
-      if (!this._shareCardStyle) {
-        try { this._shareCardStyle = localStorage.getItem(STYLE_KEY) || 'full'; } catch (e) { this._shareCardStyle = 'full'; }
-      }
       const shareable = this.shareCardCanUseShareSheet();
       this.$('btnShareCard').hidden = !shareable;
       this.setText('shareCardHint', shareable
@@ -63,7 +68,7 @@
     async renderShareCard() {
       const record = this._shareCardRecord;
       if (!record) return;
-      const style = VeloShareCard.STYLES.includes(this._shareCardStyle) ? this._shareCardStyle : 'full';
+      const style = this.shareCardStyle();
       document.querySelectorAll('#shareCardModal [data-card-style]').forEach(b => {
         const on = b.dataset.cardStyle === style;
         b.classList.toggle('active', on);

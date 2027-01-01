@@ -29,6 +29,9 @@ class VeloShareCard {
 
   // ================================================================ analysis --
   static num(v) { const n = Number(v); return Number.isFinite(n) ? n : null; }
+  // Not Math.max(...a): a very long ride has more samples than a call can take arguments.
+  static maxOf(a) { return a.reduce((m, v) => (v > m ? v : m), -Infinity); }
+  static minOf(a) { return a.reduce((m, v) => (v < m ? v : m), Infinity); }
   static pos(v) { const n = VeloShareCard.num(v); return n !== null && n > 0 ? n : null; }
 
   static fmtTime(sec) {
@@ -144,7 +147,7 @@ class VeloShareCard {
     const intervals = work.map((w, i) => {
       const p = power.slice(w.start, w.end);
       const h = hr ? hr.slice(w.start, Math.min(samples.length, w.end + 20)) : [];
-      return { i, start: w.start, end: w.end, seconds: w.end - w.start, avgPower: Math.round(p.reduce((a, b) => a + b, 0) / p.length), peakHr: h.length ? Math.max(...h) : null };
+      return { i, start: w.start, end: w.end, seconds: w.end - w.start, avgPower: Math.round(p.reduce((a, b) => a + b, 0) / p.length), peakHr: h.length ? VeloShareCard.maxOf(h) : null };
     });
     const sets = intervals.length >= 2 ? VeloShareCard.groupSets(work) : [];
     const lens = intervals.map(x => x.seconds).sort((a, b) => a - b);
@@ -153,7 +156,7 @@ class VeloShareCard {
     const medRec = recov.length ? [...recov].sort((a, b) => a - b)[Math.floor(recov.length / 2)] : 0;
     const best = intervals.length ? intervals.reduce((a, b) => (b.avgPower > a.avgPower ? b : a)) : null;
 
-    const statsOf = (a) => { const v = (a || []).filter(x => x > 0); return v.length ? { avg: Math.round(v.reduce((x, y) => x + y, 0) / v.length), max: Math.max(...v) } : null; };
+    const statsOf = (a) => { const v = (a || []).filter(x => x > 0); return v.length ? { avg: Math.round(v.reduce((x, y) => x + y, 0) / v.length), max: VeloShareCard.maxOf(v) } : null; };
     const hrS = statsOf(samples.map(s => n(s.hr)));
     const cadS = statsOf(samples.map(s => n(s.cadence)));
     const dur = P(record?.duration) || samples.length;
@@ -543,7 +546,7 @@ class VeloShareCard {
       VeloShareCard.laneHead(ctx, x0, x1, hy + 14, 'HEART RATE', C.hr, [['avg ', 0], [`${A.avgHr} bpm`, 1], [' \u00b7 max ', 0], [`${A.maxHr} bpm`, 1]]);
       const ht = hy + head, hb = ht + hh;
       const hs = VeloShareCard.centered(A.series.hr, 9);
-      const lo = Math.max(40, Math.min(...hs) - 8), hi = Math.max(...hs) + 10;
+      const lo = Math.max(40, VeloShareCard.minOf(hs) - 8), hi = VeloShareCard.maxOf(hs) + 10;
       const yH = (v) => hb - (v - lo) / (hi - lo) * hh;
       const hp = VeloShareCard.points(hs, x0, x1, yH);
       const hf = ctx.createLinearGradient(0, ht, 0, hb);
@@ -656,7 +659,7 @@ class VeloShareCard {
       VeloShareCard.valueUnit(ctx, v, u, x + 24, top + 84, 46, { weight: 300, unitSize: 16, track: -0.045 });
       if (i === 0 && A.series.cad && A.hasSamples) {
         const cs = VeloShareCard.centered(A.series.cad, 151);
-        const lo = Math.min(...cs), hi = Math.max(...cs), sx0 = x + w - 22 - 130, sx1 = x + w - 22, sy1 = top + h - 22, sy0 = sy1 - 40;
+        const lo = VeloShareCard.minOf(cs), hi = VeloShareCard.maxOf(cs), sx0 = x + w - 22 - 130, sx1 = x + w - 22, sy1 = top + h - 22, sy0 = sy1 - 40;
         const pts = VeloShareCard.points(cs, sx0, sx1, v2 => sy1 - (v2 - lo) / Math.max(1, hi - lo) * (sy1 - sy0), 60);
         const sg = ctx.createLinearGradient(sx0, 0, sx1, 0);
         sg.addColorStop(0, 'rgba(147,115,240,.2)'); sg.addColorStop(0.5, '#C3B0FF'); sg.addColorStop(1, 'rgba(147,115,240,.2)');
@@ -719,7 +722,7 @@ class VeloShareCard {
       sg.addColorStop(0, 'rgba(240,82,46,.15)'); sg.addColorStop(0.22, '#FF7A4A'); sg.addColorStop(0.45, '#FFC2A3'); sg.addColorStop(0.7, '#FF6A4A'); sg.addColorStop(1, 'rgba(240,82,46,.15)');
       VeloShareCard.curve(ctx, pts); ctx.strokeStyle = sg; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
       if (A.series.hr && A.avgHr) {
-        const hs = VeloShareCard.centered(A.series.hr, 9), lo = Math.min(...hs) - 6, hi = Math.max(...hs) + 6;
+        const hs = VeloShareCard.centered(A.series.hr, 9), lo = VeloShareCard.minOf(hs) - 6, hi = VeloShareCard.maxOf(hs) + 6;
         const hp = VeloShareCard.points(hs, 0, W, v => hrTop + hrH - (v - lo) / (hi - lo) * hrH);
         VeloShareCard.curve(ctx, hp); VeloShareCard.glowStroke(ctx, '#2FD3C2', 4, 14, 0.4);
         const hg = ctx.createLinearGradient(0, 0, W, 0);
