@@ -113,7 +113,10 @@ test('POST /api/ask searches the web with every provider, sends only the search 
   const names = both.calls[0].body.tools.map(x => x.name);
   assert.ok(names.includes('search_web') && names.includes('get_ride_detail'), 'next to the database tools');
 
+  assert.match(JSON.stringify(both.calls[0].body.system), /You have internet access/);
+
   const off = await ask('claude', { webSearch: false });
+  assert.ok(!off.calls[0].raw.includes('You have internet access'), 'not claimed when the search is switched off');
   assert.equal(off.data.text, 'No tools.');
   assert.equal(off.calls.length, 1);
 
@@ -146,9 +149,19 @@ test('the chat shows web links, and only web links', () => {
   const ctx = { VeloApp, window: {}, document: {} };
   ctx.window.window = ctx.window;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'js/app-coach.js'), 'utf8'), ctx);
-  const md = (ctx.window.VeloMarkdown || ctx.VeloMarkdown).render;
+  const md = ctx.window.VeloMarkdown.render, line = ctx.window.VeloMarkdown.line;
+  assert.equal(line('## Good week\n- **3 rides**, 4 * 5 * 6 and *easy* `Z2` <img src=x>'), 'Good week <strong>3 rides</strong>, 4 * 5 * 6 and <em>easy</em> Z2 &lt;img src=x&gt;');
+  assert.ok(!line('[x](javascript:alert(1)) [y](https://a.example/"onclick="z)').match(/javascript:[^)]*"|"onclick/));
   assert.equal(md('See [Race 200 W](https://a.example/x_*y*_FTP?a=1&b=2).'), '<p>See <a href="https://a.example/x_*y*_FTP?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Race 200 W</a>.</p>');
   assert.ok(!md('[x](javascript:alert(1))').includes('<a'));
+  assert.match(md('Salmon [6](https://a.example/)[7](https://b.example/)'), /<a class="md-src"[^>]*>6<\/a><a class="md-src"[^>]*>7<\/a>/);
+
+  const table = md('Before\n| Rank | Item | Why |\n| :--- | :---: | --- |\n| **1** | Salmon [6](https://a.example/?a=1|2) | Protein for your legs after the squats |\n| 2 | <b>x</b> |\nAfter');
+  assert.ok(table.startsWith('<p>Before</p><div class="md-table long"><table><thead><tr><th>Rank</th><th>Item</th><th>Why</th></tr></thead>') && table.endsWith('</table></div><p>After</p>'), table);
+  assert.ok(table.includes('<td data-label="Rank"><strong>1</strong></td>') && table.includes('<td data-label="Why"></td>') && !/<b>|---/.test(table), table);
+  assert.ok(md('| A | B |\n|---|---|\n| 1 | 2 |').startsWith('<div class="md-table"><table>'), 'short cells stay a table on a phone');
+  assert.equal(md('1. a\n\n2. b\n\n---\n\n- c'), '<ol><li>a</li><li>b</li></ol><ul><li>c</li></ul>');
+  assert.equal(md('a | b'), '<p>a | b</p>');
   const evil = md('[x](https://a.example/"onmouseover="alert(1)) [<img src=x>](https://b.example/)');
   assert.ok(!/"onmouseover|<img/.test(evil), evil);
 });

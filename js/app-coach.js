@@ -19,7 +19,8 @@
     // Web links only, and set aside while the rest is formatted, so nothing below changes an address.
     const links = [];
     body = body.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => {
-      links.push(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+      // A bare number is a source: small and raised, so that two in a row do not read as one number.
+      links.push(`<a${/^\d{1,2}$/.test(label) ? ' class="md-src"' : ''} href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
       return `\u0001${links.length - 1}\u0001`;
     });
     const inline = (s) => s
@@ -29,21 +30,48 @@
       .replace(/\b(\d{2,4}\s?W|\d{1,3}%\s?FTP|TSB|CTL|ATL|FTP|VO2\s?max|Z[1-7])\b/g, '<mark>$1</mark>');
     const out = [];
     let list = null;
-    body.split('\n').forEach(line => {
+    const lines = body.split('\n');
+    const cells = (line) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim());
+    const isRule = (line) => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line || '') && line.includes('|');
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      // A table: a row of names, a row of dashes, then the rows. Long cells stack on a phone (css .md-table.long).
+      if (line.includes('|') && isRule(lines[i + 1])) {
+        if (list) { out.push(`</${list}>`); list = null; }
+        const head = cells(line), rows = [];
+        for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(cells(lines[i]));
+        i--;
+        const long = head.length > 4 || rows.some(r => r.some(c => c.length > 24));
+        out.push(`<div class="md-table${long ? ' long' : ''}"><table><thead><tr>${head.map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${head.map((h, k) => `<td data-label="${h.replace(/[*`\u0001]/g, '')}">${inline(r[k] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+        continue;
+      }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) continue; // a dividing line only adds height
       const h = line.match(/^(#{1,4})\s+(.*)$/);
       const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
       const code = line.match(/^\u0000(\d+)\u0000$/);
+      // Empty lines between items do not end a list, so a numbered one keeps counting.
+      if (!line.trim()) continue;
       if (!li && list) { out.push(`</${list}>`); list = null; }
       if (code) out.push(blocks[Number(code[1])]);
       else if (h) out.push(`<h${Math.min(6, h[1].length + 3)}>${inline(h[2])}</h${Math.min(6, h[1].length + 3)}>`);
       else if (li) {
         const type = /^\s*\d+\./.test(line) ? 'ol' : 'ul';
-        if (!list) { list = type; out.push(`<${type}>`); }
+        if (list && list !== type) { out.push(`</${list}>`); list = null; }
+        if (!list) { list = type; const from = parseInt(line.trim(), 10); out.push(type === 'ol' && from > 1 ? `<ol start="${from}">` : `<${type}>`); }
         out.push(`<li>${inline(li[1])}</li>`);
-      } else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
-    });
+      } else out.push(`<p>${inline(line.replace(/^\s*&gt;\s?/, ''))}</p>`);
+    }
     if (list) out.push(`</${list}>`);
     return out.join('').replace(/\u0001(\d+)\u0001/g, (m, i) => links[Number(i)]);
+  }
+
+  /** The same for a sentence inside a card: bold, italics, code and links; list and heading signs go, lines are joined. */
+  function markdownLine(src) {
+    return esc(String(src || '').replace(/^\s*(?:#{1,4}|[-*])\s+/gm, '').replace(/\s*\n\s*/g, ' ').trim())
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>');
   }
 
   function highlight(code, lang) {
@@ -324,5 +352,5 @@
 
   });
 
-  if (typeof window !== 'undefined') window.VeloMarkdown = { render: renderMarkdown };
+  if (typeof window !== 'undefined') window.VeloMarkdown = { render: renderMarkdown, line: markdownLine };
 })();

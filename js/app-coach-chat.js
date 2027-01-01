@@ -30,6 +30,8 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = (id, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
   const $ = (id) => document.getElementById(id);
+  /** AI text that belongs on one line: its bold and links are drawn, never shown as signs. */
+  const say = (s) => (window.VeloMarkdown ? window.VeloMarkdown.line(s) : esc(s));
   const md = (t) => (window.VeloMarkdown ? window.VeloMarkdown.render(t) : `<p>${esc(t)}</p>`);
   const fmtDay = (k) => { const d = new Date(`${k}T12:00:00`); return Number.isNaN(d.getTime()) ? String(k || '') : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
   const WORKOUT_EXAMPLES = [
@@ -759,7 +761,7 @@
           <h3 class="cc-title">${esc(p.title || 'Training plan')}</h3>
           <p class="cc-meta num"><b>${esc(p.weekCount)} weeks</b> · ${esc(fmtDay(p.startDate))} - ${esc(fmtDay(p.endDate))}${p.hours ? ` · ${esc(p.hours)}` : ''}</p>
           <div class="cc-weeks" aria-hidden="true">${bars}</div>
-          ${p.summary ? `<p class="cc-lead cc-clamp">${esc(p.summary)}</p>` : ''}
+          ${p.summary ? `<p class="cc-lead cc-clamp">${say(p.summary)}</p>` : ''}
           ${m.apiError ? `<p class="cc-warn">${esc(m.apiError)}</p>` : ''}
           ${live ? `<div class="btn-row cc-actions">
             <button type="button" class="btn btn-primary" data-coach-act="plan" data-i="${i}">${icon('i-calendar')}View plan</button>

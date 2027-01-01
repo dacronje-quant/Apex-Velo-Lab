@@ -5,6 +5,8 @@
  */
 (function () {
   const esc = (s) => VeloApp.esc(s);
+  /** AI text that belongs on one line: its bold and links are drawn, never shown as signs. */
+  const say = (s) => (window.VeloMarkdown ? window.VeloMarkdown.line(s) : esc(s));
   const P = () => VeloBlockPlanner;
   const fmtDay = (k, opts = { weekday: 'short', month: 'short', day: 'numeric' }) => P().parse(k).toLocaleDateString('en-US', opts);
   const OPTIONS_KEY = 'apex_block_options';
@@ -208,10 +210,10 @@
       const sumEl = document.getElementById('blockSummary');
       if (sumEl) {
         const evidence = this.evidenceHtml ? this.evidenceHtml(b.evidence) : '';
-        sumEl.innerHTML = esc(b.summary || '')
+        sumEl.innerHTML = say(b.summary || '')
           + (evidence ? `<details class="evidence-box"><summary>The science behind this plan</summary>${evidence}</details>` : '')
           + (b.thinking
-            ? `<details class="block-thinking"><summary>Coach reasoning</summary><div>${esc(b.thinking).replace(/\n/g, '<br>')}</div></details>` : '');
+            ? `<details class="block-thinking"><summary>Coach reasoning</summary><div class="md">${window.VeloMarkdown ? window.VeloMarkdown.render(b.thinking) : esc(b.thinking)}</div></details>` : '');
       }
 
       // Suggestions
@@ -220,7 +222,7 @@
       if (sgEl) {
         sgEl.innerHTML = pending.map(s => `
           <div class="block-sg ${esc(s.type)}">
-            <div><b>${esc(s.title)}</b><small>${esc(s.reason)}</small></div>
+            <div><b>${esc(s.title)}</b><small>${say(s.reason)}</small></div>
             <div class="btn-row">
               ${s.changes.length ? `<button type="button" class="btn btn-sm btn-primary" data-sg="${esc(s.id)}" data-act="accept">Apply</button>` : ''}
               <button type="button" class="btn btn-sm" data-sg="${esc(s.id)}" data-act="dismiss">${s.changes.length ? 'Dismiss' : 'OK'}</button>

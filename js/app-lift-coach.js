@@ -17,6 +17,8 @@
   const HEVY_MS = 5 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => VeloApp.esc(s);
+  /** AI text that belongs on one line: its bold and links are drawn, never shown as signs. */
+  const say = (s) => (window.VeloMarkdown ? window.VeloMarkdown.line(s) : esc(s));
   const icon = (id, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
   const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `msg_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
   const weekday = (day) => new Date(T().ms(day)).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
@@ -211,15 +213,15 @@
     coachLiftCardHtml(m, i) {
       const x = m.lift, sets = x.rows.reduce((a, r) => a + r.sets, 0), busy = this._liftSending === m.id, all = m.group ? this.askMessages.filter((y) => y.role === 'lift' && y.group === m.group) : [];
       const pair = (r) => (r.superset ? `<span class="chip chip-ghost chip-xs">Superset ${esc(r.superset)}</span>` : '');
-      const rows = x.rows.map((r) => `<li><div class="tr-lift"><b>${esc(r.name)} ${pair(r)}</b><span class="num">${esc(L().setsText(r))}</span></div>${r.why ? `<small>${esc(r.why)}</small>` : ''}</li>`).join('');
+      const rows = x.rows.map((r) => `<li><div class="tr-lift"><b>${esc(r.name)} ${pair(r)}</b><span class="num">${esc(L().setsText(r))}</span></div>${r.why ? `<small>${say(r.why)}</small>` : ''}</li>`).join('');
       const notes = [...(x.notes || []), ...(m.hevyError && !m.sent ? [/Hevy/.test(m.hevyError) ? m.hevyError : `Hevy: ${m.hevyError}`] : [])];
-      const why = [x.why && x.why !== m.reply ? `<p>${esc(x.why)}</p>` : '', (x.evidence || []).length ? `<h4>The science behind this</h4><ul class="evidence-list">${this.trainingEvidenceHtml(x.evidence)}</ul>` : ''].join('');
+      const why = [x.why && x.why !== m.reply ? `<p>${say(x.why)}</p>` : '', (x.evidence || []).length ? `<h4>The science behind this</h4><ul class="evidence-list">${this.trainingEvidenceHtml(x.evidence)}</ul>` : ''].join('');
       const last = all.length > 1 && all[all.length - 1] === m, off = this._liftSending ? ' disabled' : '';
       return `<article class="coach-card coach-lift">
           <div class="cc-eyebrow">${icon('dumbbell', 'ic ic-xs')}Lifting · ${esc(m.live ? m.modelLabel : 'from your plan and lifts')}</div>
           <h3 class="cc-title">${esc(x.title)}</h3>
           <p class="cc-meta num"><b>About ${esc(x.min)} min</b> · ${x.rows.length} exercises · ${sets} sets${x.day ? ` · ${esc(weekday(x.day))} in My Training` : ''}</p>
-          ${m.reply ? `<p class="cc-lead">${esc(m.reply)}</p>` : ''}
+          ${m.reply ? `<p class="cc-lead">${say(m.reply)}</p>` : ''}
           <ul class="tr-lifts cc-lifts">${rows}</ul>
           ${notes.map((n) => `<p class="cc-warn">${esc(n)}</p>`).join('')}
           ${why ? `<details class="cc-more"><summary>Why</summary>${why}</details>` : ''}

@@ -10,6 +10,8 @@
   const Y = () => VeloYearPlan;
   const P = () => VeloPlanCoach;
   const esc = (s) => VeloApp.esc(s);
+  /** AI text that belongs on one line: its bold and links are drawn, never shown as signs. */
+  const say = (s) => (window.VeloMarkdown ? window.VeloMarkdown.line(s) : esc(s));
   const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
   const COLOR = { lift: 'var(--violet)', ride: 'var(--cyan)', run: 'var(--lime)', other: 'var(--text-3)' };
   const TRY_KEY = 'apex_plan_review_try'; // when this device last asked for a weekly review
@@ -217,11 +219,11 @@
     coachReviewCardHtml(m, i) {
       const r = m.review, done = m.done || {}, open = r.changes.filter((c) => !done[c.key]);
       const sure = (c) => (done[c.key] === 'yes' ? '<span class="chip chip-lime chip-xs">In your plan</span>' : done[c.key] ? '<span class="chip chip-ghost chip-xs">Left as it was</span>' : '');
-      const list = r.changes.map((c) => `<li><div><b>${esc(c.title)}</b>${c.reason ? `<small>${esc(c.reason)}</small>` : ''}</div>${sure(c) || `<div class="btn-row"><button type="button" class="btn btn-sm btn-primary" data-coach-act="review-yes" data-i="${i}" data-key="${esc(c.key)}">Accept</button><button type="button" class="btn btn-sm" data-coach-act="review-no" data-i="${i}" data-key="${esc(c.key)}">No</button></div>`}</li>`).join('');
+      const list = r.changes.map((c) => `<li><div><b>${esc(c.title)}</b>${c.reason ? `<small>${say(c.reason)}</small>` : ''}</div>${sure(c) || `<div class="btn-row"><button type="button" class="btn btn-sm btn-primary" data-coach-act="review-yes" data-i="${i}" data-key="${esc(c.key)}">Accept</button><button type="button" class="btn btn-sm" data-coach-act="review-no" data-i="${i}" data-key="${esc(c.key)}">No</button></div>`}</li>`).join('');
       const unread = m.wordsUnread ? `<div class="ask-meta"><span>From the app's own rules · <button type="button" class="link-btn" data-coach-act="settings" data-i="${i}">Add an AI key</button> to have your own words read in full</span></div>` : '';
       return `<article class="coach-card coach-review"><div class="cc-eyebrow">${icon('calendar')}Your plan · ${esc(m.modelLabel || 'Built-in coach')}</div>
-          <p class="cc-lead">${esc(r.summary)}</p>
-          ${(r.points || []).length ? `<ul class="tr-points">${r.points.map((p) => `<li class="${esc(p.tone)}">${esc(p.text)}</li>`).join('')}</ul>` : ''}
+          <p class="cc-lead">${say(r.summary)}</p>
+          ${(r.points || []).length ? `<ul class="tr-points">${r.points.map((p) => `<li class="${esc(p.tone)}">${say(p.text)}</li>`).join('')}</ul>` : ''}
           ${list ? `<ul class="cc-changes">${list}</ul>` : (r.left || []).length && r.asked ? '' : '<p class="cc-note">Nothing needs to change.</p>'}
           ${(r.left || []).length ? `<details class="cc-more"${r.asked ? ' open' : ''}><summary>${r.asked ? 'Not possible' : 'Not used'} (${r.left.length})</summary><ul>${r.left.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
           <div class="btn-row cc-actions">${open.length > 1 ? `<button type="button" class="btn btn-primary" data-coach-act="review-all" data-i="${i}">Accept all</button>` : ''}<button type="button" class="btn" data-coach-act="review-open" data-i="${i}">${icon('calendar')}Open My Training</button></div></article>${unread}`;
@@ -275,7 +277,7 @@
       const moved = this.planMovesHtml ? this.planMovesHtml(state, env) : '';
       const left = fresh && kept.left && kept.left.length ? `<details class="tr-why"${kept.asked ? ' open' : ''}><summary>${kept.asked ? 'Not possible' : 'Not used'} (${kept.left.length})</summary><ul>${kept.left.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
       return `<section class="card tr-card tr-coach tr-o3" id="trCoach"><div class="tr-head"><div><h3 class="card-title">Your coach</h3><span class="tr-meta">${busy ? 'Looking at your last weeks…' : fresh && kept.by ? `${esc(kept.by)}, ${day(VeloMetrics.localDateKey(new Date(kept.at)), { weekday: 'long' })}` : 'From what you did and your plan'}</span></div>${busy ? '<button type="button" class="btn btn-sm" data-tr="review-stop">Stop</button>' : ''}</div>
-        <p class="tr-say">${esc(r.summary)}</p>
+        <p class="tr-say">${say(r.summary)}</p>
         ${this.coachPointsHtml(points)}
         ${did || moved ? `<h4 class="tr-sub">Already adjusted this week</h4>${did ? `<ul class="tr-did">${did}</ul>` : ''}${moved}` : ''}
         ${list.length ? `<h4 class="tr-sub">Your call${list.filter((s) => s.type !== 'end').length > 1 ? '<button type="button" class="btn btn-sm" data-tr="accept-all">Accept all</button>' : ''}</h4>${list.map((s) => this.trainingSuggestionHtml(s)).join('')}` : ''}${left}
@@ -283,10 +285,10 @@
         ${this._reviewError ? `<p class="tr-reason" role="alert">${esc(this._reviewError)}</p>` : ''}</section>`;
     },
 
-    coachPointsHtml(points) { return points.length ? `<ul class="tr-points">${points.map((p) => `<li class="${esc(p.tone)}">${esc(p.text)}</li>`).join('')}</ul>` : ''; },
+    coachPointsHtml(points) { return points.length ? `<ul class="tr-points">${points.map((p) => `<li class="${esc(p.tone)}">${say(p.text)}</li>`).join('')}</ul>` : ''; },
 
     trainingSuggestionHtml(s) {
-      return `<div class="tr-sg"><div><b>${esc(s.title)}</b>${s.reason ? `<p>${esc(s.reason)}</p>` : ''}${(s.evidence || []).length ? `<details class="tr-why"><summary>Why</summary><ul>${this.trainingEvidenceHtml(s.evidence)}</ul></details>` : ''}</div>
+      return `<div class="tr-sg"><div><b>${esc(s.title)}</b>${s.reason ? `<p>${say(s.reason)}</p>` : ''}${(s.evidence || []).length ? `<details class="tr-why"><summary>Why</summary><ul>${this.trainingEvidenceHtml(s.evidence)}</ul></details>` : ''}</div>
         <div class="btn-row">${s.type === 'end' ? '<button type="button" class="btn btn-primary" data-tr="settings">Choose the next goal</button>' : `<button type="button" class="btn btn-primary" data-tr="accept" data-id="${esc(s.key)}">Accept</button>`}<button type="button" class="btn" data-tr="dismiss" data-id="${esc(s.key)}">No thanks</button></div></div>`;
     },
 

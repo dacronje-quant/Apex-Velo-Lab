@@ -7,7 +7,7 @@ const { fixture } = require('./sqlite-fixture.cjs');
 
 const errors = [];
 const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) }); };
-const TEXT = 'The 2027 race starts in **Barcelona** on 3 July [1](https://race.example/2027_start).\n\nSources: [Race 2027 - route and dates](https://race.example/2027_start)';
+const TEXT = 'The 2027 race starts in **Barcelona** on 3 July [1](https://race.example/2027_start).\n\n| Option | What is in it | Why it fits |\n| :--- | :--- | :--- |\n| **Salmon bowl** | Salmon, rice, mango, avocado, soybeans, kimchi [6](https://race.example/a)[7](https://race.example/b) | Protein and carbohydrate after the ride and the squats |\n| **Chicken bowl** | Chicken thigh, rice, mango, teriyaki, cucumber | Lean and not fried |\n\nSources: [Race 2027 - route and dates](https://race.example/2027_start)';
 
 (async () => {
   const server = await fixture(), browser = await chromium.launch(require('./browser-options.cjs'));
@@ -45,6 +45,10 @@ const TEXT = 'The 2027 race starts in **Barcelona** on 3 July [1](https://race.e
 
     await page.setViewportSize({ width: 390, height: 844 });
     await open();
+    await page.locator('#askThread .md-table').first().scrollIntoViewIfNeeded();
+    await shot(page, 'ask-table-phone');
+    assert.ok(!(await page.locator('#askThread').innerText()).includes('|'), 'a table is drawn, not shown as text');
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.md-table')].every((t) => t.scrollWidth <= t.clientWidth + 1)), 'a table with long cells fits a phone');
     if (!await row.isVisible()) await page.locator('#btnCoachOptions').click();
     await row.waitFor();
     await row.scrollIntoViewIfNeeded();
