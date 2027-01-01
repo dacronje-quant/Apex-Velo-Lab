@@ -1767,10 +1767,17 @@
           // 46g. Analytics trends + coach context
           await suite('FTP History & Drift Trend Charts, FTP Change Log, and Recent-Ride Insight in the AI Coach Prompt', async () => {
             const savedHist = app.completedWorkouts, savedProf = JSON.stringify(app.activeProfile);
+            // Mid-December keeps the recent rides and the FTP change in the same month.
+            const RealDate = Date, AppDate = W.Date, fixedNow = new RealDate(2026, 11, 15, 12).getTime();
+            const clock = Real => class extends Real {
+              constructor(...args) { if (args.length) super(...args); else super(fixedNow); }
+              static now() { return fixedNow; }
+            };
             const mk = (id, daysAgo, n, pw, hr, ftp, target) => { const t0 = Date.now() - daysAgo * 86400e3; return { id, source: 'APEX VELO Cockpit', title: id, date: new W.Date(t0).toISOString(), duration: n, np: 150, avgWatts: 145, tss: 60, ftpAtRide: ftp,
               samples: Array.from({ length: n }, (_, i) => ({ time: i + 1, timestamp: t0 + i * 1000, target: target ? target(i) : 140, power: pw(i, n), hr: hr(i, n), cadence: 90 })) }; };
             let chartOk = false, driftOk = false, logOk = false, promptOk = false, offlineAdviceOk = false, detail = '';
             try {
+              Date = clock(RealDate); W.Date = clock(AppDate);
               app.activeProfile.ftp = 185; app.activeProfile.maxHr = 175; app.activeProfile.ftpHistory = []; app.applyProfileChange();
               const rides = [];
               for (let k = 0; k < 6; k++) rides.push(mk('Z2 ' + k, 100 - k * 15, 4200, () => 140, (i, n) => Math.round(125 + (10 - k) * 1.4 * i / n), 180));
@@ -1796,6 +1803,7 @@
               offlineAdviceOk = /faded towards the end/.test(adv) && /sustainable power may have changed/.test(adv) && !/\b(FTP|CTL|ATL|TSB)\b/.test(adv);
               detail = sec.replace(/\s+/g, ' ').slice(0, 400);
             } finally {
+              Date = RealDate; W.Date = AppDate;
               const restored = JSON.parse(savedProf);
               Object.keys(app.activeProfile).forEach(k => delete app.activeProfile[k]);
               Object.assign(app.activeProfile, restored);
@@ -1805,6 +1813,27 @@
             }
             return { ok: chartOk && driftOk && logOk && promptOk && offlineAdviceOk,
               detail: `FTP chart: FTP line 180 -> 195, proven only when tested:${chartOk} drift trend = steady rides only, falling:${driftOk} FTP change logged:${logOk} coach prompt insight:${promptOk} offline advice uses it:${offlineAdviceOk} | ${detail}` };
+          });
+
+          await suite('FTP Chart Shows Changes in Months Without Rides', async () => {
+            const savedHist = app.completedWorkouts, savedHistory = app.activeProfile.ftpHistory;
+            const local = (y, m, d) => new W.Date(y, m - 1, d, 12);
+            try {
+              app.completedWorkouts = [{ id: 'ftp-december', date: local(2026, 12, 30).toISOString(), np: 150, avgWatts: 145, ftpAtRide: 185, activityType: 'ride' }];
+              app.activeProfile.ftpHistory = [
+                { date: local(2027, 2, 5).toISOString(), ftp: 205 },
+                { date: local(2027, 1, 1).toISOString(), ftp: 195 }
+              ];
+              const d = app.getFtpProgressionData(local(2027, 3, 10));
+              const labels = [local(2026, 12, 1), local(2027, 1, 1), local(2027, 2, 1), local(2027, 3, 1)]
+                .map(x => x.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }));
+              const ok = JSON.stringify(d) === JSON.stringify({ labels, data: [150, null, null, null], ftp: [185, 195, 205, 205], proven: [null, null, null, null] });
+              return { ok, detail: JSON.stringify(d) };
+            } finally {
+              app.completedWorkouts = savedHist;
+              app.activeProfile.ftpHistory = savedHistory;
+              app.refreshAnalytics();
+            }
           });
 
           // 46h. Debugging fixes: smart-recorded imports, KICKR distance, live NP, per-second rendering, delete -> backup

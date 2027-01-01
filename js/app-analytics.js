@@ -283,7 +283,7 @@
      * Per month: peak NP (bars), the FTP in use at month end (from the FTP stored with each ride and
      * the profile's FTP-change log) and the best FTP the rides proved (20 min x 0.95 / 60 min).
      */
-    getFtpProgressionData() {
+    getFtpProgressionData(now = new Date()) {
       const rides = this.cyclingRides();
       if (!rides.length) return { labels: [], data: [], ftp: [], proven: [] };
       const monthly = new Map();
@@ -306,6 +306,19 @@
         });
       // FTP changes made in the profile (one-click update or manual edit) count from their date.
       const log = Array.isArray(this.activeProfile.ftpHistory) ? this.activeProfile.ftpHistory : [];
+      // Include months without rides, from the first FTP change through the current month.
+      const currentMonth = monthKey(new Date(now));
+      const changes = log.filter(x => x && x.date && !isNaN(new Date(x.date).getTime()) && Number(x.ftp) > 0)
+        .map(x => new Date(x.date)).filter(d => monthKey(d) <= currentMonth);
+      if (changes.length) {
+        const first = new Date(Math.min(...changes.map(d => d.getTime())));
+        for (let i = 0; ; i++) {
+          const d = new Date(first.getFullYear(), first.getMonth() + i, 1, 12);
+          const key = monthKey(d);
+          if (key > currentMonth) break;
+          if (!monthly.has(key)) monthly.set(key, { label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }), maxNp: null, ftp: null, ftpAt: 0, proven: null });
+        }
+      }
       log.forEach(x => {
         const d = new Date(x.date);
         const e = monthly.get(monthKey(d));
@@ -313,7 +326,7 @@
       });
       const labels = [], data = [], ftp = [], proven = [];
       let carry = null;
-      monthly.forEach(e => {
+      [...monthly.keys()].sort().map(key => monthly.get(key)).forEach(e => {
         carry = e.ftp || carry;
         // Only efforts that actually tested FTP (within 5% of it, or above): an easy hour only proves a floor.
         const tested = e.proven !== null && (!carry || e.proven >= carry * 0.95);
