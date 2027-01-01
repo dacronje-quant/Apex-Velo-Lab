@@ -303,3 +303,50 @@ body.devpage .controls { grid-template-columns: 1fr; }
   #pageDevices .dline { font-size: 9px; }
 }
 @media (orientation:landscape) and (max-height:560px) { #pageDevices #devList { display:grid !important; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; } #pageDevices .hub { padding:6px 10px; } #pageDevices .hub svg.ring { width:32px;height:32px; } #pageDevices .hub-title { font-size:13px; } #pageDevices .dcard { padding:6px 9px; } }
+
+/* Choose workout (js/phone-pick.js): before a ride and after one it takes the place of the step buttons, which only work in a ride. */
+#btnPick { display: none; }
+body.can-pick .controls > #btnPick { display: block; border-color: rgba(124,200,255,.5); }
+body.can-pick .controls > #btnSkip, body.can-pick .controls > .len { display: none; }
+body.can-pick .controls > #btnPick { grid-column: span 2; }
+body.can-pick.no-skip .controls > #btnZen { grid-column: auto; }
+body.can-pick:not(.no-length) .controls > #btnPick { grid-column: span 9; }
+body.can-pick:not(.no-length).no-skip .controls > #btnZen { grid-column: span 3 !important; }
+body.devpage.can-pick .controls > #btnPick { display: none; }
+/* A finished ride has no controls but this one. */
+body.finished.can-pick:not(.zen-active) .controls { display: grid; grid-template-columns: 1fr !important; }
+body.finished.can-pick .controls > :not(#btnPick) { display: none; }
+body.finished.can-pick .controls > #btnPick { display: block; grid-column: 1 / -1 !important; }
+@media (orientation: landscape) and (max-height: 560px) {
+  body.can-pick .controls > #btnPick { grid-column: auto !important; }
+  body.can-pick:not(.no-length) .controls > #btnPick { grid-column: span 3 !important; }
+  body.can-pick.no-skip .controls > #btnZen { grid-column: auto !important; }
+}
+.pick-sheet .pk-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.pick-sheet input, .pick-sheet textarea { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; -webkit-user-select: text; user-select: text; }
+.pick-sheet textarea { resize: none; display: block; }
+.pick-sheet :is(button, input, textarea):focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+#btnClosePick { min-width: 44px; min-height: 44px; font-size: 24px; line-height: 1; padding: 0; }
+#pickCoach { overflow-y: auto; overscroll-behavior: contain; }
+#pickCoach > * { flex: none; }
+#pickResult { overflow: visible; }
+#pickForm { display: flex; flex-direction: column; gap: 10px; }
+#pickForm button { min-height: 52px; }
+.pk-chips { display: flex; gap: 6px; flex: none; overflow-x: auto; scrollbar-width: none; }
+.pk-chips.wrap { flex-wrap: wrap; }
+.pk-chips button { flex: none; min-height: 40px; padding: 8px 14px; border-radius: 99px; font-size: 14px; font-weight: 600; }
+.pk-chips button[aria-pressed="true"] { background: var(--text); color: #07090d; }
+.pk-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 8px; }
+.pk-item { flex: none; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 18px; padding: 4px; }
+.pk-item.on { border-color: rgba(124,200,255,.55); }
+.pk-row { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 10px; align-items: baseline; padding: 10px; border: 0; background: transparent; text-align: left; border-radius: 14px; }
+.pk-row:active { transform: none; }
+.pk-name { font-size: 15px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+.pk-meta { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.pk-profile { grid-column: 1 / -1; width: 100%; height: 36px; display: block; }
+.pk-desc, .pk-note { margin: 0; padding: 0 10px 10px; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.pk-note { font-size: 13px; }
+.pk-note.bad { color: var(--red); }
+.pk-use { display: block; width: calc(100% - 12px); margin: 0 6px 8px; min-height: 52px; }
+.overlay button.primary { min-height: 56px; padding: 14px 26px; margin-top: 12px; }
+.overlay a { color: var(--cyan); font-size: 15px; padding: 12px; }

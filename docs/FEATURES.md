@@ -241,7 +241,7 @@ The PC keeps the Bluetooth sensors and runs the ride; your phone becomes a live 
 2. Start `Launch-Apex-Velo.bat` as usual and open the app on the PC, then **Settings > Phone view**. It shows a QR code and the phone address, e.g. `http://192.168.1.23:8080/live.html#pair=...`. The `#pair=` part pairs the phone: without it a device on the same Wi-Fi cannot see the ride, send commands or download ride files.
 3. On the iPhone (same Wi-Fi, not mobile data) scan the code or open that address in Safari, then **Share > Add to Home Screen** for a full-screen "Apex Live" icon. **Unpair all phones** in the same place makes a new code if a link was shared or a phone lost.
 
-The AI coach, Ask, Strava and saved data are only available to the app on the PC itself, never over the Wi-Fi.
+Ask, Strava and saved data are only available to the app on the PC itself, never over the Wi-Fi. A paired phone can read the list of workouts and ask the coach for one; the PC does the asking, and the AI key stays there.
 
 The phone has three main views: **Ride**, **Pedaling** and **Devices**. Tap the tabs or swipe sideways; the phone remembers the last view. Only Pedaling has a view switch. Each screen fits without vertical scrolling on small phones and in landscape.
 
@@ -254,6 +254,14 @@ The phone has three main views: **Ride**, **Pedaling** and **Devices**. Tap the 
 Chrome forgets a sensor it has not seen for a few minutes (and every sensor when it restarts), and then refuses to reconnect it with *Bluetooth Device is no longer in range* - however close it is. So a connect from the phone listens for the sensor first (up to 12 s, even with the PC window minimised) and connects the moment it shows up: wake it before you tap (turn the cranks, put the strap on). A sensor that stays silent shows *Not found nearby* instead of three failed tries. This relies on Chrome's `chrome://flags/#enable-web-bluetooth-new-permissions-backend` (Enabled); without it the phone can only reconnect sensors picked since the PC page last loaded, and asks for **Pair now** otherwise.
 
 Before you press Start (and while paused) the phone already shows live heart rate, power and cadence from connected devices; nothing is recorded until the ride runs.
+
+**Ride without going to the PC.** With the server running (see [always on](LOCAL-SETUP.md#always-on)) the phone is enough, at home or over Tailscale:
+
+1. If the app is not open on the PC, the phone says so and **Open it on the PC** opens it there, in a Chrome window of its own (Edge if there is no Chrome; `APEX_BROWSER` in the environment names another). The PC must be on, awake and signed in; a locked screen is fine.
+2. **Choose workout** shows your library (types, search, your saved workouts), and under **Coach** you ask for a workout in your own words, or leave it empty and the coach decides from your form. It is made in the same coach chat as on the PC, so "shorter" changes the last one. **Use this workout** loads it on the PC.
+3. **Devices > Connect saved**, then **START**.
+
+**Choose workout** takes the place of the step buttons before a ride and after one. A ride under way, also a paused one, is never replaced from the phone. Gym sessions are asked for in the app's Coach tab. `tests/phone-pick-browser.cjs` covers all of this.
 
 **Controls on display.** *Settings > Ride screen* has a switch for each group of ride controls - **Intensity** (easier / harder), **Interval length** (−30 s / +30 s on the current step) and **Next step** - and the cockpit dock, Zen and the phone view show only the ones switched on. Keyboard shortcuts keep working for hidden controls.
 
