@@ -50,8 +50,6 @@
       this.on(document.getElementById('trainingBlockCard'), 'click', (e) => {
         const load = e.target.closest('[data-block-load]');
         if (load) { this.loadBlockSession(load.dataset.blockLoad); return; }
-        const back = e.target.closest('[data-block-back]');
-        if (back) { this.blockPlanner.leaveOut(back.dataset.blockBack, false); this.renderTrainingBlock(); this.renderCalendarView(); return; }
         const sg = e.target.closest('[data-sg]');
         if (sg) {
           const accept = sg.dataset.act === 'accept';
@@ -169,17 +167,22 @@
       this.showToast('Planned session loaded - press START when ready.', 'success');
     },
 
+    /** The sessions of a week as rows; what the rider deleted is not shown. */
+    blockRows(week, today) {
+      return week.sessions.filter(s => s.status !== 'skipped').map(s => this.blockSessionRow(s, today)).join('');
+    },
+
     blockSessionRow(s, today) {
       const F = P().FOCUS[s.focus] || {};
       const st = s.status === 'done' ? `<span class="chip chip-lime chip-xs">Done${s.actualTss ? ` - ${s.actualTss} TSS` : ''}</span>`
-        : s.status === 'missed' ? '<span class="chip chip-xs bs-missed">Missed</span>' : s.status === 'skipped' ? '<span class="chip chip-ghost chip-xs">Deleted</span>'
+        : s.status === 'missed' ? '<span class="chip chip-xs bs-missed">Missed</span>'
           : s.date === today ? '<span class="chip chip-accent chip-xs">Today</span>' : '';
       const canLoad = s.status === 'planned';
       return `<div class="bs-row ${s.status}" style="--fc:${F.color || '#64748b'}">
         <span class="bs-date num">${esc(fmtDay(s.date))}</span>
         <span class="bs-title"><b>${esc(s.title)}</b>${s.adjusted ? '<span class="chip chip-violet chip-xs">Adjusted</span>' : ''}${st}</span>
         <span class="bs-meta num">${s.durationMin} min - ${s.tss} TSS</span>
-        ${canLoad ? `<button type="button" class="btn btn-sm" data-block-load="${esc(s.id)}"><svg class="ic"><use href="#i-play"/></svg>Load</button>` : s.status === 'skipped' ? `<button type="button" class="btn btn-sm" data-block-back="${esc(s.id)}">Put back</button>` : '<span></span>'}
+        ${canLoad ? `<button type="button" class="btn btn-sm" data-block-load="${esc(s.id)}"><svg class="ic"><use href="#i-play"/></svg>Load</button>` : '<span></span>'}
       </div>`;
     },
 
@@ -256,13 +259,13 @@
         this.setText('blockWeekLabel', `Week ${cur.index} - ${cur.phase} (${tag})`);
         this.setText('blockWeekTss', b.options.aiChoosesHours ? `${Math.round(cur.plannedMin / 6) / 10} h planned` : `${cur.doneTss || 0} / ${cur.plannedTss} TSS`);
         this.setText('blockWeekNotes', cur.notes || (cur.cappedByHours ? (b.options.aiChoosesHours ? 'Ride time is kept within the allowance based on your recent training.' : 'This week is limited by the hours you have: the key sessions keep priority.') : ''));
-        if (listEl) listEl.innerHTML = cur.sessions.length ? cur.sessions.map(s => this.blockSessionRow(s, today)).join('') : '<div class="empty-state">No sessions this week.</div>';
+        if (listEl) listEl.innerHTML = this.blockRows(cur, today) || '<div class="empty-state">No sessions this week.</div>';
       }
       const next = b.weeks.find(w => cur && w.index === cur.index + 1);
       const nextEl = document.getElementById('blockNextWeek');
       if (nextEl) {
         nextEl.innerHTML = next ? `<div class="ai-coach-card-title"><span>Next: week ${next.index} - ${esc(next.phase)}</span><span class="chip chip-ghost num">${next.plannedTss} TSS</span></div>
-          ${next.sessions.map(s => this.blockSessionRow(s, today)).join('')}` : '';
+          ${this.blockRows(next, today)}` : '';
       }
     },
 

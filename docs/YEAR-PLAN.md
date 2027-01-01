@@ -51,7 +51,7 @@ The file never changes and events keep their dates. Later weeks in the Calendar 
 
 - **Week, month, year**: sessions and time done of those due so far, by sport, what was missed or left out, and the next tests and events with whether you are on track for them.
 - **Days**: a tick under an activity names the session it stands for. A click on a planned session opens it in My Training.
-- **Delete**: the bin on a planned session takes just that one out of the plan, with **Undo** for a moment. Events, tests and other marked days ask first. In My Training every session has **Delete** next to **Skip**: a skipped session stays in sight as left out, a deleted one is gone from the week, the totals and what the coach sees. **Deleted sessions** under the week puts them back.
+- **Delete**: the bin on a planned session takes just that one out of the plan, with **Undo** for a moment. Events, tests and other marked days ask first. In My Training every session has **Delete** next to **Skip**: a skipped session stays in sight as left out, a deleted one is gone from the week, the totals and what the coach sees. It is not listed anywhere afterwards.
 - **Year**: a bar per week, planned and done.
 
 ## The coach

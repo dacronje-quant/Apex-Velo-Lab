@@ -1789,7 +1789,7 @@ FLOWS.push(['my training: four short parts hold all of it; of two sessions on on
   await tap(page, '.tr-detail [data-tr="skip"][data-v="0"]');
   assert.deepEqual(await both(), [['ride', false], ['run', false]], 'and put back alone');
 
-  // Deleting one takes only that one out; Undo and the list of deleted sessions bring it back.
+  // Deleting one takes only that one out; Undo brings it back, and nothing else of it is shown.
   const gone = () => page.evaluate(({ monday }) => app.trainingState().weeks[monday].sessions.filter((s) => s.removed).map((s) => s.title), { monday });
   await tap(page, '.tr-detail [data-tr="delete"]');
   assert.deepEqual(await gone(), ['Easy run of the rules']); assert.equal(await run.count(), 0);
@@ -1797,9 +1797,10 @@ FLOWS.push(['my training: four short parts hold all of it; of two sessions on on
   await page.locator('.toast-action').last().tap();
   assert.deepEqual(await gone(), []); assert.equal(await run.count(), 1);
   if (!(await page.locator('.tr-detail').count())) await run.tap();
-  await tap(page, '.tr-detail [data-tr="delete"]'); await tap(page, '.tr-removed > summary');
+  await tap(page, '.tr-detail [data-tr="delete"]');
+  assert.equal(await page.locator('.tr-removed, [data-tr="undelete"]').count(), 0, 'no list of deleted sessions');
   let sw = await sweep(page); assert.deepEqual(sw.small, []); assert.ok(sw.overflowX <= 0);
-  await tap(page, '.tr-removed [data-tr="undelete"]');
+  await page.locator('.toast-action').last().tap();
   assert.deepEqual(await gone(), []); assert.equal(await run.count(), 1);
 
   // The same from the Calendar: every planned session of the week has its own Delete, big enough for a finger.

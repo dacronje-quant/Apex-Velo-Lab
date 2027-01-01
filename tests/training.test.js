@@ -197,7 +197,7 @@ test('progress: strength, weight and protein trends need enough entries', () => 
 });
 
 test('rides of a cycling plan replace the ones made here', () => {
-  const block = [{ id: 'b1', date: day(2), sport: 'ride', kind: 'key', focus: 'threshold', title: 'Block ride', min: 75, hard: true, heavyLegs: false, block: true }];
+  const block = [{ id: 'b0', date: day(3), sport: 'ride', kind: 'easy', focus: 'endurance', title: 'Deleted block ride', min: 60, hard: false, heavyLegs: false, block: true, skipped: true }, { id: 'b1', date: day(2), sport: 'ride', kind: 'key', focus: 'threshold', title: 'Block ride', min: 75, hard: true, heavyLegs: false, block: true }];
   const e = env(MON, [], { blockSessions: block }), s = T.ensureWeek(start(MON), e), w = T.viewWeek(s, MON, e);
   assert.deepEqual(w.sessions.filter((x) => x.sport === 'ride').map((x) => x.id), ['b1']);
   assert.ok(!w.sessions.some((x) => x.heavyLegs && x.date === day(1)));

@@ -159,12 +159,6 @@
       this.showToast(`Deleted: ${name(s)}.`, 'info', false, { label: 'Undo', run: () => this.changeTrainingSession(id, { removed: false }) });
     },
 
-    /** What was deleted from a week, folded, with the way back. '' when there is nothing. */
-    trainingRemovedHtml(week) {
-      const list = week.removed || [];
-      return list.length ? `<details class="tr-why tr-removed"><summary>${list.length} deleted session${list.length === 1 ? '' : 's'}</summary><ul class="pc-list pc-moves">${list.map((s) => `<li><div><b>${esc(s.title)}</b><small class="num">${fmtDay(s.date)}, ${VeloYearPlan.hm(s.min)}</small></div><button type="button" class="btn btn-sm" data-tr="undelete" data-id="${esc(s.id)}" aria-label="${esc(`Put back ${s.title}, ${fullDay(s.date)}`)}">Put back</button></li>`).join('')}</ul></details>` : '';
-    },
-
     // ---------------------------------------------------------------- events --
     initTrainingUi() {
       const view = document.getElementById('view-training');
@@ -198,7 +192,6 @@
       else if (act === 'open') { this._trOpen = this._trOpen === id ? null : id; this.renderTraining(); }
       else if (act === 'skip') this.changeTrainingSession(id, { skipped: v === '1' });
       else if (act === 'delete') this.deletePlanned(id);
-      else if (act === 'undelete') this.changeTrainingSession(id, { removed: false });
       else if (act === 'load') this.loadTrainingRide(id);
       else if (act === 'hevy') this.sendTrainingToHevy(id);
       else if (act === 'tailor') { this.openCoach('lift', { text: '' }); if (this.renderLiftBase) { this.renderLiftBase(id); this.updateCoachGoButton(); } }
@@ -506,7 +499,7 @@
         : `${off > 0 ? 'A preview: it is planned again from what you do until then' : `${done} of ${week.sessions.length} sessions done`}${info.light ? ' - lighter week' : ''}`;
       return `<section class="card tr-card tr-o4" id="trWeek"><div class="tr-head"><div><h3 class="card-title">${label}</h3><span class="tr-meta">${meta}</span></div>
         <div class="tr-nav">${Math.abs(off) > 1 ? '<button type="button" class="btn btn-sm" data-tr="week" data-v="0">This week</button>' : ''}<button type="button" class="btn btn-sm" id="trPrev" data-tr="week" data-v="-1" aria-label="Previous week"${off <= lo ? ' disabled' : ''}>${icon('left')}</button><button type="button" class="btn btn-sm" id="trNext" data-tr="week" data-v="1" aria-label="Next week"${off >= hi ? ' disabled' : ''}>${icon('right')}</button></div></div>
-        <div class="tr-week">${days}</div>${open ? this.trainingDetailHtml(open, week, state, env) : ''}${this.trainingRemovedHtml(week)}</section>`;
+        <div class="tr-week">${days}</div>${open ? this.trainingDetailHtml(open, week, state, env) : ''}</section>`;
     },
 
     trainingDeleteButton(s) { return `<button type="button" class="btn btn-ghost" data-tr="delete" data-id="${esc(s.id)}" aria-label="${esc(`Delete ${s.title}, ${fullDay(s.date)}, from the plan`)}">${icon('trash')}Delete</button>`; },

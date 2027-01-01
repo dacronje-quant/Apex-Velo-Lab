@@ -509,7 +509,7 @@ export class MyTraining {
       : `${off > 0 ? 'A preview: planned again from what you do until then' : this.tally(week)}${info.light ? ' · a lighter week' : ''}`;
     return `<section class="card av-tr-weekc" id="trWeek"><div class="av-tr-head"><div><h3>${label}</h3><small>${meta}</small></div>
       <div class="av-tr-nav"><button type="button" class="btn" id="trPrev" data-tr="week" data-v="-1" aria-label="Previous week"${off <= lo ? ' disabled' : ''}>${icon('i-left')}</button><button type="button" class="btn" id="trNext" data-tr="week" data-v="1" aria-label="Next week"${off >= hi ? ' disabled' : ''}>${icon('i-right')}</button></div></div>
-      <div class="tr-week">${days}</div>${app.trainingRemovedHtml(week)}${Math.abs(off) > 1 ? '<button type="button" class="btn av-tr-back" data-tr="week" data-v="0">Back to this week</button>' : ''}</section>`;
+      <div class="tr-week">${days}</div>${Math.abs(off) > 1 ? '<button type="button" class="btn av-tr-back" data-tr="week" data-v="0">Back to this week</button>' : ''}</section>`;
   }
 
   // ------------------------------------------------------------------------------------------- tiredness and goals --

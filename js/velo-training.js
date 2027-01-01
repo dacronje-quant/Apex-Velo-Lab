@@ -537,12 +537,12 @@ class VeloTraining {
 
   /**
    * A week with each session's status: done (also on another day), missed, skipped or planned, plus unplanned activities.
-   * What the rider deleted is in none of them, only in `removed`, from where it can be put back. Open sessions of this week of the rider's own plan come as they are right now (Year.dose); `raw` leaves them as planned.
+   * What the rider deleted is in none of them, only in `removed`; what they deleted from a cycling block is left out too. Open sessions of this week of the rider's own plan come as they are right now (Year.dose); `raw` leaves them as planned.
    */
   static viewWeek(state, monday, env, { raw = false } = {}) {
     const T = VeloTraining, end = T.addDays(monday, 6), block = T.blockWeek(env, monday);
     const week = state.weeks[monday] || T.buildWeek(state, monday, env), own = (week.sessions || []).filter((s) => !s.removed), removed = (week.sessions || []).filter((s) => s.removed);
-    const sessions = [...own.filter((s) => s.year || !(block.length && s.sport === 'ride')), ...block].map((s) => ({ ...s, status: s.skipped ? 'skipped' : 'planned' }));
+    const sessions = [...own.filter((s) => s.year || !(block.length && s.sport === 'ride')), ...block.filter((s) => !s.skipped)].map((s) => ({ ...s, status: s.skipped ? 'skipped' : 'planned' }));
     const acts = env.activities.filter((a) => T.real(a) && a.day >= monday && a.day <= end && a.day <= env.today && a.day >= (state.startedAt || monday)).sort((a, b) => a.day.localeCompare(b.day));
     // Done before this version of the week was made: already taken into account, so it fills no session.
     const earlier = acts.filter((a) => a.day < (week.from || monday) || (week.counted || []).includes(a.id));

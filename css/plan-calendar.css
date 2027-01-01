@@ -67,7 +67,6 @@
 .cal-month-matrix .pc-wrap > .calendar-ride-card > .crc-row { padding-right: 0; }
 .cal-month-matrix .pc-wrap:is(:hover, :focus-within) .pc-del { opacity: 1; }
 .calendar-ride-card:focus-within :is(.btn-delete-cal-ride, .btn-delete-cal-ride-mini) { opacity: 1; }
-.tr-removed { margin-top: 12px; }
 .pc-line { display: block; margin-top: 3px; color: var(--text-2); font-size: 12px; line-height: 1.35; }
 .pc-why { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 11.5px; line-height: 1.4; }
 .pc-tick { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin-top: 5px; color: var(--text-2); font-size: 11.5px; line-height: 1.3; }

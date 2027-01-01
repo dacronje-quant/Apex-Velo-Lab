@@ -57,7 +57,7 @@ const { samplePlan } = require('./sample-plan.cjs');
     assert.equal(await key(), '2027-01-14', 'an undone change is not made again');
     assert.ok(await page.locator('#calPlan [data-tr="plan-adjust"]').isChecked());
 
-    // Every planned card has a Delete: only that session goes, the others and what was done stay; Undo and "Put back" return it.
+    // Every planned card has a Delete: only that session goes, the others and what was done stay; Undo returns it, and nothing else of it is shown.
     const cards = () => page.locator('#calendarGrid .pc-wrap').count(), n = await cards(), first = page.locator('#calendarGrid [data-plan-del]').first(), id = await first.getAttribute('data-plan-del');
     const removed = () => page.evaluate(() => Object.values(app.trainingState().weeks).flatMap((w) => w.sessions).filter((s) => s.removed).map((s) => s.id));
     assert.ok(n >= 2, `${n} planned cards`);
@@ -72,7 +72,9 @@ const { samplePlan } = require('./sample-plan.cjs');
     await page.reload(); await page.waitForFunction(() => window.app && VeloStorage.enabled); await show('1week');
     assert.equal(await cards(), n - 1, 'still gone after a restart');
     await page.evaluate(() => app.switchTab('training'));
-    await page.locator('#trWeek .tr-removed > summary').click(); await page.locator('#trWeek [data-tr="undelete"]').click();
+    await page.locator('#trWeek .tr-week').waitFor();
+    assert.doesNotMatch(await page.locator('#view-training').innerText(), /deleted|put back/i, 'a deleted session is not shown anywhere');
+    await page.evaluate((x) => app.changeTrainingSession(x, { removed: false }), id);
     assert.deepEqual(await removed(), []);
     await show('1week'); assert.equal(await cards(), n);
 
